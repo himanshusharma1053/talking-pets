@@ -8,14 +8,15 @@
 // To change a sound, replace its file in sounds/ (see sounds/LICENSE.txt).
 export const RECORDINGS = { punch: 3, kick: 2, appear: 2, pop: 3, catch: 2, star: 1, bell: 1, miss: 1, tune: 1, win: 1, goal: 1 };
 
-export function createSounds(ctx) {
+// `output` is where everything ends up: the speakers, or a volume control in front of them.
+export function createSounds(ctx, output = ctx.destination) {
   // Everything passes through a gentle limiter, so stacked sounds never get harsh.
   const master = ctx.createGain();
   master.gain.value = 0.7;
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -14;
   limiter.ratio.value = 6;
-  master.connect(limiter).connect(ctx.destination);
+  master.connect(limiter).connect(output);
 
   // A short room echo. A little of it makes thin beeps sound like real objects.
   const room = ctx.createConvolver();

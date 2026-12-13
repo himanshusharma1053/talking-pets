@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Talking Pets</string>
+    <string name="title_activity_main">Talking Pets</string>
+    <string name="package_name">app.talkingpets.kids</string>
+    <string name="custom_url_scheme">app.talkingpets.kids</string>
+</resources>

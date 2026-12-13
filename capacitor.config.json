@@ -1,0 +1,11 @@
+{
+  "appId": "app.talkingpets.kids",
+  "appName": "Talking Pets",
+  "webDir": "www",
+  "backgroundColor": "#fff8ec",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

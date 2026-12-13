@@ -78,7 +78,7 @@ export async function createVoice(ctx, { onStart, onEnd, onDiscard }) {
 
 // Play recorded samples faster or slower, which also raises or lowers the pitch.
 // onLevel is called every frame with the current loudness (0..1) to drive the mouth.
-export function playSamples(ctx, samples, rate, { onLevel, onDone }) {
+export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.destination }) {
   const buffer = ctx.createBuffer(1, Math.max(1, samples.length), ctx.sampleRate);
   buffer.copyToChannel(samples, 0);
 
@@ -87,7 +87,7 @@ export function playSamples(ctx, samples, rate, { onLevel, onDone }) {
   source.playbackRate.value = rate;
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
-  source.connect(analyser).connect(ctx.destination);
+  source.connect(analyser).connect(output);
 
   const wave = new Float32Array(analyser.fftSize);
   let frame = requestAnimationFrame(function tick() {

@@ -1,0 +1,52 @@
+name: Android
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.TP_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - run: npm run android
+
+      # A debug APK anyone can install on a phone to try the app.
+      - name: Build the test APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: talking-pets-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+
+      # The bundle for Google Play, signed with the upload key. Only runs once the
+      # key has been added to the repository's secrets (see PLAY_STORE.md).
+      - name: Build the Play Store bundle
+        if: ${{ env.HAS_KEY == 'true' }}
+        env:
+          TP_KEYSTORE_PASSWORD: ${{ secrets.TP_KEYSTORE_PASSWORD }}
+          TP_KEY_ALIAS: ${{ secrets.TP_KEY_ALIAS }}
+          TP_KEY_PASSWORD: ${{ secrets.TP_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          echo "${{ secrets.TP_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          TP_KEYSTORE="$RUNNER_TEMP/upload.jks" ./gradlew bundleRelease --no-daemon
+      - if: ${{ env.HAS_KEY == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: talking-pets-play-bundle
+          path: android/app/build/outputs/bundle/release/*.aab

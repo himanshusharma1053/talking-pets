@@ -10,6 +10,16 @@ export const canSpeak = Boolean(synth);
 const PREFERRED = [/Samantha/i, /Google US English/i, /Microsoft (Aria|Jenny|Ava)/i, /Karen/i, /Moira/i, /Google UK English Female/i, /Microsoft (Zira|Hazel|Susan|Sonia|Libby)/i];
 
 let voice = null;
+let enabled = true;
+let volume = 1;
+
+// A grown-up can turn the spoken lines off, or turn them down.
+export function setSpeech(options) {
+  enabled = options.enabled;
+  volume = options.volume;
+  if (!enabled) synth?.cancel();
+}
+
 function chooseVoice() {
   const english = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith('en'));
   voice = PREFERRED.map((name) => english.find((v) => name.test(v.name))).find(Boolean) ?? english[0] ?? null;
@@ -22,9 +32,10 @@ if (synth) {
 
 // Say a line in this pet's voice, replacing anything it was already saying.
 export function say(text, pet) {
-  if (!synth) return;
+  if (!synth || !enabled) return;
   synth.cancel();
   const line = new SpeechSynthesisUtterance(text);
+  line.volume = volume;
   if (voice) line.voice = voice;
   line.lang = voice?.lang ?? 'en-US';
   line.pitch = pet.speech.pitch;
