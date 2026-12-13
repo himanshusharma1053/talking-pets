@@ -24,13 +24,16 @@ Check on at least two real phones (one cheap, one recent): talk-back, sounds, sp
 
 The app ID is `io.github.himanshusharma1053.talkingpets`. Google Play never lets it change after the first upload. If you want a different one (for example `com.yourstudio.talkingpets`), change it now in `capacitor.config.json` and `android/app/build.gradle` (`namespace` and `applicationId`), and move the Java file under `android/app/src/main/java/` to match.
 
-## 3. Create the upload key (you)
+## 3. The upload key (you)
 
-Google signs the final app for the store; you sign uploads with your own "upload key". Make it once and **keep it backed up somewhere safe**, with its passwords. If it is lost, Google can reset it, but it takes days.
+Google signs the final app for the store; you sign uploads with your own "upload key". You already have one: Still Launcher's upload key (alias `upload`, certificate `CN=Still Launcher`, made 8 December 2026). There are two options:
+
+- **Reuse it.** Play allows the same upload key for several apps, so there is nothing new to back up. The only downside is cosmetic: the certificate says "Still Launcher".
+- **Make a new one for this app** (recommended, so losing or resetting one key never affects the other app). Keep it backed up with its passwords:
 
 ```bash
 keytool -genkeypair -v -keystore talking-pets-upload.jks -alias upload \
-  -keyalg RSA -keysize 2048 -validity 10000
+  -dname "CN=Talking Pets" -keyalg RSA -keysize 2048 -validity 10000
 ```
 
 Never commit this file. To let GitHub build the store bundle for you, add four repository secrets (**Settings → Secrets and variables → Actions**):
@@ -46,11 +49,13 @@ The next **Android** run then also produces `talking-pets-play-bundle` (an `.aab
 
 Raise `versionCode` in `android/app/build.gradle` by one for every upload.
 
-## 4. Play Console account (you)
+## 4. Play Console (you)
 
-1. Sign up at <https://play.google.com/console> (one-off 25 USD, identity verification).
-2. A new **personal** account must run a **closed test with at least 12 testers for 14 days in a row** before it can publish to everyone. Start this as early as possible: friends and family with Android phones, added by email to the closed testing track.
-3. An organisation account (needs a D-U-N-S number) skips that rule.
+You already have a Play Console account (Still Launcher is published from it), so there is no sign-up or fee.
+
+1. **Create app** → name "Talking Pets", type **Game**, **Free**. Choosing Free cannot be changed to paid later, which suits a no-purchases app.
+2. Personal accounts created after 13 November 2023 must run a **closed test with at least 12 testers for 14 days in a row** for each app before it can go to production. Reuse Still Launcher's tester list or Google Group so the same people opt in to this app as well; they need to keep it installed for the 14 days.
+3. Use the closed test to try the app on the testers' phones too.
 
 ## 5. Host the privacy policy (you)
 
