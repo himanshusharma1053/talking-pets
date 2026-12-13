@@ -13,6 +13,16 @@ The goal: a pet app kids come back to, shipped first as an installable web app (
 - The pet speaks its reactions aloud; there are no captions to read.
 - Installable, works offline.
 
+## Order of work to reach the quality of the top talking-pet apps
+
+1. **Store-ready shell (done in this round):** Android package, grown-up settings (microphone, spoken lines, volume), privacy policy, no internet permission, app icon and splash.
+2. **Care loop:** hunger, energy, cleanliness and fun that slowly fall, with feeding, bath, sleep and play raising them. This is the main reason kids open these apps every day.
+3. **Rooms:** kitchen, bathroom, bedroom and playground, swiped between, each with its own activities.
+4. **Stars and rewards:** stars from games unlock outfits, room decorations and stickers. Never sold for money.
+5. **Art upgrade:** commissioned or licensed rigged `.glb` characters in place of the shape-built pets (see "The look"). This is the biggest visual gap.
+6. **Recorded voice lines and cartoon sound pack** in place of the device speech voice.
+7. **More mini-games** and difficulty by age.
+
 ## Next: make each visit a game (4 to 6 weeks of evenings)
 
 These turn "press a button and watch" into things kids actually play.
@@ -46,24 +56,12 @@ Sound: taps, pops, punches, bells and jingles are now recordings (Kenney, CC0). 
 
 ## Launching on Android
 
-A PWA can be published on Google Play as a Trusted Web Activity, which wraps the hosted site in a thin Android app.
+The app is packaged with Capacitor (in `android/`) rather than as a Trusted Web Activity. Everything ships inside the app, so it needs no website or domain, works offline from the first launch, and drops the internet permission entirely, which is the strongest privacy promise a children's app can make. The steps to publish, and which ones need you, are in [PLAY_STORE.md](PLAY_STORE.md).
 
-1. **Own domain.** Move from the GitHub address to a domain you control; the Android app is tied to it.
-2. **Pass the install checks.** Icons, offline support and manifest are in place. Run Lighthouse and fix anything it flags.
-3. **Build the Android package** with Bubblewrap or PWABuilder, and publish the `assetlinks.json` file that proves the site and app belong together.
-4. **Play Console account.** One-off 25 USD fee and identity verification. New personal accounts must run a closed test with at least 12 testers for 14 days before going public.
-5. **Kids' rules.** An app aimed at children must follow Google's Families policy:
-   - A privacy policy page. Ours is simple: the microphone is used only to play your voice back; nothing is stored or sent.
-   - The Data safety form, declaring that no data is collected.
-   - A content rating questionnaire and a declared target age group.
-   - No links out of the app, and a grown-up gate in front of anything that shares or leaves the app.
-6. **Store listing.** Name, icon, screenshots, a short video. Check the name is not already a trademark; "Talking Pets" is generic and may be taken.
-
-iPhone and iPad already work through "Add to Home Screen". The App Store proper needs a native wrapper and a paid Apple developer account, so it comes after Android.
+iPhone and iPad can use the same Capacitor project later (`npx cap add ios`), which needs a Mac and a paid Apple developer account.
 
 ## Known gaps to close before any launch
 
 - Talk-back, sounds and spoken lines have not been tested on real phones across brands.
-- No settings yet: volume, mute, and a way for a parent to switch the microphone off.
-- The 3D library is large; first load on a slow connection needs a loading screen.
+- On the web version, the 3D library is large and the first load on a slow connection is slow. The Android app has everything on the phone already.
 - No tests yet for the 3D code or the audio path.

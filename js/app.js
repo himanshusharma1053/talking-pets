@@ -11,14 +11,15 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples } from './voice.js';
 import { createPetView, renderThumbnails } from './pet3d.js';
-import { canSpeak, say, hush, isSpeaking } from './speech.js';
+import { canSpeak, say, hush, isSpeaking, setSpeech } from './speech.js';
+import { readSettings, writeSettings, gateQuestion } from './settings.js';
 
 const MIC_REOPEN_MS = 350; // keep the mic shut briefly after the pet makes a sound
 
 // The pet's wordless cries. When the device can speak, the pet says a line
 // instead, so only the giggle (which no speech voice does well) is kept.
 function cry(s, pet, mood, at = 0) {
-  if (!canSpeak || mood === 'giggle') s.call(pet, mood, at);
+  if (!canSpeak || !settings.speech || mood === 'giggle') s.call(pet, mood, at);
 }
 
 // The sound effects that go with each poke and each button.
@@ -79,7 +80,10 @@ let headTaps = [];
 let outfit = cleanOutfit(); // what the pet is wearing
 let bathTouch = null; // where a finger is scrubbing, during bath time
 let scrubbed = 0; // seconds of scrubbing since the last scrubbing sound
+let settings = readSettings(localStorage);
+setSpeech({ enabled: settings.speech, volume: settings.volume });
 let ctx = null;
+let output = null; // the app's volume control, in front of the speakers
 let sounds = null;
 let voice = null;
 let playback = null;
@@ -188,13 +192,17 @@ function choosePet(id) {
 async function startAudio() {
   if (!ctx) {
     ctx = new AudioContext();
-    sounds = createSounds(ctx);
+    output = ctx.createGain();
+    output.gain.value = settings.volume;
+    output.connect(ctx.destination);
+    sounds = createSounds(ctx, output);
   }
   await ctx.resume();
-  if (!voice) await connectMic();
+  if (!voice && settings.mic) await connectMic();
 }
 
 async function connectMic() {
+  if (!settings.mic) return;
   try {
     voice = await createVoice(ctx, {
       onStart: () => dispatch('heard'),
@@ -272,7 +280,7 @@ function enter(to, payload, line) {
   let lines = null;
   switch (to) {
     case 'talking':
-      playback = playSamples(ctx, payload, pet.pitch, { onLevel: view.setMouth, onDone: finish });
+      playback = playSamples(ctx, payload, pet.pitch, { onLevel: view.setMouth, onDone: finish, output });
       break;
     case 'reacting':
     case 'acting': {
@@ -776,9 +784,86 @@ for (const type of ['gesturestart', 'gesturechange', 'dblclick']) {
   document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 }
 
+// ---------- Grown-ups: a question to get in, then the settings ----------
+
+const gate = $('gate');
+const parents = $('parents');
+let question = null;
+let typed = '';
+
+function openGate() {
+  question = gateQuestion();
+  typed = '';
+  $('gate-question').textContent = question.text;
+  $('gate-typed').textContent = '';
+  gate.hidden = false;
+}
+
+$('grown-ups').addEventListener('click', openGate);
+$('gate-close').addEventListener('click', () => (gate.hidden = true));
+
+$('gate-keys').addEventListener('click', (e) => {
+  const key = e.target.closest('[data-key]')?.dataset.key;
+  if (!key) return;
+  typed = key === 'back' ? typed.slice(0, -1) : (typed + key).slice(0, 2);
+  $('gate-typed').textContent = typed;
+  if (typed.length < question.answer.length) return;
+  if (typed === question.answer) {
+    gate.hidden = true;
+    openParents();
+  } else {
+    // Wrong: a new question, so the answer can't be found by trying them all.
+    gate.classList.remove('shake');
+    void gate.offsetWidth;
+    gate.classList.add('shake');
+    setTimeout(openGate, 400);
+  }
+});
+
+function openParents() {
+  $('set-mic').checked = settings.mic;
+  $('set-speech').checked = settings.speech;
+  $('set-volume').value = Math.round(settings.volume * 100);
+  $('privacy').hidden = true;
+  parents.hidden = false;
+}
+
+function applySettings() {
+  writeSettings(localStorage, settings);
+  setSpeech({ enabled: settings.speech, volume: settings.volume });
+  if (output) output.gain.value = settings.volume;
+  if (!settings.mic && voice) {
+    voice.stop();
+    voice = null;
+  }
+  if (!settings.mic) micNotice.hidden = true;
+  if (settings.mic && !voice && ctx) connectMic();
+  render();
+}
+
+$('set-mic').addEventListener('change', (e) => {
+  settings = { ...settings, mic: e.target.checked };
+  applySettings();
+});
+$('set-speech').addEventListener('change', (e) => {
+  settings = { ...settings, speech: e.target.checked };
+  applySettings();
+});
+$('set-volume').addEventListener('input', (e) => {
+  settings = { ...settings, volume: Number(e.target.value) / 100 };
+  applySettings();
+});
+$('show-privacy').addEventListener('click', () => {
+  const frame = $('privacy');
+  if (!frame.src) frame.src = 'privacy.html';
+  frame.hidden = !frame.hidden;
+});
+$('parents-close').addEventListener('click', () => (parents.hidden = true));
+
 // Everything is in place: lift the loading screen.
 document.body.classList.add('ready');
 
-if ('serviceWorker' in navigator) {
+// In the Android app the files are already on the phone, so no offline copy is needed.
+if ('serviceWorker' in navigator && !window.Capacitor) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

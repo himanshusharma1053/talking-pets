@@ -1,6 +1,6 @@
 // Offline support: use the network when there is one, the saved copy when there isn't.
 
-const CACHE = 'talking-pets-v13';
+const CACHE = 'talking-pets-v14';
 const SHELL = [
   './',
   'index.html',
@@ -16,6 +16,8 @@ const SHELL = [
   'js/actions.js',
   'js/games.js',
   'js/speech.js',
+  'js/settings.js',
+  'privacy.html',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'js/pet3d.js',

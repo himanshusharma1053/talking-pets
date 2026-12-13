@@ -21,6 +21,7 @@
   <!-- If the app cannot start, don't leave the loading screen up for ever. -->
   <script>setTimeout(() => document.body.classList.add('ready'), 8000);</script>
   <main id="picker" class="screen picker">
+    <button id="grown-ups" class="grown-ups" type="button" aria-label="Grown-ups">🔒</button>
     <h1>Talking Pets</h1>
     <div id="pet-grid" class="pet-grid"></div>
   </main>
@@ -108,6 +109,43 @@
     </div>
     <div id="confetti" class="confetti" aria-hidden="true"></div>
   </main>
+
+  <div id="gate" class="sheet gate" role="dialog" aria-modal="true" aria-labelledby="gate-title" hidden>
+    <div class="sheet-card">
+      <button id="gate-close" class="sheet-close" type="button" aria-label="Close">✖</button>
+      <h2 id="gate-title">Grown-ups only</h2>
+      <p>What is <b id="gate-question"></b>?</p>
+      <p id="gate-typed" class="gate-typed" aria-live="polite"></p>
+      <div id="gate-keys" class="gate-keys">
+        <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+        <span></span><button type="button" data-key="0">0</button><button type="button" data-key="back" aria-label="Delete">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="parents" class="sheet parents" role="dialog" aria-modal="true" aria-labelledby="parents-title" hidden>
+    <div class="sheet-card">
+      <button id="parents-close" class="sheet-close" type="button" aria-label="Close">✖</button>
+      <h2 id="parents-title">Settings for grown-ups</h2>
+      <label class="setting">
+        <span><b>Microphone</b><small>The pet repeats what it hears. Sound is kept in memory for a few seconds, played back once and thrown away. Nothing is saved or sent.</small></span>
+        <input id="set-mic" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        <span><b>Pet talks</b><small>The pet says its reactions aloud.</small></span>
+        <input id="set-speech" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        <span><b>Volume</b></span>
+        <input id="set-volume" type="range" min="0" max="100" step="5">
+      </label>
+      <p class="setting-note">No ads, no purchases, no accounts, no tracking. The app has no internet access.</p>
+      <button id="show-privacy" class="chip" type="button">Privacy policy</button>
+      <iframe id="privacy" class="privacy" title="Privacy policy" hidden></iframe>
+    </div>
+  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>

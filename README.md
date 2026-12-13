@@ -36,6 +36,21 @@ Then open http://localhost:5173 and allow the microphone when asked.
 
 The microphone only works on `localhost` or over HTTPS, so to use the app on a phone it needs to be hosted on an HTTPS site (GitHub Pages works). Once open there, it can be added to the home screen and used offline.
 
+## Android app
+
+The `android/` folder packages the app for Google Play with Capacitor. It needs Node.js 24.
+
+```bash
+npm run android        # copy the app into the Android project
+npm run android:open   # open it in Android Studio
+```
+
+Every push also builds a test APK on GitHub Actions. How to sign it and publish it is in [PLAY_STORE.md](PLAY_STORE.md).
+
+## Grown-ups
+
+The 🔒 on the pet picker asks a grown-up question (a times-table sum written in words), then opens settings for the microphone, the pet's spoken lines and the volume, and shows the privacy policy.
+
 ## Test it
 
 ```bash
@@ -54,5 +69,9 @@ npm test
 - `js/voice.js` — microphone capture and pitched playback.
 - `js/sounds.js` — sound effects and instruments. Taps, pops, punches, bells and jingles are recordings; the piano, music and silly noises are made in the browser.
 - `sounds/` — the recordings, from Kenney's free CC0 asset packs (see `sounds/LICENSE.txt`). Replace a file to change that sound.
+- `js/settings.js` — grown-up settings and the question in front of them.
 - `js/app.js` — wires the screen to everything above.
+- `privacy.html` — the privacy policy, shown in the app and needed for the Play Store.
+- `android/`, `capacitor.config.json`, `scripts/build-web.js` — the Android app.
+- `assets/` — the source images for the Android icon and splash screen (`npx @capacitor/assets generate --android` rebuilds them).
 - `vendor/` — a copy of [three.js](https://threejs.org) (MIT licence), so the app needs no build step and works offline.

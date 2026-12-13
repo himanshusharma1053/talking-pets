@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Talking Pets</string>
+    <string name="title_activity_main">Talking Pets</string>
+    <string name="package_name">io.github.himanshusharma1053.talkingpets</string>
+    <string name="custom_url_scheme">io.github.himanshusharma1053.talkingpets</string>
+</resources>
