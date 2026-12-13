@@ -1,4 +1,4 @@
-package io.github.himanshusharma1053.talkingpets;
+package app.talkingpets.kids;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

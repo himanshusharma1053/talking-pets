@@ -20,9 +20,9 @@ After changing any file in `js/`, `styles.css` or `index.html`, run `npm run and
 
 Check on at least two real phones (one cheap, one recent): talk-back, sounds, spoken lines, every game, and the Grown-ups settings.
 
-## 2. Choose the app ID (do this before the first upload)
+## 2. The app ID
 
-The app ID is `io.github.himanshusharma1053.talkingpets`. Google Play never lets it change after the first upload. If you want a different one (for example `com.yourstudio.talkingpets`), change it now in `capacitor.config.json` and `android/app/build.gradle` (`namespace` and `applicationId`), and move the Java file under `android/app/src/main/java/` to match.
+The app ID is `app.talkingpets.kids`, in the same style as Still Launcher's `app.stilllauncher.launcher`. Google Play never lets it change after the first upload, so leave it as it is from now on.
 
 ## 3. The upload key (you)
 
