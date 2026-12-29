@@ -8,7 +8,9 @@
     "test": "node --test",
     "build": "node scripts/build-web.js",
     "android": "node scripts/build-web.js && cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "android:debug": "npm run android && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run android && cd android && ./gradlew bundleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
