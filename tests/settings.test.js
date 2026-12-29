@@ -38,3 +38,10 @@ test('the grown-up question is in words and has a two-digit answer', () => {
   assert.deepEqual(gateQuestion(() => 0), { text: 'three times nine', answer: '27' });
   assert.deepEqual(gateQuestion(() => 0.99), { text: 'nine times nine', answer: '81' });
 });
+
+import { parseSavedPaint } from '../js/settings.js';
+test('saved paint with colon region names survives save/reload', () => {
+  const saved = JSON.stringify({ 'head:fur': '#ff0000', 'body:belly': '#00ff00', 'bad region!': '#0000ff', 'tail:tip': 'red' });
+  assert.deepEqual(parseSavedPaint(saved), { 'head:fur': '#ff0000', 'body:belly': '#00ff00' });
+  assert.equal(parseSavedPaint('{corrupt'), null);
+});

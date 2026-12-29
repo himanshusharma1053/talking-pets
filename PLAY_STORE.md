@@ -6,7 +6,7 @@ Steps marked **(you)** need your accounts, money, identity or secret keys and ca
 
 ## 1. Build and try it on a phone
 
-Every push to GitHub builds a test APK: open the repository's **Actions** tab, pick the latest **Android** run and download the `talking-pets-debug-apk-<sha>` artifact. Copy it to an Android phone and open it (allow "install unknown apps" when asked).
+Every push to GitHub builds a test APK: open the repository's **Actions** tab, pick the latest **Android** run and download the `talking-pets-debug-apk` artifact. Copy it to an Android phone and open it (allow "install unknown apps" when asked).
 
 To build on your own computer instead, you need Node.js 24 and [Android Studio](https://developer.android.com/studio):
 
@@ -45,7 +45,7 @@ Never commit this file. To let GitHub build the store bundle for you, add four r
 | `TP_KEY_ALIAS` | `upload` |
 | `TP_KEY_PASSWORD` | the key password |
 
-The next **Android** run then produces a `talking-pets-play-bundle-signed-<sha>` artifact (an `.aab`); before the secrets exist the same artifact is built but named `...-unsigned-...` and cannot be uploaded, which is what you upload to Play. To build it locally instead, set the same four names as environment variables, with `TP_KEYSTORE` pointing at the `.jks` file, and run `./gradlew bundleRelease` in `android/`.
+The next **Android** run then also produces a signed `talking-pets-play-bundle` artifact (an `.aab`), which is what you upload to Play. Before the secrets exist, CI builds only the debug APK and skips the bundle. To build it locally instead, set the same four names as environment variables, with `TP_KEYSTORE` pointing at the `.jks` file, and run `./gradlew bundleRelease` in `android/`.
 
 Raise `versionCode` in `android/app/build.gradle` by one for every upload.
 
@@ -131,7 +131,7 @@ passwords, somewhere that is not this repository.
 ### Release checklist
 
 - [ ] `versionCode` bumped, `versionName` matches `package.json`
-- [ ] CI run green; artifact name contains `signed`
+- [ ] CI run green; `talking-pets-play-bundle` artifact present (built only when key secrets are set)
 - [ ] Debug APK tried on two real phones (talk-back, mic deny path, games, Grown-ups gate, rotation, tablet if available)
 - [ ] `[CONTACT EMAIL]` replaced in `privacy.html`; policy hosted at a public URL and that URL entered in Play Console
 - [ ] Upload keystore created/reused, backed up, four GitHub secrets set
@@ -144,6 +144,6 @@ passwords, somewhere that is not this repository.
 
 - Targets Android API 37, above Play's current minimum (API 36 from 31 August 2026); minimum Android 8 (API 26).
 - Internet permission removed and cleartext traffic disabled; microphone permission asked only when a pet is chosen, can be turned off by a grown-up, and is not required hardware (`uses-feature` not required), so mic-less devices are not excluded.
-- Backups disabled (`allowBackup=false`), so nothing is copied to cloud backup or device transfer; the unused Capacitor FileProvider was removed.
+- Backups disabled (`allowBackup=false`), so nothing is copied to cloud backup or device transfer; the unused Capacitor FileProvider is not declared in the manifest.
 - No third-party SDKs at all; the only library is three.js, bundled.
-- Release builds are minified/resource-shrunk and signed with the upload key when the secrets are present; CI builds an unsigned bundle otherwise so release breakage is caught early.
+- Release builds are minified/resource-shrunk and signed with the upload key when the secrets are present; without them CI skips the bundle.

@@ -12,7 +12,7 @@ import { createSounds } from './sounds.js';
 import { createVoice, playSamples } from './voice.js';
 import { createPetView, renderThumbnails } from './pet3d.js';
 import { canSpeak, say, hush, isSpeaking, setSpeech } from './speech.js';
-import { readSettings, writeSettings, gateQuestion } from './settings.js';
+import { readSettings, writeSettings, gateQuestion, parseSavedPaint } from './settings.js';
 
 const MIC_REOPEN_MS = 350; // keep the mic shut briefly after the pet makes a sound
 
@@ -97,7 +97,8 @@ function freshLine(lines) {
 function sayLine(text) {
   if (!pet || !text) return;
   lastLine = text;
-  attempt(() => say(text, pet));
+  attempt(() => sounds?.setDucked(true));
+  attempt(() => say(text, pet, { onEnd: () => attempt(() => sounds?.setDucked(false)), onError: () => attempt(() => sounds?.setDucked(false)) }));
   flapMouth(text);
 }
 const sayFresh = (lines) => sayLine(freshLine(lines));
@@ -447,11 +448,12 @@ async function maybeConnectMic() {
   }
 }
 
-function showMicNotice() {
+function showMicNotice(error) {
   micNotice.classList.remove('mic-primer');
   const span = micNotice.querySelector('span');
-  if (span) span.textContent = micNoticeText;
+  if (span) span.textContent = error?.message ? `🎤 ${error.message}` : micNoticeText;
   $('mic-retry').textContent = micRetryText;
+  $('mic-retry').hidden = error?.retryable === false;
   micNotice.hidden = false;
 }
 
@@ -489,13 +491,27 @@ async function connectMic() {
       onStart: () => dispatch('heard'),
       onEnd: (samples) => dispatch('speechEnd', samples),
       onDiscard: () => dispatch('speechDiscard'),
+      onError: (error) => {
+        // Mic taken away mid-session (or failed): drop it, tell a grown-up
+        // using the classified code, and never leave the pet deaf silently.
+        attempt(() => voice?.stop());
+        voice = null;
+        if (settings.mic && error?.code !== 'insecure' && error?.code !== 'unsupported') showMicNotice();
+        else if (settings.mic) showMicNotice();
+        render();
+      },
     });
+    if (!settings.mic) { // switched off while the request was pending
+      attempt(() => voice.stop());
+      voice = null;
+      return;
+    }
     micNotice.hidden = true;
     micNotice.classList.remove('mic-primer');
     if (!stage.hidden) openMic();
-  } catch {
+  } catch (error) {
     voice = null;
-    showMicNotice();
+    if (settings.mic) showMicNotice(error);
   } finally {
     micConnecting = false;
   }
@@ -554,6 +570,7 @@ function quiet() {
   attempt(() => playback?.stop());
   playback = null;
   attempt(() => sounds?.stopAll());
+  attempt(() => sounds?.setDucked(false));
   attempt(() => hush());
   game = null;
   fx = null;
@@ -655,8 +672,9 @@ function enter(to, payload, line) {
   let lines = null;
   switch (to) {
     case 'talking':
+      attempt(() => sounds?.setDucked(true));
       playback = attempt(() =>
-        playSamples(ctx, payload, pet.pitch, { onLevel: (level) => attempt(() => view.setMouth(level)), onDone: finish, output }),
+        playSamples(ctx, payload, pet.pitch, { onLevel: (level) => attempt(() => view.setMouth(level)), onDone: () => { attempt(() => sounds?.setDucked(false)); finish(); }, output }),
       ) ?? null;
       if (!playback) timer = setTimeout(finish, 300); // playback failed: do not get stuck
       else {
@@ -1226,24 +1244,8 @@ const paintKey = (id) => `talking-pets:paint:${id}`;
 function savedPaint(id) {
   const raw = safeGet(paintKey(id));
   if (raw === null) return {};
-  let saved;
-  try {
-    saved = JSON.parse(raw);
-  } catch {
-    safeRemove(paintKey(id)); // corrupt save: heal it, start unpainted
-    return {};
-  }
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
-    safeRemove(paintKey(id));
-    return {};
-  }
-  // Keep only believable regions and colours, however the save got that way.
-  const paint = {};
-  for (const [region, color] of Object.entries(saved).slice(0, 40)) {
-    if (/^[a-zA-Z][\w-]{0,30}$/.test(region) && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
-      paint[region] = color;
-    }
-  }
+  const paint = parseSavedPaint(raw);
+  if (paint === null) { safeRemove(paintKey(id)); return {}; } // corrupt save: heal it
   return paint;
 }
 

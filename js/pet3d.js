@@ -322,7 +322,7 @@ function buildPet(pet) {
       blob(ear, M.dark, 0.3, [s * 0.12, -0.33, 0], [0.5, 1.5, 0.9]);
       blob(ear, M.inner, 0.2, [s * 0.1, -0.36, 0.16], [0.42, 1.25, 0.5]); // inner ear
     });
-    blob(head, M.dark, 0.41, [0.42, 0.98, 0.56], [1, 1.1, 0.5]); // eye patch
+    blob(head, M.dark, 0.48, [0.44, 1.02, 0.68], [1, 1.15, 0.45]); // eye patch, proud of forehead/eyes
     for (const x of [-0.14, 0.02, 0.18]) cone(head, M.dark, 0.09, 0.3, [x, 1.72, 0.12], [0.25, 0, x * 1.2]); // scruffy tuft
   }
   if (pet.id === 'bunny') {
@@ -1734,7 +1734,7 @@ function createScene(pet, light) {
   const key = new THREE.DirectionalLight('#fff0da', 2.6);
   key.position.set(3.2, 8.5, 5.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(1536, 1536);
+  key.shadow.mapSize.set(1024, 1024); // startup/low-end perf; contact shadow carries softness
   Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
   key.shadow.radius = 7;
   key.shadow.bias = -0.0004;
@@ -1777,7 +1777,7 @@ function frame(camera, aspect, far = 0) {
 function newRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft removed in this three.js
   renderer.toneMapping = THREE.NeutralToneMapping; // keeps bright colours true instead of washing them out
   renderer.toneMappingExposure = 1.06;
   return renderer;

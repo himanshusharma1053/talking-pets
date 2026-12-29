@@ -57,11 +57,11 @@ are set (`TP_KEYSTORE`, `TP_KEYSTORE_PASSWORD`, `TP_KEY_ALIAS`,
 Bump `versionCode` in `android/app/build.gradle` for every Play upload and
 keep `versionName` in step with `package.json`.
 
-Every push and pull request also runs the tests and builds a debug APK plus a
-release bundle on GitHub Actions (`.github/workflows/android.yml`); download
-them from the run's artifacts. The bundle artifact name says `signed` or
-`unsigned` depending on whether the key secrets are configured. How to sign
-and publish is in [PLAY_STORE.md](PLAY_STORE.md).
+Every push and pull request also runs the tests and builds a debug APK
+(`talking-pets-debug-apk` artifact) on GitHub Actions
+(`.github/workflows/android.yml`); a signed release bundle
+(`talking-pets-play-bundle`) is built only once the upload-key secrets are
+configured. How to sign and publish is in [PLAY_STORE.md](PLAY_STORE.md).
 
 ## Grown-ups
 

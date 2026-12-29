@@ -77,3 +77,14 @@ test('joinChunks joins chunks and trims the tail', () => {
   assert.deepEqual([...joinChunks(chunks, 1000, 4)], [1, 2]);
   assert.deepEqual([...joinChunks(chunks, 1000, 50)], []);
 });
+
+test('speech then steady background noise ends, not 10s of noise', () => {
+  for (const noise of [0.013, 0.016, 0.019]) {
+    const detector = new VoiceDetector();
+    feed(detector, QUIET, 1000);
+    assert.deepEqual(feed(detector, LOUD, 1000), ['start']);
+    const events = feed(detector, noise, 3000);
+    assert.deepEqual(events, ['end'], `noise ${noise}`);
+    assert.ok(detector.endThreshold >= detector.options.minThreshold);
+  }
+});

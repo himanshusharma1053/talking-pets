@@ -44,7 +44,7 @@ export class VoiceDetector {
   // Lower level that keeps an utterance alive once it has started.
   get endThreshold() {
     const { minThreshold, endMultiplier } = this.options;
-    return Math.min(this.threshold, Math.max(minThreshold * 0.6, this.noiseFloor * endMultiplier));
+    return Math.min(this.threshold, Math.max(minThreshold, this.noiseFloor * endMultiplier));
   }
 
   // Adapt the noise floor towards `level`. It falls fairly quickly when the
@@ -95,9 +95,11 @@ export class VoiceDetector {
       this.quietMs = 0;
     } else {
       this.quietMs += dt;
-      // During a pause, only let the floor fall (the room got quieter);
-      // never raise it mid-utterance or the next soft word may be lost.
+      // During a pause let the floor fall quickly; let it creep up only
+      // very slowly towards steady background noise so a hum that starts
+      // mid-utterance cannot keep the recording alive to the 10s cap.
       if (value < this.noiseFloor) this.adaptNoiseFloor(value, dt);
+      else this.noiseFloor += (value - this.noiseFloor) * 0.002 * (dt / 20);
     }
     if (this.quietMs < silenceMs && this.speechMs < maxSpeechMs) return null;
 
