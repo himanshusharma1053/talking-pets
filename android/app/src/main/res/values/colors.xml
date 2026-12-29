@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches capacitor.config.json backgroundColor / manifest theme colours. -->
+    <color name="colorPrimary">#FFD9A0</color>
+    <color name="colorPrimaryDark">#E8A85C</color>
+    <color name="colorAccent">#E8710A</color>
+    <color name="splashBackground">#FFF8EC</color>
+</resources>
