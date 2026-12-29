@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "app.talkingpets.kids"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Bump for every Play upload. CI may override with TP_VERSION_CODE.
+        versionCode System.getenv("TP_VERSION_CODE") ? System.getenv("TP_VERSION_CODE").toInteger() : 1
+        versionName "1.0.0" // keep in step with package.json
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -25,6 +26,9 @@ android {
     // The upload key for Google Play. It is never kept in the repository: it is
     // read from environment variables (see PLAY_STORE.md), so the release
     // build is only signed on a machine that has the key.
+    if (System.getenv("TP_KEYSTORE") && !(System.getenv("TP_KEYSTORE_PASSWORD") && System.getenv("TP_KEY_ALIAS") && System.getenv("TP_KEY_PASSWORD"))) {
+        throw new GradleException("TP_KEYSTORE is set but TP_KEYSTORE_PASSWORD / TP_KEY_ALIAS / TP_KEY_PASSWORD are not all set")
+    }
     signingConfigs {
         release {
             if (System.getenv("TP_KEYSTORE")) {
@@ -39,6 +43,7 @@ android {
         release {
             if (System.getenv("TP_KEYSTORE")) signingConfig signingConfigs.release
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
