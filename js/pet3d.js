@@ -2,7 +2,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
+import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, blinkInterval, lookTarget, seededUnit, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, idlePose, lagPose, pokePose, dancePose, trampolinePose, talkPose, particlePose, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -61,6 +61,18 @@ function showItem(item, x, y, z, scale, opacity = 1) {
   item.position.set(x, y, z);
   item.scale.setScalar(scale);
   if (item.isSprite) item.material.opacity = opacity;
+}
+
+// Copy a pure pokePose (actions.js) onto the pose targets. Ears/brow/lid
+// layer over the defaults already in T; everything else replaces them.
+function applyPokePose(T, zone, t, reducedMotion, scratch) {
+  const p = pokePose(zone, t, { reducedMotion }, scratch);
+  T.y = p.y; T.x = p.x; T.rz = p.rz; T.squash = p.squash;
+  T.headRx = p.headRx; T.headRy = p.headRy; T.headRz = p.headRz; T.headY = p.headY;
+  T.armL = p.armL; T.armR = p.armR;
+  T.mouth = p.mouth; T.eyeSize = p.eyeSize; T.eyes = p.eyes; T.wag = p.wag;
+  T.ears += p.ears; T.brow += p.brow; T.lid = Math.max(T.lid, p.lid);
+  return p;
 }
 
 // Giggling: eyes squeezed shut, mouth open, whole body shaking with it.
@@ -188,11 +200,14 @@ function buildPet(pet) {
   // so the extra shading cost is per-pixel, not per-mesh setup.
   const furMap = getFurTexture();
   const plush = (color, softness = 0.6) => new THREE.MeshPhysicalMaterial({
-    color, map: furMap, bumpMap: furMap, bumpScale: 0.07,
-    roughness: 0.92, sheen: softness, sheenRoughness: 0.42,
-    // Warm sheen toward white fakes light scattering through guard hairs.
-    sheenColor: new THREE.Color(color).lerp(new THREE.Color('#fff2df'), 0.62),
-    specularIntensity: 0.32, envMapIntensity: 0.42,
+    // Low bump + low env: the strand map should read as soft pile, not
+    // speckle, and the white studio env must not flatten the key light.
+    color, map: furMap, bumpMap: furMap, bumpScale: 0.032,
+    roughness: 0.94, sheen: softness * 0.85, sheenRoughness: 0.68,
+    // Warm sheen toward cream fakes light scattering through guard hairs;
+    // kept well short of white so pale coats keep their own colour.
+    sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffe9c9'), 0.42),
+    specularIntensity: 0.2, envMapIntensity: 0.24,
   });
   const glossy = (color) => new THREE.MeshPhysicalMaterial({
     color, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.1,
@@ -269,10 +284,10 @@ function buildPet(pet) {
     add(tail, new THREE.Mesh(new THREE.TubeGeometry(curve, 32, radius, 12), material));
     blob(tail, material, radius, points.at(-1));
   };
-  if (pet.id === 'cat') {
+  if (pet.id === 'cat' || pet.id === 'tangelo') {
     tube([[0, 0, 0], [0.55, 0.05, -0.3], [1.0, 0.5, -0.35], [1.0, 1.1, -0.25], [0.75, 1.45, -0.15]], 0.14);
     for (const [x, y, z] of [[0.98, 0.62, -0.34], [1.0, 0.95, -0.29], [0.88, 1.28, -0.2]]) blob(tail, M.dark, 0.15, [x, y, z], [1, 0.55, 1]); // tail rings
-    blob(tail, M.dark, 0.15, [0.75, 1.48, -0.15]); // dark tip
+    blob(tail, pet.id === 'cat' ? M.dark : M.fur, 0.15, [0.75, 1.48, -0.15]); // Miso dark tip, Tangelo orange
   }
   if (pet.id === 'dog') {
     tube([[0, 0, 0], [0.5, 0.3, -0.25], [0.85, 0.9, -0.2]], 0.13);
@@ -308,9 +323,9 @@ function buildPet(pet) {
     blob(torso, M.fur, 0.3, [s * 0.68, 1.62, 0.02], [0.7, 0.9, 0.8]); // shoulder mounds
   });
   // A soft neck ruff where head meets body (hides the join, reads as fur).
-  const ruff = add(torso, new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.2, 18, 40), pet.id === 'fox' || pet.id === 'cat' ? M.belly : M.fur), [0, 2.02, 0.02], [Math.PI / 2, 0, 0]);
+  const ruff = add(torso, new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.2, 18, 40), pet.id === 'fox' || pet.id === 'cat' || pet.id === 'tangelo' ? M.belly : M.fur), [0, 2.02, 0.02], [Math.PI / 2, 0, 0]);
   ruff.scale.set(1.05, 0.92, 0.75);
-  if (pet.id === 'cat' || pet.id === 'fox') {
+  if (pet.id === 'cat' || pet.id === 'tangelo' || pet.id === 'fox') {
     for (const x of [-0.16, 0, 0.16]) cone(torso, M.belly, 0.09, 0.3, [x, 1.86, 0.52], [2.7, 0, x * 1.4]); // chest tuft points
   }
   const gloves = [];
@@ -338,9 +353,9 @@ function buildPet(pet) {
   sides((s) => blob(head, M.fur, 0.42, [s * 0.6, 0.46, 0.34], [0.95, 0.85, 0.85])); // cheek puffs
   blob(head, M.fur, 0.5, [0, 0.18, 0.3], [1.05, 0.7, 0.8]); // jaw/chin mass
 
-  if (pet.id === 'cat') {
+  if (pet.id === 'cat' || pet.id === 'tangelo') {
     sides((s) => {
-      const ear = group(head, [s * 0.5, 1.3, 0]); // pivot at the base, so it can twitch
+      const ear = group(head, [s * 0.56, 1.38, 0]); // pivot at the sculpt ear base, so it can twitch
       ears.push(ear);
       cone(ear, M.fur, 0.34, 0.66, [s * 0.08, 0.28, 0], [0, 0, -s * 0.35]);
       cone(ear, M.inner, 0.2, 0.44, [s * 0.07, 0.25, 0.13], [0, 0, -s * 0.35]);
@@ -365,7 +380,7 @@ function buildPet(pet) {
   }
   if (pet.id === 'bunny') {
     sides((s) => {
-      const ear = group(head, [s * 0.34, 1.45, 0]);
+      const ear = group(head, [s * 0.39, 1.44, 0]); // under Clover's tall ear bases
       ear.rotation.z = -s * 0.13;
       ears.push(ear);
       add(ear, new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.98, 10, 28), M.fur), [0, 0.62, 0]).scale.z = 0.55;
@@ -379,7 +394,7 @@ function buildPet(pet) {
   }
   if (pet.id === 'panda') {
     sides((s) => {
-      const ear = group(head, [s * 0.72, 1.42, 0]);
+      const ear = group(head, [s * 0.76, 1.44, 0]); // under Dumpling's round ears
       ears.push(ear);
       blob(ear, M.dark, 0.32, [0, 0.08, 0], [1, 1, 0.6]);
       blob(ear, M.inner, 0.17, [0, 0.08, 0.15], [1, 1, 0.45]);
@@ -389,7 +404,7 @@ function buildPet(pet) {
 
   if (pet.id === 'fox') {
     sides((s) => {
-      const ear = group(head, [s * 0.52, 1.32, 0]);
+      const ear = group(head, [s * 0.54, 1.38, 0]); // under Rusty's triangle ears
       ears.push(ear);
       cone(ear, M.fur, 0.36, 0.8, [s * 0.08, 0.3, 0], [0, 0, -s * 0.3]);
       cone(ear, M.dark, 0.2, 0.5, [s * 0.07, 0.3, 0.14], [0, 0, -s * 0.3]);
@@ -454,7 +469,7 @@ function buildPet(pet) {
   }
   const cheeks = sides((s) => blob(head, flat('#e88a94', 0.2), 0.145, [s * 0.72, 0.5, 0.66], [1, 0.78, 0.32], [0, s * 0.65, 0]));
 
-  if (pet.id === 'cat' || pet.id === 'bunny') {
+  if (pet.id === 'cat' || pet.id === 'tangelo' || pet.id === 'fox' || pet.id === 'bunny') {
     const whisker = new THREE.CylinderGeometry(0.007, 0.004, 0.68, 6);
     sides((s) => {
       for (const tilt of [-0.18, 0, 0.18]) {
@@ -653,6 +668,12 @@ function buildPet(pet) {
   };
   const menu = {
     cat: () => fish('#6fb3d9'),
+    tangelo: () => { // a little milk carton
+      cylinder(meal, M.white, 0.16, 0.42, [0, 0, 0]);
+      cylinder(meal, matte('#3a86ff'), 0.165, 0.14, [0, -0.05, 0]);
+      cone(meal, M.white, 0.16, 0.16, [0, 0.29, 0]);
+      return '#ffffff';
+    },
     penguin: () => fish('#ff9e80'),
     dog: () => {
       const white = matte('#fff4dc');
@@ -898,6 +919,338 @@ function buildPet(pet) {
   };
 }
 
+// ----- Sculpted pets (the PR4-style 3D sculpts, js/sculpt.js) -----
+// Interface: sculpt.js exports loadSculpts(ids) to pre-generate, and
+// applySculpt(pet, model) which dresses the built-in model in the sculpt
+// skin over the same joints and returns a handle { update(S), regionAt,
+// feel, thin, dispose } (or false when the pet has no sculpt). That is
+// the primary route; a { petId: sculpt } map / builder / parts object
+// (below) is also accepted — see resolveSculpt.
+// A sculpt is a builder `(pet, THREE) => parts` (synchronous; any async
+// loading belongs in loadSculpts) or the parts object itself:
+//   required joints: root, head, torso, armL, armR, tail
+//     root is the wrapper pose() moves; head is a pivot at about y=2.0 in
+//     root space; armL/armR are shoulder pivots with the arm hanging -y;
+//     torso and tail are pivots as in buildPet. Rest transforms are
+//     captured (captureRests), so a sculpt's own rest pose is preserved
+//     and pose() only adds its motion on top.
+//   optional joints: ears[], eyes[], pupils[], lids[], brows[], cheeks[],
+//     whiskers[], teeth[], noseMesh, mouth, smile, tongue, bellyPatch,
+//     chestPatch, feet, wardrobe, bath, paintable.
+// Anything optional the sculpt does not supply — wardrobe, bath dirt,
+// meal/glass, pie cream, boxing gloves, game props, paint regions — is
+// borrowed from the built-in model and reparented onto the sculpt
+// joints, so talk/poke/dance/feed/sleep/games/outfits all keep working
+// through the one pose() below. A sculpt missing a required joint
+// throws: app.js then falls back to the hero image instead of silently
+// showing the old plush model the sculpt was meant to replace.
+export const SCULPT_REQUIRED_JOINTS = ['root', 'head', 'torso', 'armL', 'armR', 'tail'];
+
+// Report a recoverable sculpt/WebGL failure once per distinct signature:
+// fallbacks must be visible (no silent catches) without flooding the
+// console on every pick or frame.
+const warnedOnce = new Set();
+function warnOnce(key, message, error) {
+  if (warnedOnce.has(key)) return;
+  if (warnedOnce.size >= 50) warnedOnce.clear();
+  warnedOnce.add(key);
+  console.warn(message, error);
+}
+const isObject3D = (o) => Boolean(o && o.position && o.rotation && o.scale
+  && typeof o.add === 'function' && typeof o.traverse === 'function');
+const asJointArray = (v) => (v == null ? [] : Array.isArray(v) ? v.filter(isObject3D) : isObject3D(v) ? [v] : []);
+
+// Pull one pet's sculpt out of whatever loadSculpts()/the module handed
+// us. Returns a builder function or a parts object, or null when this
+// pet has no sculpt (yet) — the caller decides if that is fatal.
+export function resolveSculpt(source, petId, depth = 0) {
+  if (!source || depth > 6) return null;
+  if (typeof source === 'function') return source; // a builder for this pet
+  if (source instanceof Map) return resolveSculpt(source.get(petId), petId, depth + 1);
+  if (Array.isArray(source)) {
+    const entry = source.find((e) => e && (e.id === petId || e.petId === petId));
+    return entry ? resolveSculpt(entry.sculpt ?? entry.build ?? entry.builder ?? entry, petId, depth + 1) : null;
+  }
+  if (typeof source !== 'object') return null;
+  if (typeof source.applySculpt === 'function') return source; // sculpt.js module
+  if (isObject3D(source.root) || typeof source.build === 'function' || typeof source.builder === 'function') return source;
+  if (petId && source[petId]) return resolveSculpt(source[petId], petId, depth + 1);
+  for (const key of ['sculpts', 'SCULPTS', 'pets', 'byId']) {
+    if (source[key]) {
+      const found = resolveSculpt(source[key], petId, depth + 1);
+      if (found) return found;
+    }
+  }
+  for (const key of ['getSculpt', 'sculptFor', 'forPet']) {
+    if (typeof source[key] !== 'function') continue;
+    try {
+      const found = resolveSculpt(source[key](petId), petId, depth + 1);
+      if (found) return found;
+    } catch (error) {
+      // A getter that throws for unknown pets must not mask a builder
+      // export — but it is reported once, not silently swallowed.
+      warnOnce(`sculpt-getter:${key}:${error?.message ?? error}`,
+        `Talking Pets: sculpt getter ${key} failed; trying other sculpt shapes.`, error);
+    }
+  }
+  for (const key of ['buildSculpt', 'createSculpt', 'build']) {
+    if (typeof source[key] === 'function') return source[key];
+  }
+  if (source.sculpt) return resolveSculpt(source.sculpt, petId, depth + 1);
+  if (source.default) return resolveSculpt(source.default, petId, depth + 1);
+  return null;
+}
+
+function sculptParts(sculpt, pet) {
+  let build = null;
+  if (typeof sculpt === 'function') build = sculpt;
+  else if (sculpt && typeof sculpt.build === 'function') build = sculpt.build.bind(sculpt);
+  else if (sculpt && typeof sculpt.builder === 'function') build = sculpt.builder.bind(sculpt);
+  else return sculpt;
+  // Invoke the builder exactly once, with the documented (pet, THREE)
+  // order. Retrying with swapped arguments would run builder side
+  // effects twice and could half-build a second model over the first;
+  // a builder that throws or returns no root fails to the hero fallback.
+  const parts = build(pet, THREE);
+  if (!parts || !isObject3D(parts.root)) {
+    throw new Error('sculpt builder did not return joints with a root (builders must be synchronous)');
+  }
+  return parts;
+}
+
+// Capture every rest transform pose() adds motion on top of. The built-in
+// model rests at identity/known spots; a sculpt may not, and pose() must
+// never flatten it back to the plush proportions.
+function captureRests(m) {
+  if (m.restsCaptured) return m;
+  m.restsCaptured = true;
+  const rot = (o) => ({ x: o.rotation.x, y: o.rotation.y, z: o.rotation.z });
+  m.rootRest = { pos: m.root.position.clone(), rot: rot(m.root), scale: m.root.scale.clone() };
+  m.headRestY = m.head.position.y;
+  m.headRestRot = rot(m.head);
+  m.armLRestRot = rot(m.armL);
+  m.armRRestRot = rot(m.armR);
+  m.tailRest = { x: m.tail.position.x, rot: rot(m.tail) };
+  m.torsoRestScale = m.torso.scale.clone();
+  m.mouthRestY = m.mouth.position.y;
+  m.mouthRestScale = m.mouth.scale.clone();
+  for (const key of ['meal', 'cream', 'moustache', 'milk']) {
+    if (isObject3D(m[key])) m[key].userData.restScale ??= m[key].scale.clone();
+  }
+  m.ears.forEach((ear, i) => {
+    ear.userData.rest ??= ear.rotation.z;
+    ear.userData.restX ??= ear.rotation.x;
+    ear.userData.side ??= i === 0 ? -1 : 1;
+    ear.userData.droopSign ??= -ear.userData.side;
+  });
+  m.brows.forEach((brow, i) => {
+    brow.userData.rest ??= brow.position.clone();
+    brow.userData.restRz ??= brow.rotation.z;
+    brow.userData.side ??= i === 0 ? -1 : 1;
+  });
+  for (const eye of m.eyes) eye.userData.restScale ??= eye.scale.clone();
+  for (const lid of m.lids) lid.userData.restY ??= lid.position.y;
+  for (const pupil of m.pupils) pupil.userData.restPos ??= pupil.position.clone();
+  for (const cheek of m.cheeks) {
+    cheek.userData.rest ??= cheek.scale.clone();
+    cheek.userData.restY ??= cheek.position.y;
+  }
+  m.whiskers.forEach((w, i) => {
+    w.userData.restZ ??= w.rotation.z;
+    w.userData.side ??= i % 2 === 0 ? -1 : 1;
+  });
+  if (m.noseMesh) m.noseMesh.userData.rest ??= m.noseMesh.scale.clone();
+  if (m.bellyPatch) m.bellyPatch.userData.rest ??= m.bellyPatch.scale.clone();
+  if (m.chestPatch) m.chestPatch.userData.rest ??= m.chestPatch.scale.clone();
+  for (const [, parts] of m.bathEntries ?? []) {
+    for (const item of [...(parts.dirt ?? []), ...(parts.foam ?? []), ...(parts.drops ?? [])]) {
+      item.userData.rest ??= item.scale.clone();
+      item.userData.restScale ??= item.scale.clone();
+    }
+  }
+  return m;
+}
+
+// Paint regions for a sculpt that did not declare its own: every opaque
+// body mesh, grouped by the poke zone it hangs under. Painting tints a
+// per-mesh clone of the original material (maps/bump kept, neighbours in
+// other colours untouched); restore() puts the exact originals back, so
+// clearPaint can never flatten a two-tone sculpt to one colour.
+function derivePaintable(m) {
+  const excluded = new Set();
+  const exclude = (node) => { if (isObject3D(node)) node.traverse((n) => excluded.add(n)); };
+  for (const items of Object.values(m.wardrobe)) for (const item of Object.values(items)) exclude(item);
+  for (const [, parts] of m.bathEntries) {
+    for (const item of [...parts.dirt, ...parts.foam, ...parts.drops]) exclude(item);
+  }
+  for (const node of [m.meal, m.glass, m.cream, m.moustache, m.mouth, m.smile, m.noseMesh,
+    ...m.eyes, ...m.pupils, ...m.brows, ...m.cheeks, ...m.crumbs, ...m.P.gloves]) exclude(node);
+  const byRegion = new Map();
+  m.root.traverse((mesh) => {
+    if (!mesh.isMesh || excluded.has(mesh) || !mesh.material?.color || mesh.material.transparent) return;
+    let region = mesh.userData.paint;
+    if (!region) {
+      let zone = 'belly';
+      for (let n = mesh; n; n = n.parent) {
+        if (['head', 'belly', 'tail', 'feet'].includes(n.userData?.zone)) { zone = n.userData.zone; break; }
+      }
+      region = `${zone}:fur`;
+      mesh.userData.paint = region;
+    }
+    if (!byRegion.has(region)) byRegion.set(region, []);
+    byRegion.get(region).push(mesh);
+  });
+  const paintable = {};
+  for (const [region, meshes] of byRegion) {
+    paintable[region] = {
+      userData: { original: `#${meshes[0].material.color.getHexString()}` },
+      apply(color) {
+        for (const mesh of meshes) {
+          mesh.userData.paintOriginalMaterial ??= mesh.material;
+          mesh.userData.paintTintedMaterial ??= mesh.userData.paintOriginalMaterial.clone();
+          mesh.userData.paintTintedMaterial.color.set(color);
+          mesh.material = mesh.userData.paintTintedMaterial;
+        }
+      },
+      restore() {
+        for (const mesh of meshes) {
+          if (mesh.userData.paintOriginalMaterial) mesh.material = mesh.userData.paintOriginalMaterial;
+        }
+      },
+    };
+  }
+  return paintable;
+}
+
+// Merge a sculpt's joints over the built-in model: sculpt body, borrowed
+// props/wardrobe/bath/meal so every game and action still renders.
+export function mergeSculptModel(base, sculpt, pet) {
+  const parts = sculptParts(sculpt, pet);
+  if (!parts || typeof parts !== 'object') throw new Error(`sculpt for ${pet?.id ?? 'pet'} returned no joints`);
+  const missing = SCULPT_REQUIRED_JOINTS.filter((key) => !isObject3D(parts[key]));
+  if (missing.length) throw new Error(`sculpt for ${pet?.id ?? 'pet'} is missing joints: ${missing.join(', ')}`);
+  const m = { ...base, sculpted: true };
+  for (const key of SCULPT_REQUIRED_JOINTS) m[key] = parts[key];
+  const under = (node, ancestor) => {
+    for (let n = node; n; n = n.parent) if (n === ancestor) return true;
+    return false;
+  };
+  const attach = (node, parent) => { if (node !== parent && !under(node, parent)) parent.add(node); };
+  attach(m.torso, m.root);
+  attach(m.head, m.root);
+  attach(m.tail, m.root);
+  attach(m.armL, m.torso);
+  attach(m.armR, m.torso);
+  if (isObject3D(parts.feet)) {
+    m.feet = parts.feet;
+    attach(m.feet, m.root);
+    m.feet.userData.zone ??= 'feet';
+  }
+  // Poke zones: a tap must land somewhere sensible even if the sculpt
+  // forgot to tag its joints (pick() also falls back to belly).
+  m.head.userData.zone ??= 'head';
+  m.torso.userData.zone ??= 'belly';
+  m.tail.userData.zone ??= 'tail';
+  m.armL.userData.zone ??= 'belly';
+  m.armR.userData.zone ??= 'belly';
+
+  m.ears = asJointArray(parts.ears);
+  m.eyes = asJointArray(parts.eyes);
+  m.pupils = asJointArray(parts.pupils);
+  m.lids = asJointArray(parts.lids);
+  m.brows = asJointArray(parts.brows);
+  m.cheeks = asJointArray(parts.cheeks);
+  m.whiskers = asJointArray(parts.whiskers);
+  m.noseMesh = isObject3D(parts.noseMesh) ? parts.noseMesh : null;
+  m.ears.forEach((ear, i) => {
+    ear.userData.side ??= i === 0 ? -1 : 1;
+    // Hanging dog ears droop outward; upright ears fold outward (as buildPet).
+    ear.userData.droopSign ??= pet?.id === 'dog' ? ear.userData.side : -ear.userData.side;
+  });
+  // Mouth: the sculpt's own if it exposes one. If it exposes no face
+  // joints at all, borrow the built-in mouth/smile so talking still
+  // shows; if it exposes some face, trust it and dummy-fill the rest
+  // rather than doubling a face the sculpt already has.
+  const hasFace = m.eyes.length > 0 || isObject3D(parts.mouth) || isObject3D(parts.smile);
+  if (isObject3D(parts.mouth)) {
+    m.mouth = parts.mouth;
+    m.tongue = isObject3D(parts.tongue) ? parts.tongue : new THREE.Group();
+    m.teeth = asJointArray(parts.teeth);
+  } else if (!hasFace) {
+    m.mouth = base.mouth;
+    m.tongue = base.tongue;
+    m.teeth = base.teeth;
+    m.head.add(m.mouth);
+  } else {
+    m.mouth = new THREE.Group();
+    m.tongue = new THREE.Group();
+    m.teeth = asJointArray(parts.teeth);
+  }
+  if (isObject3D(parts.smile)) m.smile = parts.smile;
+  else if (!hasFace) { m.smile = base.smile; m.head.add(m.smile); }
+  else m.smile = new THREE.Group();
+  // Breathing patches come as a pair in pose(); one without the other
+  // would crash it, so a lone patch is dropped (squash still breathes).
+  if (isObject3D(parts.bellyPatch) && isObject3D(parts.chestPatch)) {
+    m.bellyPatch = parts.bellyPatch;
+    m.chestPatch = parts.chestPatch;
+  } else {
+    m.bellyPatch = null;
+    m.chestPatch = null;
+  }
+
+  // Wardrobe, item by item: sculpt items win, borrowed items are
+  // reparented onto the sculpt head/root so outfits still show.
+  m.wardrobe = { head: {}, eyes: {}, neck: {} };
+  for (const slot of ['head', 'eyes', 'neck']) {
+    const parent = slot === 'neck' ? m.root : m.head;
+    for (const [id, item] of Object.entries(base.wardrobe[slot] ?? {})) {
+      parent.add(item);
+      m.wardrobe[slot][id] = item;
+    }
+    for (const [id, item] of Object.entries(parts.wardrobe?.[slot] ?? {})) {
+      if (isObject3D(item)) m.wardrobe[slot][id] = item;
+    }
+  }
+  // Bath dirt/foam/drips, borrowed onto sculpt head/torso unless supplied.
+  if (parts.bath?.head && parts.bath?.belly) {
+    m.bath = parts.bath;
+  } else {
+    m.bath = base.bath;
+    for (const item of [...m.bath.head.dirt, ...m.bath.head.foam, ...m.bath.head.drops]) m.head.add(item);
+    for (const item of [...m.bath.belly.dirt, ...m.bath.belly.foam, ...m.bath.belly.drops]) m.torso.add(item);
+  }
+  m.bathEntries = Object.entries(m.bath);
+  // Feed/milk/pie bits ride the sculpt's right paw and head.
+  m.meal = isObject3D(parts.meal) ? parts.meal : base.meal;
+  if (m.meal === base.meal) m.armR.add(m.meal);
+  m.glass = isObject3D(parts.glass) ? parts.glass : base.glass;
+  if (m.glass === base.glass) m.armR.add(m.glass);
+  m.milk = isObject3D(parts.milk) ? parts.milk : base.milk;
+  if (m.milk === base.milk && m.glass !== base.glass) m.glass.add(m.milk);
+  m.cream = isObject3D(parts.cream) ? parts.cream : base.cream;
+  if (m.cream === base.cream) m.head.add(m.cream);
+  m.moustache = isObject3D(parts.moustache) ? parts.moustache : base.moustache;
+  if (m.moustache === base.moustache) m.head.add(m.moustache);
+  m.crumbs = asJointArray(parts.crumbs).length ? asJointArray(parts.crumbs) : base.crumbs;
+  if (m.crumbs === base.crumbs) for (const crumb of m.crumbs) m.root.add(crumb);
+  m.P = { ...base.P };
+  const gloves = asJointArray(parts.gloves);
+  if (gloves.length) m.P.gloves = gloves;
+  else {
+    if (m.P.gloves[0]) m.armL.add(m.P.gloves[0]);
+    if (m.P.gloves[1]) m.armR.add(m.P.gloves[1]);
+  }
+  for (const star of m.P.stars ?? []) m.root.add(star); // dizzy stars ride the body
+  const washing = m.bathEntries.flatMap(([, p]) => [...p.dirt, ...p.foam, ...p.drops]);
+  m.hideable = [...m.props.children, ...(m.P.stars ?? []), ...m.P.gloves, ...m.crumbs,
+    ...washing, m.cream, m.meal, m.glass, m.moustache];
+  m.paintable = parts.paintable && Object.keys(parts.paintable).length
+    ? parts.paintable
+    : derivePaintable(m);
+  return captureRests(m);
+}
+
 // Work out where every part should be for the current activity, then ease towards it.
 function pose(m, v, dt, snap) {
   const { t, time } = v;
@@ -930,8 +1283,12 @@ function pose(m, v, dt, snap) {
   v.lookSmooth.y = smoothLevel(v.lookSmooth.y, v.look.y, dt, 14, 14);
   const look = v.lookSmooth;
 
-  // Blinks come at uneven intervals, now and then two in a row.
-  if (time >= v.blinkAt + 0.16) v.blinkAt = time + (Math.random() < 0.2 ? 0.22 : 2 + Math.random() * 3.5);
+  // Blinks come at uneven intervals, now and then two in a row
+  // (deterministic per-pet schedule from actions.js, no Math.random).
+  if (time >= v.blinkAt + 0.16) {
+    v.blinkCount = (v.blinkCount ?? 0) + 1;
+    v.blinkAt = time + blinkInterval(v.seed, v.blinkCount);
+  }
   const blink = blinkAmount(time - v.blinkAt);
   // Every so often the eyes dart somewhere else for a moment.
   if (time >= v.glanceUntil) {
@@ -943,46 +1300,53 @@ function pose(m, v, dt, snap) {
   // Breathing is not a sine wave: a quicker inhale, a slower settle.
   const breath = Math.sin(time * 2.1) + 0.35 * Math.sin(time * 4.2 + 0.7);
   const sleeping = v.state === 'sleeping';
-  // An occasional ear twitch, offset per pet so a row of pets never syncs.
-  const twitchPhase = (time + v.seed) % 7.3;
-  const twitch = calm && twitchPhase < 0.4 ? Math.sin((twitchPhase / 0.4) * Math.PI) * 0.16 * motion : 0;
-  v.twitch = twitch; // applied to one ear only, below
+  // Idle life (breathing, weight shift, wandering gaze, arm sway, tail
+  // enthusiasm, one-ear twitch) is the pure idlePose from actions.js,
+  // seeded per pet so a row of pets never syncs. Look-at-finger and
+  // mood layer over it in the targets below.
+  const idle = calm
+    ? idlePose(time, { seed: v.seed, reducedMotion: v.reducedMotion, wag: mood.wag },
+      v.idleScratch ?? (v.idleScratch = {}))
+    : null;
+  v.twitch = idle?.earTwitch ?? 0; // applied to one ear only, below
+  v.twitchSide = idle?.earSide ?? 0;
 
   // One reused target object: the frame loop allocates nothing here.
   const T = v.target ?? (v.target = {});
   T.size = 1;
-  T.x = calm ? Math.sin(time * 0.45) * 0.035 * motion : 0; // shifting its weight
+  T.x = idle?.x ?? 0; // shifting its weight
   T.y = 0;
   T.ry = 0;
-  T.rz = calm ? Math.sin(time * 0.7) * 0.02 * motion : 0;
-  T.squash = breath * 0.011 * (sleeping ? 1 : 0.4 + 0.6 * motion);
-  T.headRx = -look.y * 0.2;
-  T.headRy = look.x * 0.42 + (calm ? (Math.sin(time * 0.53) * 0.06 + Math.sin(time * 1.31) * 0.025) * motion : 0);
-  T.headRz = calm ? Math.sin(time * 0.41) * 0.035 * motion : 0;
-  T.headY = calm ? breath * 0.012 * motion : 0;
+  T.rz = idle?.rz ?? 0;
+  T.squash = idle ? idle.squash : breath * 0.011 * (sleeping ? 1 : 0.4 + 0.6 * motion);
+  T.headRx = -look.y * 0.2 + (idle?.headRx ?? 0);
+  T.headRy = look.x * 0.42 + (idle?.headRy ?? 0);
+  T.headRz = idle?.headRz ?? 0;
+  T.headY = idle?.headY ?? 0;
   T.z = 0;
   T.rx = 0;
-  T.armL = -0.35 + (calm ? Math.sin(time * 1.05) * 0.05 * motion : 0); // arms sway, out of phase
-  T.armR = 0.35 + (calm ? Math.sin(time * 1.05 + Math.PI) * 0.05 * motion : 0);
+  T.armL = idle?.armL ?? -0.35; // arms sway, out of phase
+  T.armR = idle?.armR ?? 0.35;
   T.armLx = 0; // arms swinging forwards, for punches
   T.armRx = 0;
   T.eyes = 1 - (1 - CLOSED) * blink;
   T.eyeSize = mood.eyeSize * (1 + breath * 0.006);
   T.cheek = mood.cheek;
   T.mouth = mood.mouth * 0.55; // resting mouth from mood; lip-sync adds on top
-  T.wag = (calm ? 0.85 + 0.35 * Math.sin(time * 0.37) : 1) * mood.wag; // tail enthusiasm comes and goes
+  T.wag = idle?.wag ?? mood.wag; // tail enthusiasm comes and goes
   T.brow = mood.brow;
   T.browTilt = mood.browTilt;
   T.lid = mood.lid;
   T.earDroop = mood.earDroop;
-  T.pupilX = look.x * 0.055 + (calm ? v.glance.x : 0);
-  T.pupilY = look.y * 0.04 + (calm ? v.glance.y : 0);
+  T.pupilX = look.x * 0.055 + (idle ? idle.pupilX + v.glance.x : 0);
+  T.pupilY = look.y * 0.04 + (idle ? idle.pupilY + v.glance.y : 0);
   // Loose ears swing the opposite way to whatever the head just did,
   // plus a gentle idle sway and the odd twitch.
   T.ears = (v.cur ? limit(-(v.cur.headRz.v * 0.06 + v.cur.headRy.v * 0.04 + v.cur.x.v * 0.05), 0.5) : 0)
-    + (calm ? Math.sin(time * 1.7) * 0.03 * motion : 0);
+    + (idle?.ears ?? 0);
 
   for (const item of m.hideable) item.visible = false;
+  P.trampoline.position.y = 0; // mat dip is set by the trampoline case only
   m.root.visible = true;
   const show = showItem;
 
@@ -1001,14 +1365,19 @@ function pose(m, v, dt, snap) {
       break;
 
     case 'talking': {
-      const loud = v.mouthSmooth; // already attack/release smoothed
-      T.mouth = loud;
-      T.headRx += Math.sin(t * 9) * 0.03 + loud * 0.07; // nods into loud syllables
-      T.headY = loud * 0.03;
-      T.squash -= loud * 0.02; // stretches up as it projects
-      T.cheek = 1 + loud * 0.18;
-      T.armL = -0.6 + Math.sin(t * 5) * (0.12 + loud * 0.25);
-      T.armR = 0.6 + Math.sin(t * 5 + 1) * (0.12 + loud * 0.25);
+      // talkPose: jaw/mouth shape plus the body joining in — nods into
+      // loud syllables, stretches up to project, arms gesture, ears prick.
+      const talk = talkPose(v.mouthSmooth, t, v.talkScratch ?? (v.talkScratch = {}));
+      T.mouth = talk.mouth;
+      T.headRx += talk.headRx;
+      T.headY = talk.headY;
+      T.squash += talk.squash;
+      T.cheek = talk.cheek;
+      T.brow += talk.brow;
+      T.armL = talk.armL;
+      T.armR = talk.armR;
+      T.ears += talk.ears;
+      T.wag = talk.wag * mood.wag;
       break;
     }
 
@@ -1035,74 +1404,26 @@ function pose(m, v, dt, snap) {
     }
 
     // ----- Pokes -----
-    case 'head': {
-      // Anticipation: a quick duck/squash, then a damped head-shake that
-      // overshoots smaller each swing, ears trailing behind.
-      const duck = t < 0.1 ? Math.sin((t / 0.1) * Math.PI) : 0;
-      T.squash = duck * 0.12;
-      T.headY = -duck * 0.08;
-      T.headRx = duck * 0.18;
-      T.headRy = Math.sin(Math.max(0, t - 0.06) * 26) * 0.62 * Math.exp(-Math.max(0, t - 0.06) * 3.2) * (0.35 + 0.65 * motion);
-      T.eyeSize = 1 + duck * 0.25;
-      T.eyes = t < 0.45 ? CLOSED : 1;
-      T.mouth = 0.6;
-      T.armL = -1.15; T.armR = 1.15; // paws fly up
+    // Pure pokePose (actions.js) drives the body; only the props and
+    // pupil spiral that pokePose does not model stay here.
+    case 'head': // duck, then a damped head-shake, ears trailing
+    case 'tail': // crouch, leap, land with a squash
+    case 'feet': // two happy hops, squashing each time it lands
+      applyPokePose(T, v.detail, t, v.reducedMotion, v.pokeScratch ?? (v.pokeScratch = {}));
       break;
-    }
 
     case 'belly': // tickled: wriggling, arms flapping, hearts (burst in setState)
-      gigglePose(T, t);
-      T.rz = Math.sin(t * 13) * 0.07 * motion;
-      T.x = Math.sin(t * 9) * 0.05 * motion;
-      T.armL = -1.1 + Math.sin(t * 18) * 0.3 * motion;
-      T.armR = 1.1 + Math.sin(t * 18 + Math.PI) * 0.3 * motion;
-      T.wag = 3.5;
+      applyPokePose(T, 'belly', t, v.reducedMotion, v.pokeScratch ?? (v.pokeScratch = {}));
+      T.cheek = 1.25; // giggle cheeks
       break;
-
-    case 'tail': { // crouch, leap, land with a squash (hopPose)
-      const hop = hopPose(t / 0.95, 0.95 * (0.3 + 0.7 * motion));
-      T.y = hop.y;
-      T.squash = hop.squash;
-      T.eyeSize = 1.35;
-      T.mouth = 1;
-      T.armL = -2.4; T.armR = 2.4;
-      T.headRx = -0.18 * envelope(t / 0.95, 0.3, 0.4);
-      T.wag = 5;
-      break;
-    }
-
-    case 'feet': { // two happy hops, squashing each time it lands
-      const p = (t % 0.4) / 0.4;
-      const hop = hopPose(p, 0.5 * (0.3 + 0.7 * motion));
-      T.y = hop.y;
-      T.squash = hop.squash;
-      T.armL = -1.5 - hop.y * 0.8; T.armR = 1.5 + hop.y * 0.8;
-      T.headRz = Math.sin(t * 8) * 0.08 * motion;
-      T.mouth = 0.55;
-      T.eyes = hop.y > 0.3 ? CLOSED : 1;
-      T.wag = 3;
-      break;
-    }
 
     case 'dizzy': {
-      // Everything spirals, then winds down: pupils, head, body and stars
-      // share one decaying spin so it reads as a single woozy moment.
+      applyPokePose(T, 'dizzy', t, v.reducedMotion, v.pokeScratch ?? (v.pokeScratch = {}));
+      // Pupils and stars share the decaying spin so it reads as one
+      // woozy moment (pokePose spirals head/body/arms/ears).
       const spin = (0.3 + 0.7 * motion) * envelope(t / 2.8, 0.12, 0.45);
-      const a = t * (3 + 5 * spin);
-      T.headRx = Math.sin(a) * 0.24 * spin;
-      T.headRz = Math.cos(a) * 0.3 * spin;
-      T.headRy = Math.sin(a * 0.5) * 0.25 * spin;
-      T.headY = Math.sin(a * 2) * 0.03 * spin;
-      T.rz = Math.sin(t * 3.1) * 0.1 * spin;
-      T.x = Math.sin(t * 2.2) * 0.09 * spin; // staggering
       T.pupilX = Math.cos(t * 11) * 0.07 * spin;
       T.pupilY = Math.sin(t * 11) * 0.06 * spin;
-      T.eyes = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.6)); // heavy lids
-      T.eyeSize = 1.12;
-      T.mouth = 0.35;
-      T.armL = -0.9 + Math.sin(a) * 0.35 * spin; // windmilling for balance
-      T.armR = 0.9 + Math.cos(a) * 0.35 * spin;
-      T.wag = 0.4;
       for (let i = 0; i < P.stars.length; i++) {
         const sa = t * (2 + 3.5 * spin) + (i * TWO_PI) / 3;
         const radius = 0.85 + 0.3 * Math.sin(t * 2.4 + i * 2.1);
@@ -1122,7 +1443,7 @@ function pose(m, v, dt, snap) {
 
       // The paw brings the food up, and the pet can't take its eyes off it.
       m.meal.visible = taken < bites.length;
-      m.meal.scale.setScalar(([1.6, 1.15, 0.7][taken] ?? 0) * Math.min(1, t / 0.25)); // smaller with every bite
+      m.meal.scale.copy(m.meal.userData.restScale).multiplyScalar(([1.6, 1.15, 0.7][taken] ?? 0) * Math.min(1, t / 0.25)); // smaller with every bite
       if (t < bites.at(-1) + 0.3) {
         T.armRx = -HOLD_ANGLE;
         T.armR = -0.2;
@@ -1179,7 +1500,7 @@ function pose(m, v, dt, snap) {
         // Glass up, head back, gulping while the milk goes down.
         const drunk = clamp01((t - 0.35) / (drinkEnd - 0.45));
         m.glass.visible = true;
-        m.milk.scale.y = Math.max(0.02, 1 - drunk);
+        m.milk.scale.y = m.milk.userData.restScale.y * Math.max(0.02, 1 - drunk);
         T.armRx = -HOLD_ANGLE - 0.45 * drunk; // tips further as it empties
         T.armR = -0.3;
         T.headRy = 0.25;
@@ -1190,7 +1511,7 @@ function pose(m, v, dt, snap) {
       } else {
         const since = t - CUES.burp;
         m.moustache.visible = true;
-        m.moustache.scale.x = 0.208 * clamp01((ACTIONS_MILK_END - t) / 0.4); // licked away at the end
+        m.moustache.scale.x = m.moustache.userData.restScale.x * clamp01((ACTIONS_MILK_END - t) / 0.4); // licked away at the end
         if (since < 0) {
           // Uh oh, something is coming…
           T.squash = -0.06;
@@ -1241,7 +1562,7 @@ function pose(m, v, dt, snap) {
       } else {
         const melt = clamp01((u - 1.6) / 0.9);
         m.cream.visible = melt < 1;
-        m.cream.scale.setScalar(1 - melt * 0.9);
+        m.cream.scale.copy(m.cream.userData.restScale).multiplyScalar(1 - melt * 0.9);
         T.headRx = -0.4 * Math.exp(-u * 3);
         T.eyes = melt < 0.6 ? CLOSED : 1;
         T.mouth = u > 1.2 ? 0.7 : 0.1;
@@ -1250,24 +1571,20 @@ function pose(m, v, dt, snap) {
     }
 
     case 'dance': {
-      // Groove: bounce on the beat, sway side to side, squash as it lands,
-      // arms alternating; a final eased spin (skipped for reduced motion).
-      const g = groove(t);
-      const amp = 0.25 + 0.75 * motion;
-      T.y = g.bounce * 0.3 * amp;
-      T.x = g.sway * 0.22 * amp;
-      T.rz = g.lean * 0.1 * amp;
-      T.squash = (1 - g.bounce) * 0.07 * amp - g.bounce * 0.03;
-      T.ry = t > 4 ? (v.reducedMotion ? 0 : easeInOut(t - 4) * TWO_PI) : g.sway * 0.55 * amp;
-      T.headRz = Math.sin(t * TWO_PI) * 0.2 * amp;
-      T.headY = g.bounce * 0.05 * amp;
-      T.headRx = -0.08 + g.bounce * 0.1;
-      T.armL = -2.2 + Math.sin(t * TWO_PI * 2) * 0.55 * amp;
-      T.armR = 2.2 + Math.sin(t * TWO_PI * 2 + Math.PI) * 0.55 * amp;
-      T.eyes = g.bounce > 0.85 ? CLOSED : 1; // bliss on the beat
-      T.mouth = 0.55;
+      // dancePose on the groove: landing squash on the drum, stretch in
+      // the hang, head/arms/ears lagging the bounce, final eased spin
+      // (shrunk, never frozen, under reduced motion).
+      const dance = dancePose(t, { reducedMotion: v.reducedMotion },
+        v.danceScratch ?? (v.danceScratch = {}));
+      T.y = dance.y; T.x = dance.x; T.rz = dance.rz; T.squash = dance.squash;
+      T.ry = dance.ry;
+      T.headRz = dance.headRz; T.headY = dance.headY; T.headRx = dance.headRx;
+      T.armL = dance.armL; T.armR = dance.armR;
+      T.ears += dance.ears;
+      T.eyes = 1 - (1 - CLOSED) * dance.eyesClosed; // bliss at the hang
+      T.mouth = dance.mouth;
       T.cheek = 1.2;
-      T.wag = 4;
+      T.wag = dance.wag;
       for (let i = 0; i < P.notes.length; i++) {
         const p = (t * 0.6 + i * 0.5) % 1;
         show(P.notes[i], (i ? 1 : -1) * (1.5 + p * 0.3) + Math.sin(p * 6 + i) * 0.15 * motion,
@@ -1276,17 +1593,11 @@ function pose(m, v, dt, snap) {
       break;
     }
 
-    case 'cheer': { // repeated crouch-leap-land hops, arms waving overhead
-      const hop = hopPose((t % 0.55) / 0.55, 0.42 * (0.3 + 0.7 * motion));
-      T.y = hop.y;
-      T.squash = hop.squash;
+    case 'cheer': { // repeated crouch-leap-land hops (pokePose), arms waving overhead
+      applyPokePose(T, 'cheer', t, v.reducedMotion, v.pokeScratch ?? (v.pokeScratch = {}));
       T.armL = -2.6 + Math.sin(t * 11) * 0.25 * motion;
       T.armR = 2.6 + Math.sin(t * 11 + Math.PI) * 0.25 * motion;
-      T.headRz = Math.sin(t * 5.5) * 0.12 * motion;
-      T.mouth = 0.9;
-      T.eyes = CLOSED;
       T.cheek = 1.3;
-      T.wag = 5;
       for (let i = 0; i < P.confetti.length; i++) {
         const p = (t * 0.7 + i * 0.5) % 1;
         show(P.confetti[i], (i ? 1 : -1) * 1.5, 2.2 + p * 2.2, 0.8, 0.9, Math.sin(p * Math.PI));
@@ -1564,7 +1875,7 @@ function pose(m, v, dt, snap) {
         });
         parts.foam.forEach((cluster, i) => {
           cluster.visible = state.foam > 0.05;
-          cluster.scale.setScalar(state.foam * (1 + Math.sin(time * 3 + i) * 0.06));
+          cluster.scale.copy(cluster.userData.restScale ?? cluster.userData.rest).multiplyScalar(state.foam * (1 + Math.sin(time * 3 + i) * 0.06));
         });
         parts.drops.forEach((drop) => {
           drop.visible = state.wet > 0.05 && state.foam < 0.05;
@@ -1660,17 +1971,22 @@ function pose(m, v, dt, snap) {
     }
 
     case 'trampoline': {
-      const count = Math.floor(t / CUES.bounce);
-      const p = (t / CUES.bounce) % 1;
+      // trampolinePose: contact squash + mat dip land on the boing cue,
+      // launch/fall stretch, apex hang, arms/ears trailing, a full spin
+      // on every other bounce (calmer, no spin, under reduced motion).
+      const bounce = trampolinePose(t, { reducedMotion: v.reducedMotion },
+        v.trampScratch ?? (v.trampScratch = {}));
       P.trampoline.visible = true;
-      T.y = 0.36 + arc(p) * 0.75;
-      T.squash = p < 0.12 || p > 0.88 ? 0.12 : -0.04;
-      // A full spin on every other bounce (eased, and not for reduced motion).
-      T.ry = v.reducedMotion ? 0 : (Math.floor(count / 2) + (count % 2 ? easeInOut(p) : 0)) * TWO_PI;
-      T.armL = -2.3;
-      T.armR = 2.3;
-      T.mouth = 0.7;
-      T.eyeSize = 1.1;
+      P.trampoline.position.y = -bounce.mat * 0.1; // mat sinks under the pet
+      T.y = 0.36 + bounce.y; // mat surface height + pose height above it
+      T.squash = bounce.squash;
+      T.ry = bounce.ry;
+      T.armL = bounce.armL; T.armR = bounce.armR;
+      T.headRx = bounce.headRx;
+      T.ears += bounce.ears;
+      T.mouth = bounce.mouth;
+      T.eyeSize = bounce.eyeSize;
+      T.wag = bounce.wag;
       break;
     }
 
@@ -1713,6 +2029,8 @@ function pose(m, v, dt, snap) {
     T.lid = Math.max(T.lid, surprise.lid);
     T.brow += surprise.brow;
     T.eyeSize += surprise.eyeSize;
+    T.ears += surprise.ear * k; // ears trail/fly with the surprise
+    T.wag *= 1 + surprise.tail * 0.5 * k; // wag burst (peekaboo/wiggle)
     if (surprise.armCover > 0.02) { // paws up to the face (peekaboo / yawn)
       const c = surprise.armCover;
       T.armL = T.armL * (1 - c) + -2.55 * c;
@@ -1791,19 +2109,25 @@ function pose(m, v, dt, snap) {
   // lands; the head, arms, ears and tail trail a little behind the body.
   const rise = S.y.v;
   const slide = S.x.v;
+  // lagPose: ears/tail/cheeks/arms/head trail body velocity, soft-limited.
+  const lag = lagPose(rise, slide, v.lagScratch ?? (v.lagScratch = {}));
   if (v.airborne && S.y.x < 0.03 && rise < -1.5) S.squash.v += Math.min(4, -rise * 0.6);
   v.airborne = S.y.x > 0.05;
   // Squash-stretch, toned right down: flesh gives a little, it does not deform.
   const squash = (S.squash.x - Math.min(0.1, Math.abs(rise) * 0.02)) * 0.55;
-  const armLift = limit(-rise * 0.05, 0.4);
+  const armLift = lag.armLift;
 
-  m.root.position.set(S.x.x, S.y.x, S.z.x);
-  m.root.rotation.set(S.rx.x, S.ry.x, S.rz.x);
-  m.root.scale.set(1 + squash * 0.38, 1 - squash, 1 + squash * 0.38).multiplyScalar(S.size.x);
-  m.head.position.y = 2.0 + S.headY.x;
-  m.head.rotation.set(S.headRx.x + limit(rise * 0.03, 0.15), S.headRy.x, S.headRz.x - limit(slide * 0.05, 0.2));
-  m.armL.rotation.set(S.armLx.x, 0, S.armL.x - armLift);
-  m.armR.rotation.set(S.armRx.x, 0, S.armR.x + armLift);
+  // Rest transforms (captureRests) are the sculpt's own proportions;
+  // pose motion is added on top, never substituted for them.
+  m.root.position.set(m.rootRest.pos.x + S.x.x, m.rootRest.pos.y + S.y.x, m.rootRest.pos.z + S.z.x);
+  m.root.rotation.set(m.rootRest.rot.x + S.rx.x, m.rootRest.rot.y + S.ry.x, m.rootRest.rot.z + S.rz.x);
+  m.root.scale.set((1 + squash * 0.38) * m.rootRest.scale.x, (1 - squash) * m.rootRest.scale.y,
+    (1 + squash * 0.38) * m.rootRest.scale.z).multiplyScalar(S.size.x);
+  m.head.position.y = m.headRestY + S.headY.x;
+  m.head.rotation.set(m.headRestRot.x + S.headRx.x + lag.headRx,
+    m.headRestRot.y + S.headRy.x, m.headRestRot.z + S.headRz.x + lag.headRz);
+  m.armL.rotation.set(m.armLRestRot.x + S.armLx.x, m.armLRestRot.y, m.armLRestRot.z + S.armL.x - armLift);
+  m.armR.rotation.set(m.armRRestRot.x + S.armRx.x, m.armRRestRot.y, m.armRRestRot.z + S.armR.x + armLift);
   v.wagPhase += dt * 6 * S.wag.x;
   // Tail lag: the wag chases its phase with a time constant, so the tail
   // trails turns/hops instead of moving rigidly with the body. (The tail is
@@ -1811,16 +2135,17 @@ function pose(m, v, dt, snap) {
   // two-axis lag + sway is the honest approximation.)
   v.tailLag = smoothLevel(v.tailLag ?? 0, Math.sin(v.wagPhase), dt, 7, 7);
   v.tailLagZ = smoothLevel(v.tailLagZ ?? 0, Math.cos(v.wagPhase), dt, 5.5, 5.5);
-  m.tail.rotation.set(limit(-rise * 0.05, 0.4), v.tailLag * 0.14, v.tailLagZ * 0.15 - limit(slide * 0.05, 0.25));
-  m.tail.position.x = limit(-slide * 0.04, 0.12);
+  m.tail.rotation.set(m.tailRest.rot.x + lag.tailRx, m.tailRest.rot.y + v.tailLag * 0.14,
+    m.tailRest.rot.z + v.tailLagZ * 0.15 + lag.tailRz);
+  m.tail.position.x = m.tailRest.x + lag.tailX;
   // Ears flop in two axes, lagging head velocity; one ear twitches alone.
   for (let i = 0; i < m.ears.length; i++) {
     const ear = m.ears[i];
     ear.rotation.z = ear.userData.rest + S.ears.x
       + ear.userData.droopSign * S.earDroop.x * 0.42 // mood droop, outward
       + Math.sin(time * 1.7 + i * 0.9) * 0.018 * motion // per-ear phase, never in sync
-      + (i === 0 ? v.twitch : v.twitch * 0.25);
-    ear.rotation.x = limit(S.headRx.v * 0.04 + rise * 0.045, 0.4);
+      + (i === v.twitchSide ? v.twitch : v.twitch * 0.25);
+    ear.rotation.x = (ear.userData.restX ?? 0) + limit(S.headRx.v * 0.04, 0.2) + lag.earX;
   }
   // Brows: height + tilt from mood/action, asymmetric (one brow leads).
   for (const brow of m.brows) {
@@ -1835,27 +2160,28 @@ function pose(m, v, dt, snap) {
   const lidClose = clamp01(Math.max(1 - S.eyes.x, S.lid.x * 0.85));
   for (let i = 0; i < m.eyes.length; i++) {
     const eye = m.eyes[i];
-    eye.scale.set(S.eyeSize.x, (1 - lidClose * 0.82) * S.eyeSize.x, 1);
+    const eyeRest = eye.userData.restScale;
+    eye.scale.set(eyeRest.x * S.eyeSize.x, eyeRest.y * (1 - lidClose * 0.82) * S.eyeSize.x, eyeRest.z);
     const lid = m.lids[i];
     if (lid) lid.position.y = lid.userData.restY - lidClose * 0.36;
   }
-  for (const pupil of m.pupils) pupil.position.set(S.pupilX.x, S.pupilY.x, 0.1);
+  for (const pupil of m.pupils) pupil.position.set(pupil.userData.restPos.x + S.pupilX.x, pupil.userData.restPos.y + S.pupilY.x, pupil.userData.restPos.z);
   // Cheeks lag behind vertical motion and lift when the mouth opens wide.
-  const cheekLag = limit(-rise * 0.02 - S.headY.v * 0.03, 0.06);
+  const cheekLag = limit(lag.cheekY - S.headY.v * 0.03, 0.06);
   m.cheeks.forEach((cheek, i) => {
     // One cheek lifts a touch more — asymmetric smile, not a stamp.
     cheek.scale.copy(cheek.userData.rest).multiplyScalar(S.cheek.x * (i === 0 ? 1 : 1 - mood.asym * 0.07));
     cheek.position.y = cheek.userData.restY + cheekLag + Math.max(0, S.mouth.x) * 0.018 * (i === 0 ? 1 : 0.82);
   });
   // Breathing belly: chest rises on the inhale, tummy follows a beat later.
-  if (m.bellyPatch) {
+  if (m.bellyPatch && m.chestPatch) {
     const inhale = Math.max(-1, Math.min(1, breath * 0.7));
     m.bellyPatch.scale.copy(m.bellyPatch.userData.rest).multiplyScalar(1 + inhale * 0.016 * (sleeping ? 1.6 : 1));
     m.chestPatch.scale.copy(m.chestPatch.userData.rest).multiplyScalar(1 + inhale * 0.022 * (sleeping ? 1.6 : 1));
   }
   // Belly jiggle: the torso keeps wobbling a beat after the body settles.
   const jiggle = limit(S.squash.v * 0.012, 0.05);
-  m.torso.scale.set(1 + jiggle, 1, 1 + jiggle * 0.8);
+  m.torso.scale.set(m.torsoRestScale.x * (1 + jiggle), m.torsoRestScale.y, m.torsoRestScale.z * (1 + jiggle * 0.8));
   // Whiskers tremble; the nose twitches with the ear (cat/bunny especially).
   for (const w of m.whiskers) w.rotation.z = w.userData.restZ + w.userData.side * (v.twitch * 0.35 + Math.sin(time * 7 + w.userData.restZ * 9) * 0.008);
   if (m.noseMesh) m.noseMesh.scale.copy(m.noseMesh.userData.rest).multiplyScalar(1 + v.twitch * 0.35);
@@ -1865,35 +2191,94 @@ function pose(m, v, dt, snap) {
   m.mouth.visible = open > 0.08;
   m.smile.visible = !m.mouth.visible;
   const shape = mouthShape(open, v.mouthShape ?? (v.mouthShape = {})); // reused scratch, no per-frame allocation
-  m.mouth.scale.set(shape.wide * 0.94, shape.tall * 0.96, 1);
-  m.mouth.position.y = 0.4 - shape.jaw;
+  m.mouth.scale.set(m.mouthRestScale.x * shape.wide * 0.94, m.mouthRestScale.y * shape.tall * 0.96, m.mouthRestScale.z);
+  m.mouth.position.y = m.mouthRestY - shape.jaw;
   m.tongue.visible = open > 0.22;
   for (const tooth of m.teeth) tooth.visible = open > 0.3;
+  // Sculpt skin/face follow the same springs (jaw, eyelids, pupils).
+  // A sculpt update fault must not kill the frame loop: report it once
+  // and keep posing the joints (the pet stays alive, face may freeze).
+  if (m.sculptHandle?.update) {
+    try {
+      m.sculptHandle.update(S);
+    } catch (error) {
+      if (!m.sculptUpdateFailed) {
+        m.sculptUpdateFailed = true;
+        console.warn('Talking Pets: sculpt update failed; pet keeps posing without it.', error);
+      }
+    }
+  }
+}
+
+// ----- Stage lighting (PO reject fix: flat frontal washout) -----
+// actions.js sceneLighting() owns the per-mode base values; pet3d scales
+// them here. The old rig stacked a bright white RoomEnvironment, a pink
+// frontal fill and a hemisphere wash on top of a high, near-frontal key,
+// so modelling collapsed and pale pets (Clover/Dumpling/Sparkle/Miso)
+// blew out into the pale wall. The fix is contrast, not brightness:
+// ambient/env/fill are cut hard, the key goes warmer, lower and more
+// side-on (window side), and two back/side rims draw the fur edge.
+// Multipliers are relative to sceneLighting() so day/evening/night keep
+// their relationships; night stays cool (no warm key tint after dark).
+export const STAGE_LIGHTING = {
+  keyIntensity: 1.18, // directional modelling carries the form now
+  keyWarmth: 0.32, // lerp key colour toward warm window light (not night)
+  fillIntensity: 0.45, // frontal fill was the washout; now a low bounce
+  hemiIntensity: 0.62,
+  envIntensity: 0.65, // white studio env also hardened fur speckle
+  rimIntensity: 1.4,
+  kickerRatio: 0.55, // second, weaker rim on the key side
+  shaftOpacity: 0.65, // additive daylight shaft no longer veils the pet
+  materialEnv: 0.6, // per-material envMapIntensity scale (sculpt + plush)
+};
+
+// How pale is this pet's coat? 0 = dark (Pebble), 1 = near-white
+// (Dumpling/Sparkle). Pale pets get a stronger rim and a deeper backdrop
+// pool behind them, because a white edge on a cream wall has no edge.
+export function palePetAmount(colors) {
+  if (!colors) return 0;
+  const lum = (hex) => {
+    const c = new THREE.Color(hex ?? '#888888');
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; // linear-space luma
+  };
+  // The silhouette is mostly fur; a white belly alone (Pebble) must not
+  // count as a pale pet, so fur dominates and belly only nudges.
+  const coat = lum(colors.fur) * 0.82 + lum(colors.belly) * 0.18;
+  return clamp01((coat - 0.34) / 0.55);
 }
 
 // A soft dark patch under the pet, so it looks planted on the floor.
-// Two stacked radial gradients: a tight dark core (ambient occlusion where
-// feet meet floor) inside a wide soft falloff. Returned as a group whose
-// children carry their base opacity in userData for the frame loop.
+// A wide soft falloff, a tighter core shifted forward under the belly and
+// feet (the old centred core sat behind the feet, so the pet floated),
+// plus a small pad under each foot. Children carry their base opacity in
+// userData for the frame loop (shrink/fade while airborne).
 function contactShadow() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const g = canvas.getContext('2d');
   const fade = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  fade.addColorStop(0, 'rgba(52, 30, 18, 0.85)');
-  fade.addColorStop(0.45, 'rgba(52, 30, 18, 0.42)');
-  fade.addColorStop(1, 'rgba(52, 30, 18, 0)');
+  fade.addColorStop(0, 'rgba(46, 26, 14, 0.88)');
+  fade.addColorStop(0.38, 'rgba(46, 26, 14, 0.34)');
+  fade.addColorStop(1, 'rgba(46, 26, 14, 0)');
   g.fillStyle = fade;
   g.fillRect(0, 0, 256, 256);
   const map = new THREE.CanvasTexture(canvas);
   const group = new THREE.Group();
-  for (const [w, d, opacity, y] of [[4.1, 3.1, 0.5, 0.015], [2.5, 1.9, 0.62, 0.025]]) {
+  // [width, depth, opacity, y, x, z] — feet sit at x ±0.42, z ≈ 0.3–0.85.
+  const patches = [
+    [3.4, 2.6, 0.42, 0.015, 0, 0.05], // wide falloff
+    [2.1, 1.7, 0.58, 0.025, 0, 0.3], // core under belly/feet
+    [1.05, 0.85, 0.5, 0.032, -0.42, 0.48], // left foot pad
+    [1.05, 0.85, 0.5, 0.032, 0.42, 0.48], // right foot pad
+  ];
+  for (const [w, d, opacity, y, x, z] of patches) {
     const patch = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
       new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity }),
     );
     patch.rotation.x = -Math.PI / 2;
-    patch.position.y = y;
+    patch.position.set(x, y, z);
+    patch.renderOrder = 1; // above rug/floor, below the pet
     patch.userData.baseOpacity = opacity;
     group.add(patch);
   }
@@ -1938,7 +2323,7 @@ function roomTextures() {
     for (let r = 0; r < rows; r++) {
       const y = (r * h) / rows;
       const tone = 0.9 + seededUnit(31, r, 1) * 0.22;
-      g.fillStyle = `rgb(${Math.floor(168 * tone)},${Math.floor(118 * tone)},${Math.floor(74 * tone)})`;
+      g.fillStyle = `rgb(${Math.floor(148 * tone)},${Math.floor(100 * tone)},${Math.floor(58 * tone)})`; // deeper oak: feet + contact shadow read against it
       g.fillRect(0, y, w, h / rows);
       for (let i = 0; i < 46; i++) { // grain
         const gy = y + seededUnit(31, r * 60 + i, 2) * (h / rows);
@@ -1960,9 +2345,9 @@ function roomTextures() {
     }
   }, 6, 11);
   const wallpaper = canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = '#e9e2d2'; g.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 32) { g.fillStyle = 'rgba(196,178,148,0.20)'; g.fillRect(x, 0, 13, h); }
-    g.fillStyle = 'rgba(168,150,118,0.30)';
+    g.fillStyle = '#d8c9ab'; g.fillRect(0, 0, w, h); // warm mid-cream, not near-white: pale pets need a darker wall
+    for (let x = 0; x < w; x += 32) { g.fillStyle = 'rgba(172,150,112,0.30)'; g.fillRect(x, 0, 13, h); }
+    g.fillStyle = 'rgba(146,124,90,0.38)';
     for (let y = 16; y < h; y += 42) for (let x = 16; x < w; x += 32) {
       g.beginPath(); g.arc(x + ((y / 42) % 2) * 16, y, 2.1, 0, Math.PI * 2); g.fill();
     }
@@ -1972,7 +2357,7 @@ function roomTextures() {
     }
   }, 10, 4);
   const rug = canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = '#a8564e'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#96463e'; g.fillRect(0, 0, w, h); // deeper rust rug anchors the shadow pool
     g.strokeStyle = '#e4c9a2'; g.lineWidth = 7; g.strokeRect(15, 15, w - 30, h - 30);
     g.strokeStyle = 'rgba(228,201,162,0.55)'; g.lineWidth = 3; g.strokeRect(34, 34, w - 68, h - 68);
     g.fillStyle = 'rgba(228,201,162,0.5)';
@@ -1991,7 +2376,7 @@ function roomTextures() {
     }
   }, 3, 3);
   const grass = canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = '#5d9c4a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#4c8a3c'; g.fillRect(0, 0, w, h); // deeper lawn so a cream pet pops outdoors too
     for (let i = 0; i < 5200; i++) {
       const x = seededUnit(43, i, 1) * w; const y = seededUnit(43, i, 2) * h;
       g.strokeStyle = `rgba(${40 + seededUnit(43, i, 3) * 50},${110 + seededUnit(43, i, 4) * 70},45,0.65)`;
@@ -2000,13 +2385,13 @@ function roomTextures() {
   }, 10, 7);
   const sky = canvasTexture(512, 256, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#7db8e8'); grad.addColorStop(0.62, '#c4e2f2'); grad.addColorStop(1, '#e8f2e2');
+    grad.addColorStop(0, '#4f9fd8'); grad.addColorStop(0.62, '#a8d2ec'); grad.addColorStop(1, '#d9e8cf');
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(255,255,255,0.88)';
     for (const [cx, cy, r] of [[90, 52, 30], [130, 44, 24], [330, 66, 36], [382, 56, 26], [470, 40, 20]]) {
       g.beginPath(); g.ellipse(cx, cy, r * 1.7, r * 0.55, 0, 0, Math.PI * 2); g.fill();
     }
-    g.fillStyle = '#7fae6d'; // distant hills
+    g.fillStyle = '#5f9450'; // distant hills, deep enough to edge a pale head
     g.beginPath(); g.moveTo(0, h);
     g.quadraticCurveTo(w * 0.25, h * 0.72, w * 0.52, h * 0.88);
     g.quadraticCurveTo(w * 0.78, h * 0.74, w, h * 0.9);
@@ -2070,20 +2455,20 @@ function buildRoom() {
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const ballGeo = new THREE.SphereGeometry(1, 22, 16);
   const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 20);
-  const std = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.88, envMapIntensity: 0.35, ...opts });
+  const std = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.9, envMapIntensity: 0.2, ...opts }); // set dressing stays behind the pet
   const M = {
     floor: std({ map: tex.wood, roughness: 0.62 }),
     wall: std({ map: tex.wallpaper, roughness: 0.94 }),
-    sideWall: std({ color: '#ddd2bc', roughness: 0.94 }),
+    sideWall: std({ color: '#c3b294', roughness: 0.94 }), // darker than back wall: room corners fall away
     skirting: std({ color: '#f4efe4', roughness: 0.7 }),
     rug: std({ map: tex.rug, roughness: 0.98 }),
-    sofa: std({ color: '#7d9184', map: tex.fabric, roughness: 0.96 }),
+    sofa: std({ color: '#677d6e', map: tex.fabric, roughness: 0.96 }),
     cushionA: std({ color: '#c98a5a', map: tex.fabric, roughness: 0.96 }),
     cushionB: std({ color: '#a8564e', map: tex.fabric, roughness: 0.96 }),
     woodDark: std({ color: '#7a5230', roughness: 0.66 }),
     woodLight: std({ color: '#b5793f', roughness: 0.66 }),
-    leaf: std({ color: '#4c7a44', roughness: 0.92 }),
-    leafLight: std({ color: '#639254', roughness: 0.92 }),
+    leaf: std({ color: '#3e6b36', roughness: 0.92 }),
+    leafLight: std({ color: '#54824a', roughness: 0.92 }),
     trunk: std({ color: '#6b4a2f', roughness: 0.95 }),
     pot: std({ color: '#b06a4a', roughness: 0.85 }),
     white: std({ color: '#f6f2e9', roughness: 0.72 }),
@@ -2115,10 +2500,17 @@ function buildRoom() {
   }
   // Skirting board + a soft AO strip where wall meets floor.
   const skirting = box(room, M.skirting, [0, 0.17, -3.5], [16, 0.34, 0.07]);
+  // alphaMap reads the GREEN channel, not canvas alpha: a white ->
+  // transparent-white gradient is constant 1 there, so the halo/AO/
+  // shaft planes rendered as hard-edged rectangles (PO: halo cut-off).
+  // Fade white -> black instead, with mid stops for a long soft tail
+  // that reaches zero before the plane edge.
   const fadeTex = canvasTexture(128, 128, (g, w, h) => {
     const grad = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#b4b4b4');
+    grad.addColorStop(0.75, '#4d4d4d');
+    grad.addColorStop(1, '#000000');
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
   });
@@ -2126,6 +2518,17 @@ function buildRoom() {
     new THREE.MeshBasicMaterial({ color: '#3a2a1c', alphaMap: fadeTex, transparent: true, opacity: 0.34, depthWrite: false }),
     [0, 0.4, -3.52]);
   aoStrip.receiveShadow = false;
+
+  // Backdrop pool: a soft mid-tone radial darkening on the wall behind
+  // the pet. Mid-tone is the point — darker than a cream/white coat,
+  // lighter than Pebble's navy — so every pet gets a readable edge
+  // instead of dissolving into a pale wall. Indoor variants only;
+  // applyRoom() sets its strength from how pale the pet is.
+  const halo = add(room, new THREE.PlaneGeometry(7.6, 6.4),
+    new THREE.MeshBasicMaterial({ color: '#6d5940', alphaMap: fadeTex, transparent: true, opacity: 0.3, depthWrite: false }),
+    [0, 2.55, -3.53]); // just off the wall, behind window/sofa/art
+  halo.receiveShadow = false;
+  halo.castShadow = false;
 
   // Rug under the pet (grounds the feet with the contact shadow).
   const rug = add(room, new THREE.CircleGeometry(1, 40), M.rug, [0, 0.012, 0.35], [2.75, 1.85, 1], [-Math.PI / 2, 0, 0]);
@@ -2304,11 +2707,15 @@ function buildRoom() {
   lampLight.matrixAutoUpdate = true;
 
   return {
-    group: room, floor, wall, rug, skirting, aoStrip, indoor, outdoor, bathOnly,
+    group: room, floor, wall, rug, skirting, aoStrip, halo, indoor, outdoor, bathOnly,
     pitchLine, pane, shaft, shadeMat, lampLight, tex,
     mats: M,
   };
 }
+
+const KEY_WARM = new THREE.Color('#ffbe78');
+const KICKER_WARM = new THREE.Color('#ffd9b0');
+const FOG_DEEPEN = new THREE.Color('#b49b74');
 
 // Dress the room for a scene name and light it for a time of day / season.
 function applyRoom(room, sceneName, mode, season, rig) {
@@ -2325,69 +2732,98 @@ function applyRoom(room, sceneName, mode, season, rig) {
   room.floor.material.needsUpdate = true;
   room.wall.material.map = variant === 'park' ? room.tex.sky : variant === 'bath' ? room.tex.tile : room.tex.wallpaper;
   room.wall.material.needsUpdate = true;
-  room.wall.material.color.set(sceneName === 'gym' ? '#cfd4ee' : sceneName === 'show' ? '#8a5a63' : '#ffffff');
+  // Wall tint multiplies the (already deepened) wallpaper/sky/tile map.
+  // Park gets a slight deepen too, so the garden sky edges a pale pet.
+  room.wall.material.color.set(sceneName === 'gym' ? '#b9c0e4' : sceneName === 'show' ? '#7d4f57'
+    : variant === 'park' ? '#e8e4da' : variant === 'bath' ? '#dfe9e6' : '#f3ead8');
   room.shaft.visible = indoorish && variant !== 'bath';
+  // Backdrop pool indoors; outdoors the deepened sky/hills do the job.
+  // Stronger the paler the pet, gentler at night (wall already dark).
+  room.halo.visible = indoorish;
+  room.halo.material.opacity = (0.2 + 0.3 * (rig.pale ?? 0)) * (mode === 'night' ? 0.45 : 1);
 
   const light = sceneLighting(mode, season, rig.scratch);
+  const S = STAGE_LIGHTING;
   rig.key.color.set(light.key);
-  rig.key.intensity = light.keyIntensity;
-  // Key light comes from the window side, lower and warmer in the evening.
-  rig.key.position.set(mode === 'evening' ? -6.5 : -4.6, mode === 'night' ? 6.5 : 8.2, 5.2);
+  if (mode !== 'night') rig.key.color.lerp(KEY_WARM, S.keyWarmth);
+  rig.key.intensity = light.keyIntensity * S.keyIntensity;
+  // Key from the window side: lower and far more side-on than before, so
+  // light rakes across the coat (modelling + a cast shadow to the right)
+  // instead of flattening the face head-on. Evening drops lower still.
+  rig.key.position.set(mode === 'evening' ? -7 : -6.2, mode === 'night' ? 6.5 : mode === 'evening' ? 4.6 : 6.4, 3.4);
+  // Rims draw the fur edge against the backdrop; pale pets get more.
+  const rimBoost = 1 + 0.55 * (rig.pale ?? 0);
   rig.rim.color.set(light.rim);
-  rig.rim.intensity = light.rimIntensity;
-  rig.fill.intensity = light.fillIntensity;
-  rig.hemi.intensity = light.hemiIntensity;
-  rig.scene.environmentIntensity = light.envIntensity;
+  rig.rim.intensity = light.rimIntensity * S.rimIntensity * rimBoost;
+  if (rig.kicker) {
+    rig.kicker.color.set(light.rim).lerp(KICKER_WARM, 0.45);
+    rig.kicker.intensity = rig.rim.intensity * S.kickerRatio;
+  }
+  rig.fill.intensity = light.fillIntensity * S.fillIntensity;
+  rig.hemi.intensity = light.hemiIntensity * S.hemiIntensity;
+  rig.scene.environmentIntensity = light.envIntensity * S.envIntensity;
+  // Fog/background a shade deeper and warmer than the base value, so the
+  // room edges fall away instead of glowing pale around the pet.
   rig.scene.fog.color.set(light.fog);
-  rig.scene.background.set(light.fog);
+  if (mode !== 'night') rig.scene.fog.color.lerp(FOG_DEEPEN, 0.32);
+  rig.scene.background.copy(rig.scene.fog.color);
   rig.renderer.toneMappingExposure = light.exposure;
   room.lampLight.intensity = indoorish ? light.lampIntensity : 0;
   room.shadeMat.emissiveIntensity = indoorish && light.lampIntensity > 0 ? 0.85 : 0;
-  room.shaft.material.opacity = light.shaft;
+  room.shaft.material.opacity = light.shaft * S.shaftOpacity;
   room.shaft.material.color.set(mode === 'evening' ? '#ffb37a' : '#ffe9bf');
   paintWindowPane(room.pane, mode, season);
 }
 
 
-function createScene(pet, light, renderer = null) {
+function createScene(pet, light, renderer = null, options = {}) {
   const scene = new THREE.Scene();
   scene.environment = light;
-  scene.environmentIntensity = 0.62;
+  // Thumbnails (no room, no applyRoom) get the same de-washed env level
+  // the stage uses: sceneLighting day env × STAGE_LIGHTING.envIntensity.
+  scene.environmentIntensity = 0.34;
   const withRoom = Boolean(renderer); // thumbnails stay transparent, no room
+  const pale = palePetAmount(pet.colors);
 
-  // Natural rig: key from the window side (only shadow caster), cool rim
-  // from behind for a fur edge-light, soft frontal fill, hemisphere wash.
-  const key = new THREE.DirectionalLight('#fff1dc', 2.7);
-  key.position.set(-4.6, 8.2, 5.2);
+  // Rig (see STAGE_LIGHTING): warm side-on key from the window (only
+  // shadow caster), cool rim + warm kicker from behind for fur edges, a
+  // whisper of low floor-bounce fill, and a muted hemisphere. Ambient
+  // terms are deliberately weak — direction does the modelling.
+  const key = new THREE.DirectionalLight('#ffd9a8', 2.8);
+  key.position.set(-6.2, 6.4, 3.4);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); // shadow budget adapts with frame rate
   Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -4, near: 1, far: 32 });
-  key.shadow.radius = 6;
-  key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.025;
+  key.shadow.radius = 7;
+  key.shadow.bias = -0.0002;
+  // Generous normal bias: fur shells self-shadowed into speckle at 0.025.
+  key.shadow.normalBias = 0.045;
   scene.add(key);
   scene.add(key.target);
   key.target.position.set(0.4, 1.2, -0.6); // shadows fall away from the window
 
-  const rim = new THREE.DirectionalLight('#bcd9ff', 1.7);
-  rim.position.set(4.5, 5.5, -5.5);
+  const rim = new THREE.DirectionalLight('#a8c8ff', 2.2);
+  rim.position.set(5.2, 4.6, -4.2); // side-back: edges the shadow side
   scene.add(rim);
+  const kicker = new THREE.DirectionalLight('#ffd9b0', 1.2);
+  kicker.position.set(-5.5, 3.8, -4.5); // key-side edge, warm like window spill
+  scene.add(kicker);
 
-  const fill = new THREE.DirectionalLight('#ffe9f2', 0.5);
-  fill.position.set(3.5, 2.5, 6);
+  const fill = new THREE.DirectionalLight('#ffe3c2', 0.17);
+  fill.position.set(4.2, 1.4, 5.5); // low bounce off the floor, not a frontal wash
   scene.add(fill);
 
-  const hemi = new THREE.HemisphereLight('#fff6e8', '#7a5c42', 0.5);
+  const hemi = new THREE.HemisphereLight('#ffe8cc', '#5d4030', 0.23);
   scene.add(hemi);
 
   let room = null;
   let rig = null;
   if (withRoom) {
-    scene.fog = new THREE.Fog('#dfe9e4', 17, 36); // depth falloff, hides room edges
-    scene.background = new THREE.Color('#dfe9e4'); // snapshot composites the room
+    scene.fog = new THREE.Fog('#cbb894', 13, 30); // nearer depth falloff, hides room edges
+    scene.background = new THREE.Color('#cbb894'); // snapshot composites the room
     room = buildRoom();
     scene.add(room.group);
-    rig = { scene, renderer, key, rim, fill, hemi, scratch: {} };
+    rig = { scene, renderer, key, rim, kicker, fill, hemi, pale, scratch: {} };
     applyRoom(room, 'room', 'day', null, rig);
   } else {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.17 }));
@@ -2398,7 +2834,57 @@ function createScene(pet, light, renderer = null) {
   const shadow = contactShadow();
   scene.add(shadow);
 
-  const model = buildPet(pet);
+  let model = buildPet(pet);
+  // Capture rests BEFORE any sculpt binds: applySculpt poses the arms
+  // into the sculpted bind pose, and pose() must keep writing spring
+  // values (idle arm = bind arm), not rest-plus-spring double rotation.
+  captureRests(model);
+  // Sculpt route: options.sculpt is one pet's sculpt (the sculpt.js
+  // module, a builder, or parts); options.sculpts / options.sculptModule
+  // are containers resolveSculpt picks this pet out of. When a sculpt
+  // was asked for but none resolves, applySculpt declines, or its joints
+  // are incomplete, throw — app.js falls back to the hero image rather
+  // than the old plush model. Thumbnails pass sculptOptional: a pet
+  // without a sculpt yet simply renders its built-in model.
+  const sculptSource = options.sculpt ?? options.sculpts ?? options.sculptModule;
+  if (sculptSource !== undefined && sculptSource !== null) {
+    const sculpt = resolveSculpt(sculptSource, pet.id);
+    if (!sculpt) {
+      if (!options.sculptOptional) throw new Error(`no sculpt available for ${pet.id}`);
+    } else if (typeof sculpt.applySculpt === 'function') {
+      const handle = sculpt.applySculpt(pet, model, options.sculptOptions ?? {});
+      if (!handle) {
+        if (!options.sculptOptional) throw new Error(`sculpt declined for ${pet.id}`);
+      } else {
+        model.sculpted = true;
+        model.sculptHandle = handle;
+      }
+    } else {
+      model = mergeSculptModel(model, sculpt, pet);
+    }
+  }
+  // Soften the material environment (sculpt fur included — its shader is
+  // sculpt.js's, but how much white studio light it drinks is the stage's
+  // call): less env flattening/speckle, broader sheen so the rim reads as
+  // a soft fur edge rather than a hard sparkle. Eyes/nose keep enough
+  // env to glint; the key and rims do the rest.
+  {
+    const seen = new Set();
+    const soften = (item) => {
+      const materials = Array.isArray(item.material) ? item.material : [item.material];
+      for (const material of materials) {
+        if (!material || seen.has(material)) continue;
+        seen.add(material);
+        if ('envMapIntensity' in material) material.envMapIntensity *= STAGE_LIGHTING.materialEnv;
+        if (material.isMeshPhysicalMaterial) {
+          if (material.sheen > 0) material.sheenRoughness = Math.max(material.sheenRoughness, 0.68);
+          if (material.bumpScale) material.bumpScale *= 0.55;
+        }
+      }
+    };
+    model.root.traverse(soften);
+    model.props.traverse(soften);
+  }
   scene.add(model.root, model.props);
 
   // Gentle vignette (colour grading): darkens only the far corners.
@@ -2407,12 +2893,12 @@ function createScene(pet, light, renderer = null) {
     const map = canvasTexture(256, 256, (g, w, h) => {
       const grad = g.createRadialGradient(w / 2, h / 2, w * 0.34, w / 2, h / 2, w * 0.72);
       grad.addColorStop(0, 'rgba(24,16,10,0)');
-      grad.addColorStop(1, 'rgba(24,16,10,0.34)');
+      grad.addColorStop(1, 'rgba(28,18,10,0.42)');
       g.fillStyle = grad;
       g.fillRect(0, 0, w, h);
     });
     vignette = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.86),
-      new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, depthTest: false, opacity: 0.6 }));
+      new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, depthTest: false, opacity: 0.78 }));
     vignette.position.set(0, 0, -1.5);
     vignette.renderOrder = 999;
   }
@@ -2425,12 +2911,17 @@ function createScene(pet, light, renderer = null) {
 // Pull the camera back far enough to fit the pet, ears and all, at any screen shape.
 // `far` (0 to 1) pulls back further still, for games that need more room.
 // driftX/driftY/fov add the subtle living-camera move (0/0/30 = locked off).
-function frame(camera, aspect, far = 0, driftX = 0, driftY = 0, fov = 30) {
-  const distance = 11.2 * Math.max(1, 0.62 / aspect) * (1 + far * 0.7);
+// Clover's ears reach y≈5.0 (everyone else crowns near 4.1): her frame
+// lifts and pulls back a touch so the ear tips keep headroom in
+// landscape/square shapes instead of cropping on a hop.
+const FRAME_TOP = { bunny: 5.05 };
+function frame(camera, aspect, far = 0, driftX = 0, driftY = 0, fov = 30, petId = null) {
+  const lift = Math.max(0, (FRAME_TOP[petId] ?? 4.1) - 4.1);
+  const distance = 11.2 * Math.max(1, 0.62 / aspect) * (1 + far * 0.7) * (1 + lift * 0.07);
   camera.aspect = aspect;
   camera.fov = fov;
-  camera.position.set(driftX, 3.1 + far + driftY, distance);
-  camera.lookAt(driftX * 0.55, 2.45 + far * 1.3 + driftY * 0.55, 0);
+  camera.position.set(driftX, 3.1 + lift * 0.55 + far + driftY, distance);
+  camera.lookAt(driftX * 0.55, 2.45 + lift * 0.55 + far * 1.3 + driftY * 0.55, 0);
   camera.updateProjectionMatrix();
 }
 
@@ -2448,8 +2939,9 @@ export function hasWebGL() {
     webglProbe = Boolean(gl);
     // Hand the probe context straight back; the real renderer makes its own.
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
-  } catch {
+  } catch (error) {
     webglProbe = false;
+    warnOnce('webgl-probe', 'Talking Pets: WebGL probe failed; using the non-3D pet.', error);
   }
   return webglProbe;
 }
@@ -2487,17 +2979,18 @@ function disposeScene(scene) {
 }
 
 // Still pictures of each pet for the picker, as { id: dataURL }.
-export function renderThumbnails(pets, width = 240, height = 300) {
+export function renderThumbnails(pets, width = 240, height = 300, options = {}) {
   const renderer = newRenderer();
   renderer.setSize(width, height, false);
   const images = {};
   const light = studioLight(renderer);
   for (const pet of pets) {
-    const { scene, camera, model } = createScene(pet, light);
-    frame(camera, width / height);
+    const { scene, camera, model } = createScene(pet, light, null, { ...options, sculptOptional: true });
+    frame(camera, width / height, 0, 0, 0, 30, pet.id);
     pose(model, newViewState(), 0, true);
     renderer.render(scene, camera);
     images[pet.id] = renderer.domElement.toDataURL('image/png');
+    model.sculptHandle?.dispose?.(); // removes skins; cached geometry survives
     disposeScene(scene);
   }
   light.dispose();
@@ -2507,8 +3000,34 @@ export function renderThumbnails(pets, width = 240, height = 300) {
 }
 
 // Put a live, animated pet inside `container`. Throws if 3D is unavailable.
-export function createPetView(container, pet) {
+// options.sculpt (builder or joints, see mergeSculptModel) swaps the
+// built-in plush body for a sculpted one; every view method below —
+// talk, poke, dance, feed, sleep, look, games, outfits, paint — works
+// the same either way, because pose() drives the same joints.
+export function createPetView(container, pet, options = {}) {
+  // Cleanup on throw: every resource created below registers a disposer;
+  // if construction fails part-way (no WebGL, sculpt declined, scene or
+  // first-frame error) they run in reverse so no renderer/context, light,
+  // observer, animation loop or canvas leaks into the hero fallback.
+  const disposers = [];
+  try {
+    return buildPetView(container, pet, options, disposers);
+  } catch (error) {
+    for (const dispose of disposers.reverse()) {
+      try {
+        dispose();
+      } catch (cleanupError) {
+        warnOnce(`petview-cleanup:${cleanupError?.message ?? cleanupError}`,
+          'Talking Pets: cleaning up a failed 3D view also failed.', cleanupError);
+      }
+    }
+    throw error;
+  }
+}
+
+function buildPetView(container, pet, options, disposers) {
   const renderer = newRenderer();
+  disposers.push(() => { renderer.dispose(); renderer.forceContextLoss(); });
   // Start below full quality (lower still on a device that reports few
   // cores / little memory); the frame loop steps up after ~2s of headroom.
   const quality = initialQuality({
@@ -2520,8 +3039,11 @@ export function createPetView(container, pet) {
   const maxSharpness = quality.maxDpr;
   renderer.setPixelRatio(sharpness);
   const light = studioLight(renderer);
-  const { scene, camera, model, shadow, room, rig, key } = createScene(pet, light, renderer);
+  disposers.push(() => light.dispose());
+  const { scene, camera, model, shadow, room, rig, key } = createScene(pet, light, renderer, options);
+  disposers.push(() => { model.sculptHandle?.dispose?.(); disposeScene(scene); });
   const canvas = renderer.domElement;
+  disposers.push(() => canvas.remove());
   container.replaceChildren(canvas);
 
   const v = newViewState();
@@ -2532,6 +3054,7 @@ export function createPetView(container, pet) {
     ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const onMotionChange = (event) => { v.reducedMotion = event.matches; };
   motionQuery?.addEventListener?.('change', onMotionChange);
+  disposers.push(() => motionQuery?.removeEventListener?.('change', onMotionChange));
   const raycaster = new THREE.Raycaster();
 
   // Shadow budget follows the same adaptive quality (1024 -> 512 -> off;
@@ -2591,7 +3114,7 @@ export function createPetView(container, pet) {
     frame(camera, camera.aspect, v.far,
       (Math.sin(v.time * 0.23) * 0.07 + v.lookSmooth.x * 0.16) * drift,
       (Math.cos(v.time * 0.19) * 0.045 + v.lookSmooth.y * 0.08) * drift,
-      30 - punchK * 2.1);
+      30 - punchK * 2.1, pet.id);
     // Room parallaxes against the look direction (depth cue, tiny).
     room.group.position.x = -v.lookSmooth.x * 0.14 * drift;
     room.group.position.y = -v.lookSmooth.y * 0.07 * drift;
@@ -2602,10 +3125,11 @@ export function createPetView(container, pet) {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    frame(camera, width / height, v.far);
+    frame(camera, width / height, v.far, 0, 0, 30, pet.id);
     step(0);
   }
   const observer = new ResizeObserver(resize);
+  disposers.push(() => observer.disconnect());
   observer.observe(container);
   resize();
   step(0, true);
@@ -2619,6 +3143,7 @@ export function createPetView(container, pet) {
   let frames = 0;
   let since = last;
   let goodWindows = 0;
+  disposers.push(() => renderer.setAnimationLoop(null));
   renderer.setAnimationLoop((now) => {
     // The first frame's clock can read earlier than the moment the view was
     // made. Time must never run backwards: the springs would fly apart.
@@ -2636,11 +3161,18 @@ export function createPetView(container, pet) {
     const average = elapsed / frames;
     const next = adaptiveDpr(sharpness, average, { min: 0.85, max: maxSharpness });
     if (next < sharpness) { // struggling: drop resolution + shadow budget
+      model.sculptHandle?.thin?.(); // fur shells are fill-rate too
       sharpness = next;
       renderer.setPixelRatio(sharpness);
       setShadowTier(sharpness <= 0.9 ? 0 : 1);
       goodWindows = 0;
       resize();
+    } else if (average > 21) {
+      // Still struggling but DPR is already at its floor (or cannot drop
+      // further): thin the fur coat independently of resolution, one
+      // ladder step per slow window, instead of staying slow forever.
+      if (model.sculptHandle?.thin?.()) setShadowTier(0);
+      goodWindows = 0;
     } else if (average < 13 && ++goodWindows >= 2) { // ~2s of headroom
       goodWindows = 0;
       if (next > sharpness) {
@@ -2663,10 +3195,14 @@ export function createPetView(container, pet) {
   });
 
   return {
+    sculpted: Boolean(model.sculpted),
+    viewKind: model.sculpted ? 'sculpt-3d' : '3d',
     // `detail` is the part poked (reacting) or the button pressed (acting).
-    setState(state, detail = null) {
+    // options.t resumes an action mid-beat (the hero->sculpt swap in
+    // app.js hands over a dance/feed already in progress).
+    setState(state, detail = null, options = {}) {
       const waking = v.state === 'sleeping' && state === 'idle';
-      Object.assign(v, { state, detail, t: 0 });
+      Object.assign(v, { state, detail, t: Math.max(0, Number(options?.t) || 0) });
       // Scene/lighting follow the activity unless the integrator pinned them
       // with setRoom()/setSceneLighting() (explicit always wins).
       if (!v.roomExplicit) {
@@ -2782,12 +3318,33 @@ export function createPetView(container, pet) {
       const rect = canvas.getBoundingClientRect();
       const point = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(point, camera);
+      // Sculpt skin is raycast by region (its mesh raycast is disabled);
+      // feel() also lets the hidden primitive shapes answer below.
+      model.sculptHandle?.feel?.(raycaster);
+      if (model.sculptHandle?.regionAt) {
+        let region = null;
+        try {
+          region = model.sculptHandle.regionAt(raycaster);
+        } catch (error) {
+          if (!model.sculptRegionFailed) {
+            model.sculptRegionFailed = true;
+            console.warn('Talking Pets: sculpt paint region failed; using tap shapes.', error);
+          }
+        }
+        if (region && model.paintable[region]) {
+          const entry = model.paintable[region];
+          if (entry.apply) entry.apply(color); else entry.color.set(color);
+          painted[region] = color;
+          return region;
+        }
+      }
       for (const hit of raycaster.intersectObject(model.root, true)) {
         const region = hit.object.userData.paint; // eyes, nose and the like have none: look behind them
-        let shown = Boolean(region);
+        let shown = Boolean(region) && Boolean(model.paintable[region]);
         for (let item = hit.object; item && shown; item = item.parent) shown = item.visible;
         if (!shown) continue;
-        model.paintable[region].color.set(color);
+        const entry = model.paintable[region];
+        if (entry.apply) entry.apply(color); else entry.color.set(color);
         painted[region] = color;
         return region;
       }
@@ -2798,9 +3355,10 @@ export function createPetView(container, pet) {
       return { ...painted };
     },
     setPaint(colors) {
-      for (const [region, color] of Object.entries(colors)) {
-        if (!model.paintable[region]) continue;
-        model.paintable[region].color.set(color);
+      for (const [region, color] of Object.entries(colors ?? {})) {
+        const entry = model.paintable[region];
+        if (!entry) continue;
+        if (entry.apply) entry.apply(color); else entry.color.set(color);
         painted[region] = color;
       }
       step(0);
@@ -2808,7 +3366,9 @@ export function createPetView(container, pet) {
     // Back to the colours it was born with.
     clearPaint() {
       for (const region of Object.keys(painted)) {
-        model.paintable[region].color.set(model.paintable[region].userData.original);
+        const entry = model.paintable[region];
+        if (entry?.restore) entry.restore();
+        else if (entry) entry.color.set(entry.userData.original);
         delete painted[region];
       }
       step(0);
@@ -2837,7 +3397,7 @@ export function createPetView(container, pet) {
     // What the pet is wearing: { head, eyes, neck }, each an item's id or null.
     setOutfit(outfit) {
       for (const [slot, items] of Object.entries(model.wardrobe)) {
-        for (const [id, item] of Object.entries(items)) item.visible = outfit[slot] === id;
+        for (const [id, item] of Object.entries(items)) item.visible = outfit?.[slot] === id;
       }
       step(0);
     },
@@ -2847,22 +3407,28 @@ export function createPetView(container, pet) {
       const rect = canvas.getBoundingClientRect();
       const point = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(point, camera);
+      model.sculptHandle?.feel?.(raycaster); // hidden primitive shapes feel taps
+      let hitSculptBody = false;
       for (const hit of raycaster.intersectObjects([model.root, model.props], true)) {
         let zone = null;
         let shown = true;
         for (let item = hit.object; item; item = item.parent) {
           zone ??= item.userData.zone;
           shown &&= item.visible;
+          if (item === model.root && shown) hitSculptBody = true;
         }
         if (zone && shown) return zone;
       }
-      return null;
+      // A sculpt mesh nobody tagged with a zone is still the pet: a tap
+      // on it giggles (belly) instead of falling through as a miss.
+      return model.sculpted && hitSculptBody ? 'belly' : null;
     },
     step,
     dispose() {
       motionQuery?.removeEventListener?.('change', onMotionChange);
       renderer.setAnimationLoop(null);
       observer.disconnect();
+      model.sculptHandle?.dispose?.(); // skins out first; cached geometry survives
       disposeScene(scene);
       light.dispose();
       renderer.dispose();

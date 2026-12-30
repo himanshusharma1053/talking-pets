@@ -5,10 +5,17 @@
 // must be the real pet, not its picker thumbnail stretched over a missing
 // background. The static first load stays light — hero art is still a
 // lazy dynamic import, it is only the offline copy that is fetched ahead.
-// three.js stays runtime-cached by the fetch handler the first time a 3D
-// pet is actually picked, so a hero-only visit never downloads it.
+// The lazy 3D chain — js/pet3d.js, js/sculpt.js, js/sculpt-specs.js,
+// js/sculpt-prims-a.js, js/sculpt-prims-b.js and
+// vendor/three.module.js + three.core.js (~2.1MB) — is NOT precached:
+// precaching the sculpt code without three.js would be dead weight that
+// still could not open Biscuit offline, and precaching all of three.js
+// for every hero-only visit is not sane. The fetch handler runtime-caches
+// the whole chain on the first online 3D/sculpt pick, so later offline
+// picks work; before that first online pick, a sculpt/3D pet falls back
+// to its hero picture / emoji offline (app.js upgradeTo3d).
 
-const CACHE = 'talking-pets-v21';
+const CACHE = 'talking-pets-v25';
 const SHELL = [
   './',
   'index.html',
@@ -28,7 +35,6 @@ const SHELL = [
   'privacy.html',
   'icons/icon-192.png',
   'icons/icon-512.png',
-  'js/pet3d.js',
   'js/hero-pet.js',
   'js/hero-art/thumbs.js',
   'js/effects.js',

@@ -50,6 +50,23 @@ test('prototypes and generated sources stay out of the push set', () => {
   }
 });
 
+test('sculpt rights wording is softened and PR #4 provenance is recorded', () => {
+  const assets = read('ASSETS.md');
+  const sculptDoc = read('docs/SCULPT_PETS.md');
+  const provenance = read('docs/ASSET_PROVENANCE.md');
+  // No clearance claims for the sculpt while PR #4 authorship/licence and
+  // the derivative-work position are unverified.
+  assert.doesNotMatch(assets, /not\*\* under the hero-artwork publish gate/);
+  assert.doesNotMatch(sculptDoc, /do not carry the hero-artwork/);
+  assert.doesNotMatch(sculptDoc, /may be used in\s+store screenshots/);
+  assert.match(assets, /PR #4/);
+  assert.match(assets, /claude\/project-thread-vqfcpi/);
+  assert.match(assets, /biscuit\.glb/);
+  assert.match(assets, /not independently verified/);
+  assert.match(provenance, /PR #4/);
+  assert.match(sculptDoc, /not a clearance/);
+});
+
 test('no bundled fonts or webfont downloads', () => {
   for (const [file, text] of shippedText()) {
     assert.doesNotMatch(text, /@font-face|fonts\.googleapis|\.woff2?\b|\.ttf\b|\.otf\b/i, file);
