@@ -497,7 +497,7 @@ export function createHide(random = Math.random) {
   };
 }
 
-export const SIMON = {
+export const COPY_ME = {
   seconds: 60,
   parts: ['head', 'tummy', 'feet'],
   startLength: 2, // how many moves the first round has
@@ -509,12 +509,12 @@ export const SIMON = {
 
 // The pet touches its head, tummy and feet in some order; copy it. Each
 // finished round earns a star and the next round is one move longer.
-export function createSimon(random = Math.random) {
+export function createCopyMe(random = Math.random) {
   random = roller(random);
-  const part = () => SIMON.parts[Math.min(SIMON.parts.length - 1, Math.floor(random() * SIMON.parts.length))];
+  const part = () => COPY_ME.parts[Math.min(COPY_ME.parts.length - 1, Math.floor(random() * COPY_ME.parts.length))];
   const g = {
-    kind: 'simon', seconds: SIMON.seconds, time: 0, left: SIMON.seconds, score: 0, streak: 0,
-    sequence: Array.from({ length: SIMON.startLength }, part),
+    kind: 'copy-me', seconds: COPY_ME.seconds, time: 0, left: COPY_ME.seconds, score: 0, streak: 0,
+    sequence: Array.from({ length: COPY_ME.startLength }, part),
     phase: 'ready', t: 0, index: 0, showing: null, shown: -1, over: false,
   };
   const enter = (phase) => Object.assign(g, { phase, t: 0, index: 0, showing: null, shown: -1 });
@@ -527,7 +527,7 @@ export function createSimon(random = Math.random) {
       const events = [];
       if (g.over) return events;
       g.time += dt;
-      g.left = Math.max(0, SIMON.seconds - g.time);
+      g.left = Math.max(0, COPY_ME.seconds - g.time);
       if (g.left === 0) {
         g.over = true;
         g.showing = null;
@@ -536,33 +536,33 @@ export function createSimon(random = Math.random) {
       }
       g.t += dt;
 
-      if (g.phase === 'ready' && g.t >= SIMON.pause) enter('show');
+      if (g.phase === 'ready' && g.t >= COPY_ME.pause) enter('show');
       else if (g.phase === 'show') {
-        const move = Math.floor(g.t / SIMON.showTime);
+        const move = Math.floor(g.t / COPY_ME.showTime);
         if (move >= g.sequence.length) {
           enter('copy');
           events.push('go');
         } else {
           // Each move is held for most of its time, then dropped, so that two
           // of the same in a row read as two.
-          const held = g.t % SIMON.showTime < SIMON.showTime * 0.75;
+          const held = g.t % COPY_ME.showTime < COPY_ME.showTime * 0.75;
           g.showing = held ? g.sequence[move] : null;
           if (held && g.shown !== move) {
             g.shown = move;
             events.push('show');
           }
         }
-      } else if (g.phase === 'right' && g.t >= SIMON.rightTime) {
+      } else if (g.phase === 'right' && g.t >= COPY_ME.rightTime) {
         g.sequence.push(part());
         enter('ready');
-      } else if (g.phase === 'wrong' && g.t >= SIMON.wrongTime) enter('ready');
+      } else if (g.phase === 'wrong' && g.t >= COPY_ME.wrongTime) enter('ready');
       return events;
     },
     // The player touched this part. Returns 'right', 'round' when that finished
     // the sequence, 'wrong', or null if it isn't the player's turn.
     tap(touched) {
       // A tap somewhere that is not a move at all is ignored, not punished.
-      if (g.over || g.phase !== 'copy' || !SIMON.parts.includes(touched)) return null;
+      if (g.over || g.phase !== 'copy' || !COPY_ME.parts.includes(touched)) return null;
       if (touched !== g.sequence[g.index]) {
         g.streak = 0;
         enter('wrong');
@@ -585,7 +585,7 @@ export const MATCH = {
   showTime: 0.9, // seconds two cards that don't match stay face up
   clearTime: 1.0, // seconds to admire a finished board before the next
 };
-export const FACES = ['🐱', '🐶', '🐰', '🐼', '🦊', '🐵', '🐧', '🦄'];
+export const FACES = ['🐱', '🐶', '🐰', '🐼', '🦊', '😺', '🐵', '🐧', '🦄'];
 
 // Cards lie face down. Turn over two; if they match they stay.
 export function createMatch(random = Math.random) {

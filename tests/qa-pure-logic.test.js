@@ -13,7 +13,7 @@ import {
   headPoke, pickLine, scoreLine, ribbonText, DIZZY_WINDOW_MS,
 } from '../js/actions.js';
 import {
-  BOXING, SWING, CATCH, POP, PENALTY, PIANO, SCALE, TUNES, HIDE, SIMON,
+  BOXING, SWING, CATCH, POP, PENALTY, PIANO, SCALE, TUNES, HIDE, COPY_ME,
   MATCH, FACES, PALETTE, WARDROBE, SLOTS, BATH,
   cleanOutfit, createPaint, createDress, newRecord,
 } from '../js/games.js';
@@ -263,7 +263,7 @@ test('qa: wardrobe slots, ids and icons are consistent and unique', () => {
 });
 
 test('qa: game tuning constants are sane', () => {
-  for (const cfg of [BOXING, SWING, CATCH, POP, PENALTY, PIANO, HIDE, SIMON, MATCH]) {
+  for (const cfg of [BOXING, SWING, CATCH, POP, PENALTY, PIANO, HIDE, COPY_ME, MATCH]) {
     assert.ok(cfg.seconds > 0 && cfg.seconds <= 120, JSON.stringify(cfg));
   }
   assert.ok(BOXING.minLife < BOXING.startLife);
@@ -287,7 +287,7 @@ test('qa: piano scale rises and every tune note is a real key', () => {
     assert.ok(tune.length > 0);
     for (const key of tune) assert.ok(Number.isInteger(key) && key >= 0 && key < PIANO.keys);
   }
-  for (const part of SIMON.parts) assert.ok(part in GAME_LINES.parts, part);
+  for (const part of COPY_ME.parts) assert.ok(part in GAME_LINES.parts, part);
 });
 
 // ---------- sounds ----------

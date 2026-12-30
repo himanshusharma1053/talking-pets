@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffd9a0">
   <meta name="description" content="A friendly 3D pet that listens and repeats what you say in a funny voice. No ads, no tracking, nothing leaves the device.">
   <meta name="color-scheme" content="light">
@@ -54,6 +54,7 @@
       <div class="scene scene-bath"><div class="sky"></div><div class="ground"></div></div>
       <div id="pet-holder" class="pet-holder"></div>
       <div class="stage-hint" aria-hidden="true">👆 Poke me! &nbsp;🎤 Talk to me!</div>
+      <button id="features-toggle" class="features-toggle" type="button" aria-expanded="false" aria-controls="features-bar" aria-label="Open the More fun panel: songs, silly voices, stickers and quests">⭐ More fun</button>
       <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
       <div id="results" class="results" role="dialog" aria-label="Game results" hidden>
         <div class="results-card">
@@ -66,6 +67,7 @@
           </div>
         </div>
       </div>
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
     </div>
     <div id="mic-notice" class="mic-notice toast" role="status" hidden>
       <span>The microphone is off, so your pet can't hear you. Taps and games still work.</span>
@@ -89,6 +91,7 @@
       <button type="button" aria-label="Note 7"></button>
       <button type="button" aria-label="Note 8"></button>
     </div>
+    <div id="features-bar" class="features-bar" aria-label="Songs, voice effects, my day, board games and playtime games"></div>
     <div class="controls">
       <nav class="games" aria-label="Games">
         <button type="button" class="game" data-game="boxing" aria-label="Boxing game"><span class="emoji">🥊</span><span class="label">Boxing</span></button>
@@ -98,8 +101,8 @@
         <button type="button" class="game" data-game="penalty" aria-label="Football penalties game"><span class="emoji">🥅</span><span class="label">Football</span></button>
         <button type="button" class="game" data-game="piano" aria-label="Piano game"><span class="emoji">🎹</span><span class="label">Piano</span></button>
         <button type="button" class="game" data-game="hide" aria-label="Hide and seek game"><span class="emoji">🙈</span><span class="label">Hide</span></button>
-        <button type="button" class="game" data-game="simon" aria-label="Simon says game"><span class="emoji">🙋</span><span class="label">Copy me</span></button>
-        <button type="button" class="game" data-game="match" aria-label="Memory match game"><span class="emoji">🃏</span><span class="label">Match</span></button>
+        <button type="button" class="game" data-game="copy-me" aria-label="Copy me game"><span class="emoji">🙋</span><span class="label">Copy me</span></button>
+        <button type="button" class="game" data-game="match" aria-label="Pair match game"><span class="emoji">🃏</span><span class="label">Match</span></button>
         <button type="button" class="game" data-game="paint" aria-label="Paint your pet"><span class="emoji">🎨</span><span class="label">Paint</span></button>
         <button type="button" class="game" data-game="dress" aria-label="Dress up"><span class="emoji">👗</span><span class="label">Dress up</span></button>
         <button type="button" class="game" data-game="bath" aria-label="Bath time"><span class="emoji">🛁</span><span class="label">Bath</span></button>
@@ -112,10 +115,9 @@
         <button type="button" data-action="trampoline" aria-label="Trampoline"><span class="emoji">🤸</span><span class="label">Jump</span></button>
         <button type="button" data-action="dance" aria-label="Dance"><span class="emoji">🎵</span><span class="label">Dance</span></button>
         <button type="button" data-action="toot" aria-label="Toot"><span class="emoji">💨</span><span class="label">Toot</span></button>
-        <button type="button" id="sleep" aria-label="Sleep"><span class="emoji" id="sleep-emoji">🌙</span><span class="label">Sleep</span></button>
+        <button type="button" id="sleep" aria-label="Sleep"><span class="emoji" id="sleep-emoji">🌙</span><span class="label" id="sleep-label">Sleep</span></button>
       </nav>
     </div>
-    <div id="confetti" class="confetti" aria-hidden="true"></div>
   </main>
 
   <div id="gate" class="sheet gate" role="dialog" aria-modal="true" aria-labelledby="gate-title" aria-describedby="gate-help" hidden>
@@ -138,7 +140,7 @@
       <button id="parents-close" class="sheet-close" type="button" aria-label="Close">✖</button>
       <h2 id="parents-title">Settings for grown-ups</h2>
       <label class="setting">
-        <span><b>Microphone</b><small>The pet repeats what it hears. Sound is kept in memory for a few seconds, played back once and thrown away. Nothing is saved or sent.</small></span>
+        <span><b>Microphone</b><small>The pet repeats what it hears. Only the most recent phrase is kept, in memory only, so your pet can repeat it in silly voices; it is forgotten two minutes after it was heard (replaying does not extend that), when the microphone is switched off, when you change pet, or when the app goes to the background or you leave. Nothing is saved or sent.</small></span>
         <input id="set-mic" type="checkbox" role="switch">
       </label>
       <label class="setting">
@@ -149,12 +151,37 @@
         <span><b>Volume</b></span>
         <input id="set-volume" type="range" min="0" max="100" step="5">
       </label>
-      <p class="setting-note">No ads, no purchases, no accounts, no tracking. The app has no internet access.</p>
+      <label class="setting">
+        <span><b>Age mode</b><small>Toddler: biggest buttons and words on screen. Calm: gentle motion and words on screen.</small></span>
+        <select id="set-age-mode" aria-label="Age mode">
+          <option value="toddler">Toddler</option>
+          <option value="standard">Standard</option>
+          <option value="calm">Calm</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><b>Big buttons</b><small>Larger tap targets everywhere.</small></span>
+        <input id="set-big-buttons" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        <span><b>High contrast</b><small>Stronger colours and outlines.</small></span>
+        <input id="set-high-contrast" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        <span><b>Reduced motion</b><small>Calms bouncing, spinning and celebrations.</small></span>
+        <input id="set-reduced-motion" type="checkbox" role="switch">
+      </label>
+      <label class="setting">
+        <span><b>Captions</b><small>Shows the pet's words on screen as it talks.</small></span>
+        <input id="set-captions" type="checkbox" role="switch">
+      </label>
+      <p class="setting-note">No ads, no purchases, no accounts, no tracking. Cards from the photo booth are made on this device; sharing one always asks a grown-up first.</p>
       <button id="show-privacy" class="chip" type="button">Privacy policy</button>
       <iframe id="privacy" class="privacy" title="Privacy policy" hidden></iframe>
     </div>
   </div>
 
   <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/features-sheet.js"></script>
 </body>
 </html>
