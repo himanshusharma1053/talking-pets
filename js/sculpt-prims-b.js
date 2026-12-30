@@ -8,9 +8,11 @@
 // PRIM_SPECS_B into PRIM_SPECS and app.js lists the ids in SCULPT_PETS.
 // This file rides the sw.js lazy 3D chain (runtime-cached, not precached).
 //
-// Appearance source: assets/pets/{tangelo,kitten,fox}-idle.webp plus the
-// design specs in js/sculpt-specs.js (SCULPT_SPECS.tangelo/.cat/.fox).
-// Miso is the plush GREY kitten with BLUE eyes, matching pets.js.
+// Appearance source (2026-12-30): Gemini turnarounds 93224 Miso /
+// 93227 Rusty / 93228 Tangelo plus js/sculpt-specs.js. They supersede
+// the hero artwork: golden cat irises (not Miso blue), arms hanging at
+// the sides, low horizontal tails (Rusty's does NOT rise to his head),
+// Tangelo cream tail tip, near-absent blush, Rusty dark forearms.
 //
 // Per-pet face fields (noseColor/noseScale, lid region, irisGlow, blush
 // position, whiskers) are read by buildFace/buildEye in sculpt.js, so
@@ -142,10 +144,10 @@ function legAndBodyStripes() {
 // Four tail rings along the sweep and up the curling tip.
 function tailRings() {
   return [
-    band([0.44, 0.45, -0.54], [0.082, 0.215, 0.215], 'tail'),
-    band([0.95, 0.37, -0.40], [0.082, 0.205, 0.205], 'tail'),
-    band([1.19, 0.41, -0.27], [0.08, 0.195, 0.195], 'tail'),
-    band([1.40, 0.66, -0.14], [0.195, 0.078, 0.195], 'tail'),
+    band([0.45, 0.40, -0.53], [0.082, 0.21, 0.21], 'tail'),
+    band([0.95, 0.30, -0.42], [0.082, 0.20, 0.20], 'tail'),
+    band([1.25, 0.33, -0.27], [0.08, 0.19, 0.19], 'tail'),
+    band([1.45, 0.44, -0.16], [0.08, 0.185, 0.185], 'tail'),
   ];
 }
 
@@ -154,23 +156,23 @@ function tailRings() {
 // palette, eye size, paw pose and tail. Big round head, cheek puffs,
 // small pale muzzle, triangle ears, curved tail sweeping to +x (the
 // heroes' viewer-right) with the tip curling up.
-function catSpec({ palette, iris, irisGlow, eyeR, pawsUp, tailTipRegion, style, mouthScale, irisCap }) {
+function catSpec({ palette, iris, irisGlow, eyeR, pawRegion, tailTipRegion, style, mouthScale, irisCap, noseColor, pupilRatio }) {
   const eye = { x: 0.42, y: 0.92, z: 0.64, r: eyeR };
   return {
     bounds: { min: [-1.25, -0.08, -1.05], max: [1.75, 4.26, 1.25] },
     palette,
     face: {
       eye,
-      iris, irisGlow, irisCap, lid: 'head:fur',
-      nose: [0, 0.66, 0.94], noseColor: '#ee5a74', noseScale: [0.58, 0.52, 0.7],
-      blush: [0.82, 0.48, 0.58], blushOpacity: 0.65, whiskers: 4,
+      iris, irisGlow, irisCap, pupilRatio, lid: 'head:fur',
+      nose: [0, 0.66, 0.94], noseColor, noseScale: [0.58, 0.52, 0.7],
+      blush: [0.82, 0.48, 0.58], blushOpacity: 0.18, blushScale: 0.55, whiskers: 4, // no visible blush in turnarounds
       // Mouth forward + scaled up + jaw opens fully: at z 0.94 the
       // lower mouth was buried in the muzzle lobes/chin and talk read
       // under-open next to Biscuit (mouth z 0.98, jawOpen 0.5).
       mouth: [0, 0.44, 0.98], mouthScale,
       jawAt: [0, 0.28, 0.30],
       jawOpen: 0.5,
-      armBind: pawsUp ? 0.18 : 0.32,
+      armBind: 0.32, // arms hang at sides in both turnarounds
     },
     prims: [
       // Head: round skull, forehead dome, wide cheek puffs, soft jawline.
@@ -197,27 +199,27 @@ function catSpec({ palette, iris, irisGlow, eyeR, pawsUp, tailTipRegion, style, 
       // Tangelo is striped head-to-tail; Miso's markings stop at
       // forehead/cheeks/arms/tail (silver tabby, plainer body).
       ...(style === 'tangelo' ? legAndBodyStripes() : []),
-      // Arms: Tangelo's hang at the belly sides with cream sock paws
-      // (feet:limb, matching her feet); Miso's paws are raised in front
-      // of the belly like her hero, grey like her arms (belly:limb).
+      // Arms hang at the belly sides in both turnarounds: Tangelo's
+      // cream sock paws (feet:limb, matching her feet), Miso's grey
+      // paws (belly:limb; pink pads in the turnaround are not built).
       ...both((s) => {
         const joint = s < 0 ? 'armL' : 'armR';
-        const pawRegion = pawsUp ? 'belly:limb' : 'feet:limb';
-        const paw = pawsUp ? [s * 0.48, 1.06, 0.64] : [s * 0.72, 0.88, 0.42];
+        const paw = [s * 0.76, 0.88, 0.40];
         return [
           { shape: 'ell', c: [s * 0.66, 1.66, 0.14], r: [0.29, 0.31, 0.29], joint, region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.55], k: 0.2 },
           { shape: 'cap', a: [s * 0.66, 1.60, 0.24], b: [paw[0], paw[1] + 0.18, paw[2] - 0.08], r: 0.24, r2: 0.225, joint, region: 'belly:limb', hair: [s * 0.1, -1, 0.15, 0.55], k: 0.18 },
           { shape: 'ell', c: paw, r: [0.24, 0.27, 0.25], joint, region: pawRegion, hair: [s * 0.1, -0.9, 0.25, 0.45], k: 0.16 },
         ];
       }),
-      ...armBands(pawsUp),
+      ...armBands(false),
       // Tail: sweeps behind to +x along the floor, tip curling up, with
       // tabby rings (head:dark bands) and a coloured tip.
-      { shape: 'cap', a: [0, 0.62, -0.55], b: [0.72, 0.34, -0.52], r: 0.175, r2: 0.16, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.2, -0.4, 0.75], k: 0.16 },
-      { shape: 'cap', a: [0.72, 0.34, -0.52], b: [1.28, 0.42, -0.22], r: 0.16, r2: 0.15, joint: 'tail', region: 'tail:fur', hair: [0.4, 0.3, -0.2, 0.8], k: 0.14 },
-      { shape: 'cap', a: [1.28, 0.42, -0.22], b: [1.46, 0.82, -0.08], r: 0.15, r2: 0.135, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.6, 0, 0.85], k: 0.12 },
+      // Low horizontal sweep behind, tip near ankle height (turnarounds).
+      { shape: 'cap', a: [0, 0.55, -0.55], b: [0.75, 0.30, -0.50], r: 0.175, r2: 0.16, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.2, -0.4, 0.75], k: 0.16 },
+      { shape: 'cap', a: [0.75, 0.30, -0.50], b: [1.30, 0.32, -0.25], r: 0.16, r2: 0.15, joint: 'tail', region: 'tail:fur', hair: [0.4, 0.25, -0.2, 0.8], k: 0.14 },
+      { shape: 'cap', a: [1.30, 0.32, -0.25], b: [1.52, 0.48, -0.12], r: 0.15, r2: 0.135, joint: 'tail', region: 'tail:fur', hair: [0.35, 0.4, 0, 0.85], k: 0.12 },
       ...tailRings(),
-      { shape: 'ell', c: [1.48, 0.92, -0.06], r: [0.16, 0.18, 0.16], joint: 'tail', region: tailTipRegion, hair: [0.3, 0.6, 0, 0.7], k: 0.10 },
+      { shape: 'ell', c: [1.55, 0.52, -0.10], r: [0.16, 0.17, 0.16], joint: 'tail', region: tailTipRegion, hair: [0.3, 0.45, 0, 0.7], k: 0.10 },
       // Eye sockets carved so the glossy balls seat into the skull,
       // sized to the (reduced) eye so no gap ring opens around it.
       ...both((s) => [
@@ -233,70 +235,70 @@ const TANGELO = catSpec({
   // (the deepened #9c3f04 read as a dark blotch on the forehead);
   // cream muzzle/bib/socks, pink inner ear + nose, amber iris.
   palette: {
-    'head:fur': '#f58a2a', 'head:dark': '#b5500a', 'head:inner': '#ffb0bd',
-    'head:belly': '#fff1dc', 'belly:fur': '#f58a2a', 'belly:belly': '#fff1dc',
-    'belly:limb': '#f58a2a', 'feet:limb': '#fff1dc',
-    'tail:fur': '#f58a2a', 'tail:belly': '#f58a2a', // tip stays orange (hero)
+    'head:fur': '#f09a3e', 'head:dark': '#cf6d14', 'head:inner': '#f6a9b4',
+    'head:belly': '#fdf0da', 'belly:fur': '#f09a3e', 'belly:belly': '#fdf0da',
+    'belly:limb': '#f09a3e', 'feet:limb': '#fdf0da',
+    'tail:fur': '#f09a3e', 'tail:belly': '#fdf0da', // cream tail tip (turnaround)
   },
-  iris: '#8a4b12', irisGlow: '#ffcf8a',
+  iris: '#a87414', irisGlow: '#f2c96a', noseColor: '#ec7d8d', pupilRatio: 0.68,
   eyeR: 0.255, // biggest eyes of the cast, but no longer oversized (PO)
   mouthScale: 1.14, // her mouth read small next to the cast (PO)
   irisCap: 0.98, // large dark round eye: pupil+iris fill the disc
-  pawsUp: false,
+  pawRegion: 'feet:limb',
   tailTipRegion: 'tail:belly',
 });
 
 const MISO = catSpec({
   style: 'miso',
-  // Silver tabby + blue eyes: the plush grey kitten hero, matched in
-  // pets.js. Stripe colour deepened past the design spec's #626b75 so
-  // forehead/cheek/arm/tail markings separate from the silver coat.
+  // Warm grey tabby + GOLDEN iris (turnaround 93224, superseding the
+  // hero's silver/blue). Soft warm-grey stripes, cream muzzle/belly/
+  // feet, grey paws, dark ringed tail tip.
   palette: {
-    'head:fur': '#a3abb4', 'head:dark': '#4e5761', 'head:inner': '#f2a0a8',
-    'head:belly': '#f5f2ec', 'belly:fur': '#a3abb4', 'belly:belly': '#f5f2ec',
-    'belly:limb': '#a3abb4', 'feet:limb': '#8b959f',
-    'tail:fur': '#a3abb4', 'tail:belly': '#4e5761', // dark tail tip (hero)
+    'head:fur': '#b3aca4', 'head:dark': '#857c72', 'head:inner': '#f0a3ad',
+    'head:belly': '#f4eee5', 'belly:fur': '#b3aca4', 'belly:belly': '#f4eee5',
+    'belly:limb': '#b3aca4', 'feet:limb': '#e9e1d4',
+    'tail:fur': '#b3aca4', 'tail:belly': '#857c72', // dark tail tip
   },
-  iris: '#1f6fb8', irisGlow: '#9fd8ff',
+  iris: '#9a6b14', irisGlow: '#e8c26a', noseColor: '#e87a8a', pupilRatio: 0.68, irisCap: 0.97,
   eyeR: 0.248,
   mouthScale: 1.14, // talk mouth under-open (PO)
-  pawsUp: true,
+  pawRegion: 'belly:limb',
   tailTipRegion: 'tail:belly',
 });
 
 // ------------------------------------------------------------------- fox
 // Rusty: taller triangle ears with dark tips and cream inners, wide cream
-// cheek ruff, cream chest-to-belly bib, dark sock paws/feet, and the huge
-// bushy tail rising behind his +x side to head height with a cream tip —
-// the hero silhouette, visible from the front.
+// cheek ruff, cream chest-to-belly bib, dark forearms/paws/feet, and the
+// huge bushy tail sweeping LOW behind his +x side at hip height with a
+// big cream tip — the turnaround silhouette, visible from the front.
 const RUSTY = {
   // Tall, WIDE cream bib (PO reject: the old rx 0.46 bib read as a
   // narrow stripe); strength 1 so the core is solid cream.
   bellyPatch: { rx: 0.62, cy: 1.30, ry: 1.00, strength: 1.0 },
-  bounds: { min: [-1.48, -0.08, -1.10], max: [1.92, 4.42, 1.25] },
+  bounds: { min: [-1.48, -0.08, -1.10], max: [2.18, 4.42, 1.25] }, // +x: low tail sweep
   palette: {
-    'head:fur': '#f96a26', 'head:dark': '#33211e', 'head:inner': '#fff6ec',
-    'head:belly': '#fff6ec', 'belly:fur': '#f96a26', 'belly:belly': '#fff6ec',
-    'belly:limb': '#f96a26', 'feet:limb': '#33211e',
-    'tail:fur': '#f96a26', 'tail:belly': '#fff6ec',
+    'head:fur': '#dd7434', 'head:dark': '#4a2e22', 'head:inner': '#f7e3c8',
+    'head:belly': '#fdf3e3', 'belly:fur': '#dd7434', 'belly:belly': '#fdf3e3',
+    'belly:limb': '#dd7434', 'feet:limb': '#4a2e22',
+    'tail:fur': '#dd7434', 'tail:belly': '#f7e3c8', // cream tail tip = inner-ear cream
   },
   face: {
     // Eyes (PO: glassy/staring, heavy brow): a touch smaller, lower
     // and wider apart, bigger pupil in the pale amber iris, dimmer
     // glow, less wet gloss, smaller glints, thinner lash rim and a
     // lid that retracts further at rest.
-    eye: { x: 0.40, y: 0.90, z: 0.64, r: 0.235 },
-    iris: '#d08a12', irisGlow: '#c97a1e', lid: 'head:fur',
-    pupilRatio: 0.62, glowStrength: 0.35, eyeGloss: 0.3, glintScale: 0.75,
+    eye: { x: 0.40, y: 0.90, z: 0.64, r: 0.24 },
+    iris: '#a66a12', irisGlow: '#d99a2e', lid: 'head:fur',
+    pupilRatio: 0.65, glowStrength: 0.35, eyeGloss: 0.3, glintScale: 0.75,
     lidRim: 0.045, lidOpen: -0.06, lidLine: '#7a4a30', irisCap: 0.94,
-    nose: [0, 0.68, 0.95], noseColor: '#2a1d1b', noseScale: [0.78, 0.72, 0.85],
+    nose: [0, 0.68, 0.95], noseColor: '#33221c', noseScale: [0.78, 0.72, 0.85],
     // Blush (PO: clownish): soft and small on the cream ruff, riding
     // further out/down the cheek.
-    blush: [0.86, 0.44, 0.58], blushOpacity: 0.38, blushScale: 0.74, whiskers: 3,
+    blush: [0.86, 0.44, 0.58], blushOpacity: 0.18, blushScale: 0.6, whiskers: 0, // no blush/whiskers in turnaround
     mouth: [0, 0.42, 0.97], mouthScale: 1.16,
     jawAt: [0, 0.30, 0.30],
     jawOpen: 0.5,
-    armBind: 0.14, // paws held together in front of the bib (hero)
+    armBind: 0.30, // arms hang at sides (turnaround)
   },
   prims: [
     // Head: slightly narrower than the cats', forehead dome, jawline.
@@ -323,33 +325,36 @@ const RUSTY = {
       { shape: 'ell', c: [s * 0.19, 2.50, 0.84], r: [0.20, 0.18, 0.20], joint: 'head', region: 'head:belly', hair: [s * 0.2, -0.3, 0.4, 0.08], k: 0.12 },
     ]),
     { shape: 'ell', c: [0, 2.30, 0.58], r: [0.33, 0.21, 0.30], joint: 'jaw', region: 'head:belly', hair: [0, -0.7, 0.3, 0.25], k: 0.16 },
+    // Tapered muzzle tip (turnaround fox muzzle narrows to the nose).
+    { shape: 'ell', c: [0, 2.52, 0.88], r: [0.26, 0.20, 0.22], joint: 'head', region: 'head:belly', hair: [0, -0.3, 0.4, 0.06], k: 0.10 },
     // Small between-ears tuft.
     { shape: 'cap', a: [0, 3.66, 0.05], b: [0.08, 3.86, 0.12], r: 0.07, r2: 0.03, joint: 'head', region: 'head:fur', hair: [0.2, 0.6, 0.1, 0.7], k: 0.1 },
     // Tall triangle ears, dark tips, cream inners (head:inner repaint).
     ...both((s) => earPrims(s, {
-      x: 0.56, baseY: 3.42, height: 0.74, width: 0.31,
+      x: 0.56, baseY: 3.42, height: 0.80, width: 0.32,
       tipRegion: 'head:dark', tipJoint: 'head',
     })),
     ...bodyPrims({ width: 0.88, chest: 0.68, hairLen: 0.75 }),
-    // Arms angled in, dark paws together on the bib (feet:limb = socks).
+    // Arms hang at the sides (turnaround): orange upper arm, dark
+    // forearm + paw from the elbow down (feet:limb = socks).
     ...both((s) => {
       const joint = s < 0 ? 'armL' : 'armR';
       return [
-        { shape: 'ell', c: [s * 0.58, 1.66, 0.16], r: [0.28, 0.31, 0.29], joint, region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.65], k: 0.2 },
-        { shape: 'cap', a: [s * 0.56, 1.58, 0.28], b: [s * 0.34, 1.14, 0.52], r: 0.235, r2: 0.22, joint, region: 'belly:limb', hair: [s * 0.1, -1, 0.15, 0.65], k: 0.18 },
-        { shape: 'ell', c: [s * 0.29, 1.02, 0.58], r: [0.23, 0.26, 0.24], joint, region: 'feet:limb', hair: [s * 0.1, -0.9, 0.25, 0.5], k: 0.16 },
+        { shape: 'ell', c: [s * 0.62, 1.66, 0.14], r: [0.28, 0.31, 0.29], joint, region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.65], k: 0.2 },
+        { shape: 'cap', a: [s * 0.63, 1.58, 0.22], b: [s * 0.72, 1.28, 0.30], r: 0.235, r2: 0.225, joint, region: 'belly:limb', hair: [s * 0.15, -1, 0.1, 0.65], k: 0.18 },
+        { shape: 'cap', a: [s * 0.72, 1.28, 0.30], b: [s * 0.80, 1.02, 0.36], r: 0.225, r2: 0.215, joint, region: 'feet:limb', hair: [s * 0.15, -1, 0.15, 0.55], k: 0.14 },
+        { shape: 'ell', c: [s * 0.82, 0.94, 0.38], r: [0.23, 0.26, 0.24], joint, region: 'feet:limb', hair: [s * 0.15, -0.9, 0.2, 0.5], k: 0.16 },
       ];
     }),
-    // Bushy tail BESIDE the body (PO reject): pushed out to +x and
-    // forwards so the whole column clears the torso silhouette from
-    // the front, with a big cream tip (twin prim inside, so the cream
-    // saturates instead of washing orange) reaching head height.
-    // Longest fur on the pet.
-    { shape: 'cap', a: [0.05, 0.62, -0.55], b: [0.92, 0.50, -0.42], r: 0.28, r2: 0.36, joint: 'tail', region: 'tail:fur', hair: [0.4, 0.2, -0.4, 1.0], k: 0.2 },
-    { shape: 'cap', a: [0.92, 0.50, -0.42], b: [1.36, 1.22, -0.20], r: 0.36, r2: 0.35, joint: 'tail', region: 'tail:fur', hair: [0.4, 0.5, -0.3, 1.05], k: 0.2 },
-    { shape: 'cap', a: [1.36, 1.22, -0.20], b: [1.46, 2.12, -0.08], r: 0.35, r2: 0.30, joint: 'tail', region: 'tail:fur', hair: [0.35, 0.7, -0.2, 1.05], k: 0.2 },
-    { shape: 'ell', c: [1.48, 2.52, -0.04], r: [0.33, 0.56, 0.31], joint: 'tail', region: 'tail:belly', hair: [0.3, 0.8, -0.1, 1.0], k: 0.16 },
-    { shape: 'ell', c: [1.48, 2.50, -0.04], r: [0.29, 0.49, 0.27], joint: 'tail', region: 'tail:belly', hair: [0.3, 0.8, -0.1, 1.0], k: 0.14 },
+    // Bushy tail sweeping LOW behind to +x at hip height (turnaround;
+    // the old column rising to head height was the hero pose), pushed
+    // out/forwards so it clears the torso from the front, with a big
+    // cream tip (twin prim inside, so the cream saturates instead of
+    // washing orange). Longest fur on the pet.
+    { shape: 'cap', a: [0.05, 0.60, -0.55], b: [0.95, 0.42, -0.45], r: 0.28, r2: 0.36, joint: 'tail', region: 'tail:fur', hair: [0.4, 0.15, -0.4, 1.0], k: 0.2 },
+    { shape: 'cap', a: [0.95, 0.42, -0.45], b: [1.55, 0.48, -0.25], r: 0.36, r2: 0.34, joint: 'tail', region: 'tail:fur', hair: [0.5, 0.2, -0.3, 1.05], k: 0.2 },
+    { shape: 'ell', c: [1.78, 0.52, -0.18], r: [0.34, 0.30, 0.30], joint: 'tail', region: 'tail:belly', hair: [0.5, 0.3, -0.1, 1.0], k: 0.16 },
+    { shape: 'ell', c: [1.78, 0.52, -0.18], r: [0.30, 0.26, 0.26], joint: 'tail', region: 'tail:belly', hair: [0.5, 0.3, -0.1, 1.0], k: 0.14 },
     // Eye sockets, following the lowered/smaller eyes.
     ...both((s) => [
       { shape: 'sub', c: [s * 0.43, 2.94, 0.84], r: [0.29, 0.30, 0.30], k: 0.06 },

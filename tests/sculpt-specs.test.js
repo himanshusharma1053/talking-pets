@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import {
-  SCULPT_SPECS, SCULPT_ROLLOUT, SCULPT_BUDGET, JOINT_LIMITS, CUTE_RULES,
+  SCULPT_SPECS, SCULPT_ROLLOUT, SCULPT_BUDGET, JOINT_LIMITS, CUTE_RULES, BISCUIT_TURNAROUND,
   PAINT_REGIONS, getSculptSpec, validateSculptSpec,
 } from '../js/sculpt-specs.js';
 import { PETS } from '../js/pets.js';
@@ -26,31 +26,46 @@ test('specs cover exactly the five non-Biscuit hero pets, matching pets.js', () 
 test('every spec is complete and passes the shared validator', () => {
   for (const spec of specs) {
     assert.deepEqual(validateSculptSpec(spec), [], spec.id);
-    for (const field of ['hero', 'palette', 'proportions', 'ears', 'face', 'markings',
+    for (const field of ['turnaround', 'palette', 'proportions', 'ears', 'face', 'markings',
                          'fur', 'tail', 'joints', 'paintRegions', 'outfitAnchors', 'perf']) {
       assert.ok(spec[field], `${spec.id}.${field}`);
     }
     assert.ok(spec.markings.length >= 3, `${spec.id} markings`);
     assert.ok(spec.joints.signature.length > 10, `${spec.id} signature motion`);
-    // Hero .webp sources are not in the repo (art ships embedded in
-    // js/hero-art/*.js); check the source only where it exists locally.
-    if (existsSync(spec.hero.idle)) assert.ok(spec.hero.idle.endsWith('.webp'), spec.id);
-    assert.ok(spec.hero.aspect > 0.3 && spec.hero.aspect < 0.9, `${spec.id} aspect`);
+    assert.ok(spec.aspect > 0.3 && spec.aspect < 0.9, `${spec.id} aspect`);
   }
 });
 
-test('palettes match pets.js (Miso grey/blue in both)', () => {
-  // PR9 review colours (Clover near-white, Dumpling true black) are
-  // synced across pets.js, the prim palettes and sculpt-specs.js.
-  for (const spec of specs) {
+test('palettes follow the Gemini turnarounds, synced into pets.js', () => {
+  // Turnarounds 93223-93228 supersede the old hero colours; pets.js
+  // was synced to them on 2026-12-30, so spec and pets.js agree.
+  for (const spec of specs) assert.equal(spec.paletteConflict, undefined, spec.id);
+  assert.equal(SCULPT_SPECS.cat.palette.iris, '#9a6b14', 'Miso golden iris, not blue');
+  assert.equal(SCULPT_SPECS.cat.palette.fur, '#b3aca4', 'Miso warm grey');
+  assert.equal(SCULPT_SPECS.bunny.palette.iris, '#6e4525', 'Clover brown iris, not blue');
+  assert.equal(SCULPT_SPECS.bunny.palette.fur, '#fbf7f1', 'Clover white');
+  assert.equal(SCULPT_SPECS.panda.tail.tipColor, 'dark', 'Dumpling tail is black');
+  assert.equal(SCULPT_SPECS.fox.palette.fur, '#dd7434', 'Rusty rust-orange, not neon');
+  assert.equal(SCULPT_SPECS.tangelo.palette.iris, '#a87414', 'Tangelo golden iris');
+  assert.equal(SCULPT_SPECS.tangelo.tail.tipColor, 'belly', 'Tangelo cream tail tip');
+  // pets.js carries the same turnaround palette (incl. iris + accent)
+  // for all six hero pets, Biscuit included.
+  for (const spec of [...specs, BISCUIT_TURNAROUND]) {
     const pet = PETS.find((p) => p.id === spec.id);
-    assert.equal(spec.paletteConflict, undefined, spec.id);
-    for (const k of ['fur', 'dark', 'belly', 'limb', 'inner', 'nose', 'iris']) {
-      assert.equal(spec.palette[k], pet.colors[k], `${spec.id}.${k}`);
-    }
+    assert.deepEqual(pet.colors, spec.palette, `${spec.id} pets.js palette synced`);
   }
-  assert.equal(PETS.find((p) => p.id === 'bunny').colors.fur, '#fdf6ea');
-  assert.equal(PETS.find((p) => p.id === 'panda').colors.dark, '#141419');
+  for (const spec of specs) assert.equal(spec.turnaround.stance, 'upright', spec.id);
+});
+
+test('Biscuit turnaround target is quadruped and built in sculpt.js', () => {
+  assert.equal(getSculptSpec('dog'), null, 'not in the five-pet planned map');
+  assert.equal(BISCUIT_TURNAROUND.turnaround.file, '93223');
+  assert.equal(BISCUIT_TURNAROUND.turnaround.stance, 'quadruped');
+  assert.equal(BISCUIT_TURNAROUND.ears.shape, 'floppy');
+  assert.ok(BISCUIT_TURNAROUND.proportions.body.d > 2 * BISCUIT_TURNAROUND.proportions.body.w,
+    'horizontal quadruped body');
+  assert.match(BISCUIT_TURNAROUND.status, /built — shipped prim in js\/sculpt\.js is the quadruped rebuild/);
+  assert.deepEqual(validateSculptSpec(BISCUIT_TURNAROUND), []);
 });
 
 test('cute-not-scary guardrails hold for every pet', () => {
@@ -77,6 +92,13 @@ test('species silhouettes stay distinct (ears, tail, eye patches)', () => {
   assert.equal(SCULPT_SPECS.fox.tail.shape, 'bushy');
   assert.ok(SCULPT_SPECS.fox.tail.length > 1.5 * SCULPT_SPECS.tangelo.tail.length);
   assert.ok(SCULPT_SPECS.fox.markings.some((m) => m.type === 'tail-tip'));
+  assert.match(SCULPT_SPECS.fox.tail.restPose, /LOW horizontal/);
+  assert.equal(SCULPT_SPECS.fox.face.whiskers.countPerSide, 0);
+  assert.equal(SCULPT_SPECS.bunny.face.whiskers.countPerSide, 0);
+  for (const id of ['cat', 'fox', 'tangelo']) {
+    assert.ok(SCULPT_SPECS[id].face.blush.opacity <= 0.15, `${id} near-absent blush`);
+    assert.ok(SCULPT_SPECS[id].proportions.arm.restRollDeg >= 26, `${id} arms hang at sides`);
+  }
   // The two cats share a base but must not be recolours of each other.
   assert.notEqual(SCULPT_SPECS.cat.palette.fur, SCULPT_SPECS.tangelo.palette.fur);
   assert.notEqual(SCULPT_SPECS.cat.palette.iris, SCULPT_SPECS.tangelo.palette.iris);

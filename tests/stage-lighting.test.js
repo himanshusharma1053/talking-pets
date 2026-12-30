@@ -38,7 +38,8 @@ test('stage: pale pets are detected for rim/backdrop boost, dark pets are not', 
   assert.ok(pale('panda') > 0.8, `Dumpling near-white (${pale('panda')})`);
   assert.ok(pale('unicorn') > 0.8, `Sparkle near-white (${pale('unicorn')})`);
   assert.ok(pale('bunny') > 0.5, `Clover cream (${pale('bunny')})`);
-  assert.ok(pale('cat') > pale('dog'), 'Miso grey paler than Biscuit tan');
+  assert.ok(pale('dog') > pale('cat'), 'Biscuit cream (turnaround) paler than Miso grey');
+  assert.ok(pale('dog') > 0.5, `Biscuit cream gets the rim boost (${pale('dog')})`);
   assert.ok(pale('penguin') < 0.15, `Pebble navy gets no boost (${pale('penguin')})`);
   assert.equal(palePetAmount(null), 0);
   assert.equal(palePetAmount({}), 0);

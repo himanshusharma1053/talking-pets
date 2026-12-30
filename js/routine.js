@@ -17,7 +17,7 @@
 // are hunger/clean/sleepy/fun, so integration is a straight hand-off.
 //
 // Animation: `animation.state`/`animation.detail` only use states and
-// details the existing hero rig (js/hero-pet.js heroPose) already knows:
+// details the pet view (js/pet3d.js pose / app.js placeholder) knows:
 //   states  idle, talking, singing, listening, sleeping, reacting,
 //           acting, playing
 //   details head, belly, feet, tail, cheer, dizzy (reacting);
@@ -59,10 +59,10 @@ export const NEEDS_KEY_FOR_EFFECT = Object.freeze({
   hunger: 'hunger', clean: 'clean', energy: 'sleepy', happy: 'fun',
 });
 
-export const HERO_STATES = Object.freeze([
+export const PET_STATES = Object.freeze([
   'idle', 'talking', 'singing', 'listening', 'sleeping', 'reacting', 'acting', 'playing',
 ]);
-export const HERO_DETAILS = Object.freeze([
+export const PET_DETAILS = Object.freeze([
   'head', 'belly', 'feet', 'tail', 'cheer', 'dizzy',
   'dance', 'trampoline', 'feed', 'milk', 'ball', 'pie', 'toot',
 ]);

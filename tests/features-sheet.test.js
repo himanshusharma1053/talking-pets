@@ -76,7 +76,7 @@ test('sheet: landscape side sheet and compact short-screen dock', () => {
   const sheet = css.slice(css.indexOf('Features panel as a sheet'));
   assert.match(sheet, /orientation:landscape\) and \(max-height:540px\)[\s\S]*\.features-bar\.is-open\{[^}]*height:100dvh/);
   assert.match(sheet, /@media \(max-height:700px\)[\s\S]*\.controls button\{min-height:48px/);
-  assert.match(sheet, /\.stage:has\(\.features-bar\.is-open\) \.hero-pet/);
+  assert.match(sheet, /\.stage:has\(\.features-bar\.is-open\) \.pet-placeholder/);
 });
 
 test('docs: review checklist, AGENTS rules and provenance gate exist', () => {
@@ -208,8 +208,9 @@ test('closing/bedtime/photo: app wiring keeps mic, pose and snapshot honest', ()
   assert.match(app, /Back from background still in bedtime[\s\S]*?voice\?\.setEnabled\(false\)/);
   // Voice pick stops current talking before the replay.
   assert.match(app, /e\.type === 'voice-effect'[\s\S]*?playback\.stop\(\)[\s\S]*?if \(state === 'talking'\) dispatch\('done'\)/);
-  // Photo booth: shipped hero artwork via resolveSnapshot, not the path.
-  assert.match(app, /resolveSnapshot\(\s*\n?\s*attempt\(\(\) => view\?\.snapshot\?\.\(\)\), holder\.querySelector\('\.hero-idle'\)\)/);
+  // Photo booth: rendered frame/thumbnail via resolveSnapshot, never a path.
+  assert.match(app, /resolveSnapshot\(attempt\(\(\) => view\?\.snapshot\?\.\(\)\), null\)/);
+  assert.doesNotMatch(app, /hero-art|hero-pet|assets\/pets/);
   // Android: no Capacitor filesystem/share plugin in package.json, so
   // Save/Share are hidden there instead of faking success.
   const pkg = JSON.parse(read('package.json'));

@@ -5,6 +5,37 @@ app, carried out 30 December 2026 over the whole working tree (code, assets,
 sounds, songs, fonts, names), excluding `www/` (build output, git-ignored)
 and `.git/` history. This is a practical inventory, not legal advice.
 
+## Gemini turnaround provenance (30 December 2026)
+
+- Owner generated six original turnaround sheets (front/side/back) in
+  Gemini Nano Banana Pro under paid Google AI Pro, from the original
+  prompt recorded in chat (original cute 3D character, no existing
+  cartoon likeness, no text/watermark request): Biscuit cream puppy,
+  Miso grey kitten, Clover white bunny, Dumpling panda, Rusty fox,
+  Tangelo orange kitten. Local-only sources:
+  `assets-src/gemini-turnarounds-2026-12-30/{biscuit,miso,clover,dumpling,rusty,tangelo}.jpg`
+  (git-ignored, not shipped). Sculpts are being redesigned from these
+  references; Muse hero thumbs/fallback are being disconnected.
+- Owner-reported Gemini terms answer (30 Dec 2026): commercial use
+  permitted, Google claims no ownership, no attribution / revenue /
+  territory limits, SynthID provenance marking, Play AI-generated
+  content declaration required.
+- Independent clause check (30 Dec 2026, official sources): Google
+  Terms of Service state Google will not claim ownership of generated
+  original content and users retain any IP rights they have; no express
+  commercial/derivative-3D grant, exclusivity or indemnity was found,
+  and no express commercial prohibition in the generated-content
+  clauses. Gemini app images carry invisible SynthID + C2PA metadata;
+  do not strip provenance or market as solely human-created. Sources:
+  https://www.gstatic.com/policies/terms/pdf/20260730/4te5pybt/google_terms_of_service_en-GB_gb.pdf
+  https://policies.google.com/terms/generative-ai/use-policy
+  https://support.google.com/gemini/answer/17405358?hl=en-GB
+  https://ai.google.dev/gemini-api/terms?hl=en (API paid route is
+  distinct from consumer subscription)
+- Play gate remains: record subscription receipt/terms version, make
+  Play AI-generated-content declaration, and obtain written Google
+  clarification or legal opinion before claiming unrestricted rights.
+
 ## ⛔ Publish gate — generated hero images (read first)
 
 The realistic pet artwork is **AI-generated imagery** and its commercial

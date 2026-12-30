@@ -77,23 +77,24 @@ test('launch: the offline cache list names real files and covers every script', 
   // precached: sculpt/pet3d code without vendor three.js (~2.1MB) cannot
   // open a 3D pet offline, so precaching it alone would be a false claim.
   const LAZY_3D = ['js/pet3d.js', 'js/sculpt.js', 'js/sculpt-specs.js', 'js/sculpt-prims-a.js', 'js/sculpt-prims-b.js'];
+  // js/hero-pet.js is a disconnected stub (Muse-generated artwork under
+  // a rights gate): nothing imports it, so it must not be precached.
+  const DISCONNECTED = ['js/hero-pet.js'];
   for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
     if (LAZY_3D.includes(`js/${file}`)) {
       assert.ok(!shell.includes(`js/${file}`), `js/${file} must not be precached without three.js`);
+    } else if (DISCONNECTED.includes(`js/${file}`)) {
+      assert.ok(!shell.includes(`js/${file}`), `js/${file} is disconnected and must not be precached`);
     } else {
       assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
     }
   }
   assert.match(worker, /runtime-caches/, 'sw.js documents runtime caching of the 3D chain');
   assert.match(worker, /cache\.put\(event\.request/, 'fetch handler runtime-caches successful GETs');
-  // Embedded hero art: thumbs with the shell, and every per-pet layer
-  // module + garden precached too, so a hero first picked while offline
-  // is the real pet, not thumbnail-only over a missing background.
-  assert.ok(shell.includes('js/hero-art/thumbs.js'), 'thumbs module precached');
-  for (const file of readdirSync('js/hero-art')) {
-    assert.ok(existsSync(`js/hero-art/${file}`), file);
-    assert.ok(shell.includes(`js/hero-art/${file}`), `js/hero-art/${file} precached for offline first pick`);
-  }
+  // No disconnected artwork in the cache list: picker thumbnails render
+  // from each pet's sculpt/3D canvas, placeholders are neutral CSS.
+  assert.doesNotMatch(worker, /hero-art|hero-pet|assets\/pets/,
+    'service worker must not precache disconnected artwork');
 });
 
 test('launch: manifest icons exist and the manifest parses', () => {
@@ -116,11 +117,10 @@ test('launch: the web build only copies files that exist', () => {
 });
 
 test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
-  // Everything the picker needs before a pet is picked: page, styles,
-  // the static module graph, and the nine picker thumbnails. Hero
-  // layers and three.js load per picked pet, so they must not creep
-  // back into the static graph (that was 5.28MB: 2.35MB of base64 hero
-  // art + 2.12MB of three.js for every visit, hero-only included).
+  // Everything the picker needs before a pet is picked: page, styles
+  // and the static module graph (neutral placeholder cards). Sculpt
+  // code and three.js load dynamically, so they must not creep back
+  // into the static graph (that was 5.28MB with embedded artwork).
   const { statSync } = await import('node:fs');
   const { dirname, join, normalize } = await import('node:path');
   const seen = new Set();
@@ -142,26 +142,17 @@ test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
   assert.ok(![...seen].some((f) => f.includes('pet3d') || f.includes('vendor')),
     'three.js/pet3d must stay out of the static graph');
   assert.match(app, /import\('\.\/pet3d\.js'\)/, 'pet3d loads on demand');
-  // Thumbs ship embedded in js/hero-art/thumbs.js, already counted in the
-  // static graph above; full hero layers/garden are dynamic imports and
-  // must stay out of it (only thumbs.js may appear under hero-art/).
-  const artInGraph = [...seen].filter((f) => f.includes('hero-art'));
-  assert.deepEqual(artInGraph, ['js/hero-art/thumbs.js'],
-    `only thumbs embedded up front, got ${artInGraph}`);
+  // No artwork module may appear in the static graph at all: picker
+  // thumbnails render from the sculpt/3D canvas in idle time.
+  const artInGraph = [...seen].filter((f) => f.includes('hero-art') || f.includes('hero-pet'));
+  assert.deepEqual(artInGraph, [], `disconnected artwork in static graph: ${artInGraph}`);
   assert.ok(bytes < 1_000_000,
-    `first load ${bytes}B (static graph incl. embedded thumbs) exceeds 1MB budget`);
-  // The service worker precaches hero art in the background at install
-  // (offline first pick), but the whole lazy 3D chain (pet3d, sculpt,
-  // sculpt-specs, sculpt-prims-a/b, vendor three.js) stays runtime-cached
-  // and no .webp path is precached (binaries are not in the repo push).
-  // The static graph above is what first paint downloads, and it stays
-  // inside the budget because the art modules are dynamic imports.
+    `first load ${bytes}B (static graph) exceeds 1MB budget`);
+  // The whole lazy 3D chain (pet3d, sculpt, sculpt-specs,
+  // sculpt-prims-a/b, vendor three.js) stays runtime-cached and no
+  // artwork path is precached.
   const worker = read('sw.js');
-  assert.doesNotMatch(worker, /'vendor\/|\.webp'/);
-  assert.match(worker, /js\/hero-art\/thumbs\.js/);
-  for (const pet of ['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo', 'garden']) {
-    assert.match(worker, new RegExp(`js/hero-art/${pet}\\.js`), `${pet} art precached`);
-  }
+  assert.doesNotMatch(worker, /'vendor\/|\.webp'|hero-art|hero-pet|assets\/pets/);
 });
 
 test('launch: share gate purpose survives a wrong answer', () => {

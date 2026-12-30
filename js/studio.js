@@ -106,10 +106,18 @@ function rounded(ctx, x, y, w, h, r) {
   else ctx.rect(x, y, w, h);
 }
 
+function oval(ctx, cx, cy, rx, ry) {
+  ctx.beginPath();
+  if (typeof ctx.ellipse === 'function') ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  else ctx.arc(cx, cy, Math.min(rx, ry), 0, Math.PI * 2);
+  ctx.fill();
+}
+
 // Draw the whole card. `image` is any drawable (canvas/img/bitmap) of the
-// current pet, or null — then the pet's emoji is the portrait, so a card
-// always works even where a snapshot cannot be taken.
-export function drawCard(ctx, { width = CARD_WIDTH, height = CARD_HEIGHT, selection, petName, petEmoji, image } = {}) {
+// current pet, or null — then an emoji-free neutral silhouette (the same
+// placeholder the stage shows while a pet loads) is the portrait, so a
+// card always works even where a snapshot cannot be taken.
+export function drawCard(ctx, { width = CARD_WIDTH, height = CARD_HEIGHT, selection, petName, image } = {}) {
   const sel = sanitiseSelection(selection);
   const frame = byId(FRAMES, sel.frame, FRAMES[0]);
   const bg = byId(BACKGROUNDS, sel.background, BACKGROUNDS[0]);
@@ -150,10 +158,18 @@ export function drawCard(ctx, { width = CARD_WIDTH, height = CARD_HEIGHT, select
     const dw = iw * scale; const dh = ih * scale;
     ctx.drawImage(image, photo.x + (photo.w - dw) / 2, photo.y + (photo.h - dh) / 2, dw, dh);
   } else {
-    ctx.font = `${Math.round(photo.h * 0.52)}px serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(petEmoji || '🐾'), photo.x + photo.w / 2, photo.y + photo.h / 2);
+    // Neutral head-and-body silhouette in the placeholder's fur tones
+    // (styles.css .pet-silhouette), drawn with shapes, never an emoji.
+    const h = Math.min(photo.h * 0.74, (photo.w * 0.72) / 0.78);
+    const w = h * 0.78;
+    const cx = photo.x + photo.w / 2;
+    const top = photo.y + (photo.h - h) / 2;
+    const fur = typeof ctx.createLinearGradient === 'function'
+      ? ctx.createLinearGradient(0, top, 0, top + h) : null;
+    if (fur) { fur.addColorStop(0, '#d8c9ab'); fur.addColorStop(1, '#b98a58'); }
+    ctx.fillStyle = fur ?? '#c9b183';
+    oval(ctx, cx, top + h * 0.69, w * 0.47, h * 0.31);
+    oval(ctx, cx, top + h * 0.23, w * 0.31, h * 0.23);
   }
   ctx.restore();
 

@@ -10,7 +10,8 @@
 // A design spec here is NOT buildable on its own, and adding an id to
 // app.js SCULPT_PETS is NOT enough either: a pet opens as a sculpt only
 // once it has a prim spec in js/sculpt.js PRIM_SPECS (plus its id in
-// SCULPT_PETS). Until then it keeps its hero picture.
+// SCULPT_PETS). All six pets now have prim specs and ship as sculpts;
+// no hero picture ships (build-web excludes the gated artwork).
 //
 // Pure data + pure helpers. No imports (in particular, nothing from
 // sculpt.js / pet3d.js / app.js) so any builder, test or tool can consume
@@ -24,9 +25,17 @@
 //   - Colours are sRGB hex. Palette keys mirror js/pets.js `colors` plus
 //     `accent` (blush/marking colour) so existing paint/outfit code maps 1:1.
 //
-// Source of truth for appearance: assets/pets/<hero>-idle.webp (idle pose,
-// front view) cross-checked against js/pets.js colours. Miso follows the
-// plush grey kitten hero (grey tabby, blue eyes) in both places.
+// Source of truth for appearance (2026-12-30): the Gemini turnarounds
+// 93223 Biscuit / 93224 Miso / 93225 Clover / 93226 Dumpling / 93227
+// Rusty / 93228 Tangelo (front/side/back). They supersede the hero
+// idle artwork where they differ — notably golden/hazel cat eyes (not
+// Miso blue), Clover brown eyes (not blue), Dumpling's black tail,
+// Rusty's low horizontal tail, arms hanging at the sides (not paws
+// together on the belly) and near-absent blush on Miso/Rusty/Tangelo.
+// js/pets.js palettes are synced to these turnarounds (pinned in tests).
+// Biscuit is quadruped in his turnaround and his buildable prim spec in
+// js/sculpt.js has been rebuilt quadruped to match — see
+// BISCUIT_TURNAROUND below for the target it was rebuilt to.
 
 // ---------------------------------------------------------------- budgets
 
@@ -91,7 +100,7 @@ const deepFreeze = (v) => {
 
 // ------------------------------------------------------------------- specs
 // Field guide (every pet carries every field; tests enforce completeness):
-//   hero          idle artwork this spec matches + its aspect (w/h)
+//   turnaround    Gemini reference + aspect (w/h)
 //   palette       pets.js colour keys + accent; `paletteSource` says why
 //   proportions   head/body/limb extents in height fractions
 //   ears          shape: 'triangle' | 'long-oval' | 'round'
@@ -107,40 +116,41 @@ const deepFreeze = (v) => {
 export const SCULPT_SPECS = deepFreeze({
   cat: {
     id: 'cat', name: 'Miso', kind: 'Cat',
-    hero: { idle: 'assets/pets/kitten-idle.webp', aspect: 571 / 900 },
-    // Hero image is a GREY tabby with blue eyes (the plush grey kitten the
-    // owner chose); js/pets.js now matches it grey/blue — no mix ships.
-    paletteSource: 'hero image, matched in pets.js (grey/blue)',
-    palette: { fur: '#a3abb4', dark: '#626b75', belly: '#f5f2ec', limb: '#a3abb4',
-               inner: '#f2a0a8', nose: '#f0647a', iris: '#1f6fb8', accent: '#f6b8c1' },
+    aspect: 571 / 900, turnaround: { file: '93224', stance: 'upright' },
+    // Turnaround: warm grey tabby, cream muzzle/belly, GOLDEN-hazel
+    // iris ring around a big black pupil (not the hero's blue).
+    paletteSource: 'turnaround 93224 (warm grey, golden iris); pets.js still grey/blue',
+    palette: { fur: '#b3aca4', dark: '#857c72', belly: '#f4eee5', limb: '#b3aca4',
+               inner: '#f0a3ad', nose: '#e87a8a', iris: '#9a6b14', accent: '#e8b4ac' },
     proportions: {
       head: { w: 0.52, h: 0.42, d: 0.44, cy: 0.79 },
-      body: { w: 0.46, h: 0.52, d: 0.40, cy: 0.33 },
-      bellyPatch: { w: 0.34, h: 0.40, cy: 0.30 },
-      arm: { length: 0.24, radius: 0.055, shoulderX: 0.20, shoulderY: 0.50, restRollDeg: 14 },
+      body: { w: 0.44, h: 0.52, d: 0.40, cy: 0.33 },
+      bellyPatch: { w: 0.34, h: 0.42, cy: 0.30 },
+      arm: { length: 0.26, radius: 0.055, shoulderX: 0.20, shoulderY: 0.50, restRollDeg: 32 }, // arms hang out at sides
       leg: { length: 0.16, radius: 0.065, hipX: 0.13, hipY: 0.16, footW: 0.15, footD: 0.19 },
       cheek: { w: 0.16, cy: 0.70 },
     },
-    ears: { shape: 'triangle', height: 0.15, width: 0.14, x: 0.19, baseY: 0.95,
-            tiltDeg: 18, tipRadius: 0.02, innerScale: 0.62, innerColor: 'inner' },
+    ears: { shape: 'triangle', height: 0.16, width: 0.15, x: 0.19, baseY: 0.95,
+            tiltDeg: 14, tipRadius: 0.025, innerScale: 0.62, innerColor: 'inner' },
     face: {
-      eye: { diameter: 0.115, spacingX: 0.115, cy: 0.80, irisRatio: 0.92, pupilRatio: 0.55,
+      eye: { diameter: 0.12, spacingX: 0.115, cy: 0.80, irisRatio: 0.95, pupilRatio: 0.68,
              highlights: 2, lidColor: 'fur', upperLash: 0.35 },
       nose: { shape: 'rounded-triangle', w: 0.045, h: 0.032, cy: 0.735 },
       mouth: { shape: 'omega', w: 0.07, cy: 0.705, openShape: 'small-oval', tongue: false },
       muzzle: { w: 0.20, h: 0.11, cy: 0.71, protrusion: 0.05, color: 'belly' },
-      blush: { w: 0.09, x: 0.19, cy: 0.72, opacity: 0.35 },
-      whiskers: { countPerSide: 4, length: 0.16, color: '#ffffff', opacity: 0.7 },
+      blush: { w: 0.09, x: 0.19, cy: 0.72, opacity: 0.12 }, // turnaround: no visible blush; kept faint per CUTE_RULES
+      whiskers: { countPerSide: 4, length: 0.18, color: '#ffffff', opacity: 0.7 },
       brow: 'none',
     },
     markings: [
       { type: 'tabby-stripes', zone: 'forehead', color: 'dark', count: 5, coverage: 0.5, softness: 0.7 },
       { type: 'tabby-stripes', zone: 'arms', color: 'dark', count: 2, coverage: 0.4, softness: 0.7 },
-      { type: 'rings', zone: 'tail', color: 'dark', count: 3, coverage: 0.45, softness: 0.6 },
+      { type: 'tabby-stripes', zone: 'legs', color: 'dark', count: 2, coverage: 0.35, softness: 0.7 },
+      { type: 'rings', zone: 'tail', color: 'dark', count: 4, coverage: 0.45, softness: 0.6 },
       { type: 'patch', zone: 'muzzle-chin-belly', color: 'belly', coverage: 1, softness: 0.5 },
     ],
     fur: { length: 'medium-plush', roughness: 0.92, sheen: 0.35, clumps: 'cheek-ruff + chest bib, soft silhouette noise, no strand geometry' },
-    tail: { shape: 'curved', length: 0.34, radius: 0.055, baseY: 0.18, restPose: 'sweeps to pet-left (+x), tip up at hip height', tipColor: 'dark' },
+    tail: { shape: 'curved', length: 0.42, radius: 0.05, baseY: 0.16, restPose: 'low sweep behind to pet-left (+x), ringed, dark tip near ankle height (not curled up)', tipColor: 'dark' },
     joints: { signature: 'ear twitch + slow tail sway; head tilt is the idle tell',
               overrides: { ear: { roll: [-22, 22] } } },
     paintRegions: PAINT_REGIONS,
@@ -150,27 +160,27 @@ export const SCULPT_SPECS = deepFreeze({
 
   bunny: {
     id: 'bunny', name: 'Clover', kind: 'Bunny',
-    hero: { idle: 'assets/pets/bunny-idle.webp', aspect: 382 / 900 },
-    paletteSource: 'pets.js (agrees with hero: near-white fur, pink inner, blue iris)',
-    palette: { fur: '#fdf6ea', dark: '#e9d8bd', belly: '#ffffff', limb: '#fdf6ea',
-               inner: '#ff9db5', nose: '#ff7b9a', iris: '#3d9be0', accent: '#ffb3c2' },
+    aspect: 382 / 900, turnaround: { file: '93225', stance: 'upright' },
+    paletteSource: 'turnaround 93225 (white fur, pink inner, BROWN iris); pets.js still blue iris',
+    palette: { fur: '#fbf7f1', dark: '#eadfce', belly: '#ffffff', limb: '#fbf7f1',
+               inner: '#f4b6c0', nose: '#f28ba0', iris: '#6e4525', accent: '#f6b8c1' },
     proportions: {
-      head: { w: 0.46, h: 0.36, d: 0.40, cy: 0.72 }, // crown excl. ears; ears carry the silhouette
-      body: { w: 0.40, h: 0.52, d: 0.36, cy: 0.32 },
+      head: { w: 0.48, h: 0.38, d: 0.42, cy: 0.73 }, // crown excl. ears; ears carry the silhouette
+      body: { w: 0.42, h: 0.52, d: 0.38, cy: 0.32 },
       bellyPatch: { w: 0.28, h: 0.38, cy: 0.30 },
-      arm: { length: 0.22, radius: 0.05, shoulderX: 0.17, shoulderY: 0.48, restRollDeg: 10 },
+      arm: { length: 0.24, radius: 0.05, shoulderX: 0.18, shoulderY: 0.48, restRollDeg: 24 }, // arms hang at sides
       leg: { length: 0.17, radius: 0.06, hipX: 0.12, hipY: 0.16, footW: 0.14, footD: 0.24 }, // long bunny feet
       cheek: { w: 0.15, cy: 0.64 },
     },
-    ears: { shape: 'long-oval', height: 0.36, width: 0.11, x: 0.13, baseY: 0.86,
-            tiltDeg: 7, tipRadius: 0.05, innerScale: 0.66, innerColor: 'inner' },
+    ears: { shape: 'long-oval', height: 0.40, width: 0.12, x: 0.13, baseY: 0.86,
+            tiltDeg: 9, tipRadius: 0.055, innerScale: 0.72, innerColor: 'inner' },
     face: {
-      eye: { diameter: 0.105, spacingX: 0.105, cy: 0.73, irisRatio: 0.9, pupilRatio: 0.5,
+      eye: { diameter: 0.11, spacingX: 0.105, cy: 0.73, irisRatio: 0.92, pupilRatio: 0.62,
              highlights: 2, lidColor: 'fur', upperLash: 0.3 },
       nose: { shape: 'tiny-rounded-triangle', w: 0.035, h: 0.026, cy: 0.665 },
-      mouth: { shape: 'omega', w: 0.06, cy: 0.635, openShape: 'small-oval', tongue: false },
+      mouth: { shape: 'omega', w: 0.06, cy: 0.635, openShape: 'small-oval', tongue: false, teeth: 'turnaround shows two buck teeth; not built (CUTE_RULES.maxTeeth=0)' },
       muzzle: { w: 0.16, h: 0.09, cy: 0.64, protrusion: 0.04, color: 'belly' },
-      blush: { w: 0.10, x: 0.17, cy: 0.655, opacity: 0.45 },
+      blush: { w: 0.11, x: 0.17, cy: 0.655, opacity: 0.4 }, // distinct pink cheeks in turnaround
       whiskers: { countPerSide: 0, length: 0, color: '#ffffff', opacity: 0 },
       brow: 'none',
     },
@@ -180,7 +190,7 @@ export const SCULPT_SPECS = deepFreeze({
       { type: 'toe-lines', zone: 'feet', color: 'dark', count: 2, coverage: 0.3, softness: 0.8 },
     ],
     fur: { length: 'long-plush', roughness: 0.95, sheen: 0.45, clumps: 'very soft silhouette; cheek fluff wider than skull, no hard edges anywhere' },
-    tail: { shape: 'side-puff', length: 0.14, radius: 0.07, baseY: 0.20, restPose: 'round white puff peeking out at pet-left (+x) hip, visible and pokeable from front', tipColor: 'belly' },
+    tail: { shape: 'side-puff', length: 0.14, radius: 0.075, baseY: 0.18, restPose: 'round white puff centred behind in turnaround; side-puff offset retained so it stays visible/pokeable from front', tipColor: 'belly' },
     joints: { signature: 'independent ear flop/lag on hops; nose twitch; both ears droop when sleepy',
               overrides: { ear: { pitch: [-30, 35], roll: [-35, 35] }, leg: { pitch: [-55, 35] } } },
     paintRegions: PAINT_REGIONS,
@@ -190,27 +200,27 @@ export const SCULPT_SPECS = deepFreeze({
 
   panda: {
     id: 'panda', name: 'Dumpling', kind: 'Panda',
-    hero: { idle: 'assets/pets/panda-idle.webp', aspect: 563 / 900 },
-    paletteSource: 'pets.js (agrees with hero: white fur, true-black dark/limb, brown iris)',
-    palette: { fur: '#fafaf6', dark: '#141419', belly: '#fafaf6', limb: '#141419',
-               inner: '#141419', nose: '#141419', iris: '#4a3222', accent: '#f6b8c1' },
+    aspect: 563 / 900, turnaround: { file: '93226', stance: 'upright' },
+    paletteSource: 'turnaround 93226 (warm white, soft black limbs/ears/patches/tail, amber-brown iris)',
+    palette: { fur: '#f7f3ec', dark: '#1c1a1a', belly: '#f7f3ec', limb: '#1c1a1a',
+               inner: '#1c1a1a', nose: '#201d1d', iris: '#7c4a1e', accent: '#f2b8bc' },
     proportions: {
-      head: { w: 0.58, h: 0.44, d: 0.48, cy: 0.78 }, // widest head of the cast
-      body: { w: 0.52, h: 0.50, d: 0.44, cy: 0.32 },
+      head: { w: 0.60, h: 0.44, d: 0.48, cy: 0.78 }, // widest head of the cast
+      body: { w: 0.54, h: 0.50, d: 0.46, cy: 0.32 },
       bellyPatch: { w: 0.40, h: 0.36, cy: 0.27 },
-      arm: { length: 0.26, radius: 0.075, shoulderX: 0.23, shoulderY: 0.50, restRollDeg: 16 },
+      arm: { length: 0.28, radius: 0.08, shoulderX: 0.24, shoulderY: 0.50, restRollDeg: 28 }, // black arms hang at sides
       leg: { length: 0.15, radius: 0.075, hipX: 0.15, hipY: 0.15, footW: 0.17, footD: 0.20 },
       cheek: { w: 0.18, cy: 0.68 },
     },
     ears: { shape: 'round', height: 0.13, width: 0.13, x: 0.24, baseY: 0.94,
             tiltDeg: 24, tipRadius: 0.065, innerScale: 0, innerColor: 'dark' },
     face: {
-      eye: { diameter: 0.10, spacingX: 0.125, cy: 0.79, irisRatio: 0.88, pupilRatio: 0.6,
+      eye: { diameter: 0.105, spacingX: 0.125, cy: 0.79, irisRatio: 0.9, pupilRatio: 0.62,
              highlights: 2, lidColor: 'dark', upperLash: 0.2 },
       nose: { shape: 'wide-oval', w: 0.06, h: 0.04, cy: 0.715 },
       mouth: { shape: 'omega', w: 0.07, cy: 0.68, openShape: 'small-oval', tongue: false },
       muzzle: { w: 0.18, h: 0.10, cy: 0.69, protrusion: 0.04, color: 'fur' },
-      blush: { w: 0.10, x: 0.21, cy: 0.70, opacity: 0.4 },
+      blush: { w: 0.10, x: 0.21, cy: 0.70, opacity: 0.3 }, // faint pink cheeks in turnaround
       whiskers: { countPerSide: 0, length: 0, color: '#ffffff', opacity: 0 },
       brow: 'none',
     },
@@ -219,9 +229,10 @@ export const SCULPT_SPECS = deepFreeze({
         note: 'tilted ovals, inner edge lower; eye sits in upper-inner third — get this wrong and it reads scary' },
       { type: 'patch', zone: 'ears-arms-legs-shoulder-band', color: 'dark', coverage: 1, softness: 0.3 },
       { type: 'patch', zone: 'belly', color: 'belly', coverage: 1, softness: 0.4 },
+      { type: 'patch', zone: 'tail', color: 'dark', coverage: 1, softness: 0.3 }, // turnaround tail is BLACK, not white
     ],
     fur: { length: 'medium-plush', roughness: 0.93, sheen: 0.3, clumps: 'dense round silhouette; black/white boundary must stay crisp, not muddy grey' },
-    tail: { shape: 'side-puff', length: 0.12, radius: 0.065, baseY: 0.18, restPose: 'white puff peeking out at pet-left (+x) hip, visible and pokeable from front', tipColor: 'fur' },
+    tail: { shape: 'side-puff', length: 0.12, radius: 0.07, baseY: 0.18, restPose: 'round BLACK puff centred behind in turnaround; side-puff offset retained so it stays visible/pokeable from front', tipColor: 'dark' },
     joints: { signature: 'slow sway + belly pat; ears barely move (round, stiff); sleepy head nod',
               overrides: { ear: { pitch: [-10, 12], roll: [-12, 12] }, head: { roll: [-12, 12] } } },
     paintRegions: PAINT_REGIONS,
@@ -231,39 +242,39 @@ export const SCULPT_SPECS = deepFreeze({
 
   fox: {
     id: 'fox', name: 'Rusty', kind: 'Fox',
-    hero: { idle: 'assets/pets/fox-idle.webp', aspect: 598 / 900 },
-    paletteSource: 'pets.js (agrees with hero; dark = warm near-black-brown socks/paws/ear-tips)',
-    palette: { fur: '#ff6a26', dark: '#33211e', belly: '#fff6ec', limb: '#33211e',
-               inner: '#33211e', nose: '#2a1d1b', iris: '#d08a12', accent: '#f6a8a0' },
+    aspect: 598 / 900, turnaround: { file: '93227', stance: 'upright' },
+    paletteSource: 'turnaround 93227 (rust-orange, cream bib/ruff/tail-tip, dark-brown socks/ear-tips, amber iris)',
+    palette: { fur: '#dd7434', dark: '#4a2e22', belly: '#fdf3e3', limb: '#4a2e22',
+               inner: '#f7e3c8', nose: '#33221c', iris: '#a66a12', accent: '#e8a58c' },
     proportions: {
-      head: { w: 0.50, h: 0.40, d: 0.42, cy: 0.79 },
-      body: { w: 0.42, h: 0.52, d: 0.37, cy: 0.33 },
-      bellyPatch: { w: 0.26, h: 0.44, cy: 0.32 }, // tall cream chest-to-belly bib
-      arm: { length: 0.24, radius: 0.052, shoulderX: 0.19, shoulderY: 0.50, restRollDeg: 12 },
+      head: { w: 0.52, h: 0.40, d: 0.42, cy: 0.79 },
+      body: { w: 0.40, h: 0.52, d: 0.36, cy: 0.33 }, // slimmer torso than the cats
+      bellyPatch: { w: 0.28, h: 0.44, cy: 0.32 }, // tall cream chest-to-belly bib
+      arm: { length: 0.26, radius: 0.052, shoulderX: 0.18, shoulderY: 0.50, restRollDeg: 26 }, // arms hang at sides, dark forearms
       leg: { length: 0.17, radius: 0.058, hipX: 0.12, hipY: 0.17, footW: 0.14, footD: 0.19 },
-      cheek: { w: 0.19, cy: 0.70 }, // widest cheek ruff of the cast
+      cheek: { w: 0.20, cy: 0.70 }, // widest cheek ruff of the cast
     },
-    ears: { shape: 'triangle', height: 0.18, width: 0.15, x: 0.18, baseY: 0.94,
-            tiltDeg: 14, tipRadius: 0.018, innerScale: 0.6, innerColor: 'belly' },
+    ears: { shape: 'triangle', height: 0.20, width: 0.16, x: 0.18, baseY: 0.94,
+            tiltDeg: 12, tipRadius: 0.02, innerScale: 0.6, innerColor: 'inner' },
     face: {
-      eye: { diameter: 0.11, spacingX: 0.11, cy: 0.80, irisRatio: 0.9, pupilRatio: 0.55,
+      eye: { diameter: 0.115, spacingX: 0.11, cy: 0.80, irisRatio: 0.92, pupilRatio: 0.65,
              highlights: 2, lidColor: 'fur', upperLash: 0.4 },
       nose: { shape: 'rounded-triangle', w: 0.05, h: 0.038, cy: 0.73 },
       mouth: { shape: 'omega', w: 0.07, cy: 0.70, openShape: 'small-oval', tongue: false },
-      muzzle: { w: 0.19, h: 0.11, cy: 0.705, protrusion: 0.07, color: 'belly' },
-      blush: { w: 0.10, x: 0.18, cy: 0.72, opacity: 0.45 },
-      whiskers: { countPerSide: 3, length: 0.12, color: '#ffffff', opacity: 0.55 },
-      brow: 'none',
+      muzzle: { w: 0.17, h: 0.11, cy: 0.705, protrusion: 0.08, color: 'belly' }, // tapered fox muzzle, still plush-short
+      blush: { w: 0.10, x: 0.18, cy: 0.72, opacity: 0.12 }, // no visible blush in turnaround
+      whiskers: { countPerSide: 0, length: 0, color: '#ffffff', opacity: 0 },
+      brow: 'soft-dark', // turnaround shows soft dark brows
     },
     markings: [
       { type: 'patch', zone: 'cheeks-muzzle-chest-belly', color: 'belly', coverage: 1, softness: 0.45 },
-      { type: 'socks', zone: 'lower-legs-and-paws', color: 'dark', coverage: 1, softness: 0.3 },
+      { type: 'socks', zone: 'lower-arms-paws-and-legs', color: 'dark', coverage: 1, softness: 0.3 }, // dark from forearm/shin down
       { type: 'ear-tips', zone: 'ears', color: 'dark', coverage: 0.35, softness: 0.4 },
-      { type: 'tail-tip', zone: 'tail', color: 'belly', coverage: 0.3, softness: 0.35 },
+      { type: 'tail-tip', zone: 'tail', color: 'belly', coverage: 0.32, softness: 0.35 },
     ],
     fur: { length: 'long-plush', roughness: 0.9, sheen: 0.4, clumps: 'cheek ruff points softened to scallops; tail is the fluffiest object in the scene' },
-    tail: { shape: 'bushy', length: 0.62, radius: 0.11, baseY: 0.22,
-            restPose: 'rises behind pet-left (+x) side to shoulder height, cream tip up — hero silhouette, keep it visible from front', tipColor: 'belly' },
+    tail: { shape: 'bushy', length: 0.64, radius: 0.13, baseY: 0.20,
+            restPose: 'LOW horizontal sweep behind to pet-left (+x) at hip height, big cream tip — turnaround silhouette (not rising to head height)', tipColor: 'belly' },
     joints: { signature: 'big tail sway with tip lag; ear swivels toward sounds; cheek bounce on hops',
               overrides: { tail: { yaw: [-30, 30] } } },
     paintRegions: PAINT_REGIONS,
@@ -273,27 +284,27 @@ export const SCULPT_SPECS = deepFreeze({
 
   tangelo: {
     id: 'tangelo', name: 'Tangelo', kind: 'Kitten',
-    hero: { idle: 'assets/pets/tangelo-idle.webp', aspect: 654 / 900 },
-    paletteSource: 'pets.js (agrees with hero: orange tabby, cream belly/paws, amber iris)',
-    palette: { fur: '#f58a2a', dark: '#b84f08', belly: '#fff1dc', limb: '#f58a2a',
-               inner: '#ffb0bd', nose: '#f0647a', iris: '#8a4b12', accent: '#f6b8a0' },
+    aspect: 654 / 900, turnaround: { file: '93228', stance: 'upright' },
+    paletteSource: 'turnaround 93228 (golden-orange tabby, cream belly/paws/tail-tip, golden iris)',
+    palette: { fur: '#f09a3e', dark: '#cf6d14', belly: '#fdf0da', limb: '#f09a3e',
+               inner: '#f6a9b4', nose: '#ec7d8d', iris: '#a87414', accent: '#f0b49a' },
     proportions: {
       head: { w: 0.54, h: 0.43, d: 0.45, cy: 0.785 },
       body: { w: 0.48, h: 0.52, d: 0.41, cy: 0.33 },
       bellyPatch: { w: 0.34, h: 0.42, cy: 0.30 },
-      arm: { length: 0.25, radius: 0.057, shoulderX: 0.21, shoulderY: 0.50, restRollDeg: 18 },
+      arm: { length: 0.26, radius: 0.057, shoulderX: 0.21, shoulderY: 0.50, restRollDeg: 28 }, // arms hang at sides
       leg: { length: 0.16, radius: 0.067, hipX: 0.14, hipY: 0.16, footW: 0.16, footD: 0.20 },
       cheek: { w: 0.17, cy: 0.70 },
     },
-    ears: { shape: 'triangle', height: 0.16, width: 0.15, x: 0.20, baseY: 0.95,
-            tiltDeg: 20, tipRadius: 0.022, innerScale: 0.64, innerColor: 'inner' },
+    ears: { shape: 'triangle', height: 0.15, width: 0.15, x: 0.20, baseY: 0.95,
+            tiltDeg: 16, tipRadius: 0.025, innerScale: 0.64, innerColor: 'inner' },
     face: {
-      eye: { diameter: 0.125, spacingX: 0.12, cy: 0.80, irisRatio: 0.94, pupilRatio: 0.58,
+      eye: { diameter: 0.125, spacingX: 0.12, cy: 0.80, irisRatio: 0.95, pupilRatio: 0.68,
              highlights: 2, lidColor: 'fur', upperLash: 0.35 },
       nose: { shape: 'rounded-triangle', w: 0.045, h: 0.032, cy: 0.73 },
       mouth: { shape: 'omega', w: 0.07, cy: 0.70, openShape: 'small-oval', tongue: false },
       muzzle: { w: 0.20, h: 0.11, cy: 0.705, protrusion: 0.05, color: 'belly' },
-      blush: { w: 0.09, x: 0.20, cy: 0.715, opacity: 0.3 },
+      blush: { w: 0.09, x: 0.20, cy: 0.715, opacity: 0.12 }, // no visible blush in turnaround
       whiskers: { countPerSide: 4, length: 0.17, color: '#ffffff', opacity: 0.75 },
       brow: 'none',
     },
@@ -303,15 +314,65 @@ export const SCULPT_SPECS = deepFreeze({
       { type: 'rings', zone: 'tail', color: 'dark', count: 4, coverage: 0.5, softness: 0.55 },
       { type: 'socks', zone: 'paws-and-feet', color: 'belly', coverage: 1, softness: 0.4 },
       { type: 'patch', zone: 'muzzle-chin-belly', color: 'belly', coverage: 1, softness: 0.5 },
+      { type: 'tail-tip', zone: 'tail', color: 'belly', coverage: 0.25, softness: 0.4 }, // cream/white tail tip in turnaround
     ],
     fur: { length: 'medium-plush', roughness: 0.91, sheen: 0.35, clumps: 'cheek ruff + chest bib like Miso (shared cat base), warmer light response' },
-    tail: { shape: 'curved', length: 0.38, radius: 0.052, baseY: 0.17, restPose: 'sweeps to pet-left (+x) along floor, tip curls up', tipColor: 'fur' },
+    tail: { shape: 'curved', length: 0.40, radius: 0.052, baseY: 0.16, restPose: 'low sweep behind to pet-left (+x), ringed, cream tip near ankle height', tipColor: 'belly' },
     joints: { signature: 'ear twitch + tail-tip flicks; biggest eyes of the cast — blink must fully cover',
               overrides: { ear: { roll: [-24, 24] } } },
     paintRegions: PAINT_REGIONS,
     outfitAnchors: { head: { x: 0, y: 0.98, scale: 0.31 }, eyes: { x: 0, y: 0.80, scale: 0.36 }, neck: { x: 0, y: 0.56, scale: 0.31 } },
     perf: { triangles: 38000, drawCalls: 48, materials: 11 },
   },
+});
+
+// Biscuit turnaround target (93223): QUADRUPED cream puppy — horizontal
+// body on four short legs, floppy gold ears, short cream muzzle, tail
+// curving UP behind. This is deliberately NOT in SCULPT_SPECS (that map
+// is the five upright planned pets; rollout/metadata assume it) and it
+// does not rebuild him: his prim spec + joints live in js/sculpt.js /
+// pet3d.js, outside this file. That prim has been rebuilt quadruped
+// (2026-12-30) to match this turnaround. Proportions use the same
+// height unit (feet to crown).
+export const BISCUIT_TURNAROUND = deepFreeze({
+  id: 'dog', name: 'Biscuit', kind: 'Puppy',
+  turnaround: { file: '93223', stance: 'quadruped' },
+  paletteSource: 'turnaround 93223 (cream coat, deeper gold floppy ears, brown iris)',
+  palette: { fur: '#f2ddba', dark: '#e3b978', belly: '#f8ecd4', limb: '#f2ddba',
+             inner: '#e8c48c', nose: '#4a3226', iris: '#5a3418', accent: '#eec39a' },
+  proportions: {
+    head: { w: 0.52, h: 0.48, d: 0.46, cy: 0.76 },
+    body: { w: 0.42, h: 0.40, d: 0.92, cy: 0.48 }, // d = horizontal body length
+    bellyPatch: { w: 0.30, h: 0.34, cy: 0.42 },
+    arm: { length: 0.38, radius: 0.06, shoulderX: 0.15, shoulderY: 0.42, restRollDeg: 0 }, // front legs, vertical
+    leg: { length: 0.38, radius: 0.065, hipX: 0.16, hipY: 0.42, footW: 0.15, footD: 0.18 }, // hind legs
+    cheek: { w: 0.17, cy: 0.66 },
+  },
+  ears: { shape: 'floppy', height: 0.34, width: 0.20, x: 0.24, baseY: 0.92,
+          tiltDeg: 38, tipRadius: 0.07, innerScale: 0.7, innerColor: 'inner' },
+  face: {
+    eye: { diameter: 0.12, spacingX: 0.115, cy: 0.78, irisRatio: 0.94, pupilRatio: 0.66,
+           highlights: 2, lidColor: 'fur', upperLash: 0.3 },
+    nose: { shape: 'rounded-oval', w: 0.055, h: 0.042, cy: 0.68 },
+    mouth: { shape: 'open-smile', w: 0.09, cy: 0.62, openShape: 'small-oval', tongue: true },
+    muzzle: { w: 0.22, h: 0.12, cy: 0.65, protrusion: 0.06, color: 'belly' },
+    blush: { w: 0.08, x: 0.19, cy: 0.66, opacity: 0.12 },
+    whiskers: { countPerSide: 0, length: 0, color: '#ffffff', opacity: 0 },
+    brow: 'faint-gold',
+  },
+  markings: [
+    { type: 'patch', zone: 'ears', color: 'dark', coverage: 1, softness: 0.5 },
+    { type: 'patch', zone: 'muzzle-chest-belly', color: 'belly', coverage: 1, softness: 0.5 },
+    { type: 'tail-tip', zone: 'tail', color: 'belly', coverage: 0.3, softness: 0.5 },
+  ],
+  fur: { length: 'medium-plush', roughness: 0.92, sheen: 0.4, clumps: 'soft cream coat, longer gold ear fur, no markings' },
+  tail: { shape: 'curved-up', length: 0.28, radius: 0.05, baseY: 0.58, restPose: 'short tail curving up behind the hindquarters, pale tip', tipColor: 'belly' },
+  joints: { signature: 'quadruped stance; ear flop + tail wag; head tilt',
+            overrides: { ear: { roll: [-22, 22] } } },
+  paintRegions: PAINT_REGIONS,
+  outfitAnchors: { head: { x: 0, y: 0.98, scale: 0.30 }, eyes: { x: 0, y: 0.78, scale: 0.34 }, neck: { x: 0, y: 0.58, scale: 0.28 } },
+  perf: { triangles: 38000, drawCalls: 48, materials: 11 },
+  status: 'built — shipped prim in js/sculpt.js is the quadruped rebuild matching this turnaround',
 });
 
 // Rollout order (PO rationale in docs/SCULPT_PETS.md): simplest markings

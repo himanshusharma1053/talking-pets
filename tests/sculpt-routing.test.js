@@ -1,6 +1,8 @@
-// Sculpt routing (Team B): all six hero pets open in the 3D sculpt view
-// of as a moving hero picture, with the hero picture as placeholder and
-// fallback. The flag, the swap, the fallback and the pet3d sculpt hooks
+// Sculpt routing (Team B): all six sculpt pets open in the 3D sculpt
+// view, the other three as plain 3D, with the emoji-free neutral
+// placeholder while loading and as the fallback. The Muse-generated
+// pictures/thumbnails are disconnected (rights gate). The flag, the
+// swap, the fallback and the pet3d sculpt hooks
 // are pinned here; the sculpt itself (js/sculpt.js) is Team A's, so its
 // interface is checked, not its geometry.
 import test from 'node:test';
@@ -9,28 +11,34 @@ import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
 import { resolveSculpt, mergeSculptModel, SCULPT_REQUIRED_JOINTS, qualityWindowAverage } from '../js/pet3d.js';
 import { PETS, findPet } from '../js/pets.js';
-import { petThumb } from '../js/hero-pet.js';
 
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const pet3d = readFileSync(new URL('../js/pet3d.js', import.meta.url), 'utf8');
 
-test('routing: SCULPT_PETS routes all six hero pets to sculpt', () => {
+test('routing: SCULPT_PETS routes all six sculpt pets to sculpt', () => {
   assert.match(app, /const SCULPT_PETS = new Set\(\['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo'\]\);/);
   for (const name of ['Miso', 'Clover', 'Dumpling', 'Rusty', 'Tangelo']) {
     assert.ok(app.includes(name), `flag comment names ${name} for the switch-over`);
   }
   assert.match(app, /const isSculptPet = /);
-  assert.match(app, /petViewKind[\s\S]*?'sculpt-3d'[\s\S]*?'hero'[\s\S]*?'3d'/);
+  assert.match(app, /const petViewKind = \(petToCheck\) => \(isSculptPet\(petToCheck\) \? 'sculpt-3d' : '3d'\);/);
   assert.equal(findPet('dog').name, 'Biscuit');
 });
 
-test('routing: picker keeps sensible thumbnails and names the view, no WebGL up front', () => {
+test('routing: picker paints neutral placeholders, then sculpt-canvas thumbnails', () => {
   assert.match(app, /data-pet="\$\{p\.id\}" data-view="\$\{petViewKind\(p\)\}"/);
-  assert.match(app, /<img class="hero-thumb" src="\$\{petThumb\(p\)\}"/);
-  // Biscuit's card is the hero puppy thumbnail (looks like the sculpt),
-  // a small embedded image — never a live 3D render in the picker.
-  assert.match(petThumb(findPet('dog')), /^data:image\/webp;base64,/);
-  for (const pet of PETS) assert.ok(petThumb(pet), `${pet.id} has a picker thumbnail`);
+  // First paint: emoji-free neutral silhouette in the pet's fur colour,
+  // no shipped artwork and no WebGL.
+  assert.match(app, /class="pet-thumb pet-thumb-placeholder" aria-hidden="true"><span class="pet-silhouette"><\/span>/);
+  assert.doesNotMatch(app, /hero-art|hero-pet|assets\/pets|petThumb|createHeroPetView/);
+  // Idle time: each card's thumbnail renders from that pet's own
+  // sculpt/3D canvas, one pet per slice, paused while the stage is open.
+  assert.match(app, /function generatePickerThumbs\(\)/);
+  assert.match(app, /pet3d\.renderThumbnails\(\[p\], 240, 300, \{ sculpt: sculptMod \}\)/);
+  assert.match(app, /while \(picker\.hidden\)/);
+  assert.match(app, /img\.className = 'pet-thumb';/);
+  assert.match(app, /placeholder\.replaceWith\(img\)/);
+  assert.match(app, /keeping the neutral placeholders/);
   // three.js and the sculpt stay out of the static graph.
   assert.doesNotMatch(app, /^import[^;]*pet3d/m);
   assert.doesNotMatch(app, /^import[^;]*sculpt/m);
@@ -38,13 +46,13 @@ test('routing: picker keeps sensible thumbnails and names the view, no WebGL up 
   assert.match(app, /import\('\.\/sculpt\.js'\)/);
 });
 
-test('routing: sculpt load is defensive — dynamic import, loadSculpts, catch to hero', () => {
+test('routing: sculpt load is defensive — dynamic import, loadSculpts, catch to placeholder', () => {
   assert.match(app, /async function loadSculptFor\(petToLoad, pet3d\)/);
   assert.match(app, /await mod\.loadSculpts\(\[petToLoad\.id\]\)/);
   assert.match(app, /typeof mod\.applySculpt === 'function'/);
   assert.match(app, /mod\.hasSculpt\(petToLoad\.id\)/);
   assert.match(app, /throw new Error\(`no sculpt available for/);
-  // Warm on touch-down: three.js, sculpt module and hero fallback layers,
+  // Warm on touch-down: three.js and the sculpt module,
   // but generation itself is deferred to idle time (one synchronous
   // ~250-500ms block must not jank the choose beat), and warm failures
   // warn once instead of being silently swallowed.
@@ -52,7 +60,7 @@ test('routing: sculpt load is defensive — dynamic import, loadSculpts, catch t
   assert.match(warm, /isSculptPet\(p\)/);
   assert.match(warm, /loadPet3d\(\)/);
   assert.match(warm, /loadSculptModule\(\)/);
-  assert.match(warm, /loadHeroArt\(p\.id\)/);
+  assert.doesNotMatch(warm, /hero-art|hero-pet|loadHero/);
   assert.match(warm, /requestIdleCallback\(generate/);
   assert.match(warm, /warnOnce/);
   assert.doesNotMatch(warm, /\.catch\(\(\) => \{\}\)/);
@@ -61,24 +69,26 @@ test('routing: sculpt load is defensive — dynamic import, loadSculpts, catch t
   assert.match(app, /PRIM_SPECS/);
 });
 
-test('routing: hero placeholder first, swap to sculpt, hero restored on any failure', () => {
+test('routing: neutral placeholder first, swap to sculpt/3D, placeholder restored on failure', () => {
   assert.match(app, /function showPlaceholder\(petToShow\)/);
-  assert.match(app, /view = createHeroPetView\(holder, petToShow\)/);
+  assert.match(app, /view = placeholderView\(petToShow\);/);
+  assert.match(app, /stage\.dataset\.view = 'placeholder';/);
+  assert.match(app, /class="pet-placeholder" aria-hidden="true"/);
   const choose = app.slice(app.indexOf('function choosePet'), app.indexOf('// ---------- Audio'));
   assert.match(choose, /showPlaceholder\(pet\);/);
-  assert.match(choose, /if \(isSculptPet\(pet\) \|\| !isHeroPet\(pet\)\) \{[\s\S]*?upgradeTo3d\(token, pet\);/);
+  assert.match(choose, /upgradeTo3d\(token, pet\);/);
   const upgrade = app.slice(app.indexOf('async function upgradeTo3d'), app.indexOf('// ---------- My day'));
   // Token guard: a late sculpt load never resurrects a changed pet.
   assert.match(upgrade, /if \(token !== viewToken\) return;/);
-  // Placeholder disposed before createPetView (hero dispose clears the
-  // holder and would wipe the new canvas if it ran after).
+  // Placeholder disposed before createPetView so no stale placeholder
+  // node can outlive the swap or wipe the new canvas.
   assert.ok(upgrade.indexOf('oldView?.dispose()') < upgrade.indexOf('createPetView(holder'),
     'dispose placeholder before creating the 3D view');
   assert.match(upgrade, /createPetView\(holder, petAtPick, sculpt \? \{ sculpt \} : \{\}\)/);
   // Failure inside createPetView restores the placeholder; failure
   // anywhere reports once and keeps a working pet (no silent catch).
   assert.match(upgrade, /catch \(error\) \{[\s\S]*?showPlaceholder\(petAtPick\);/);
-  assert.match(upgrade, /console\.warn\([\s\S]*?keeping the \$\{isHeroPet\(petAtPick\) \? 'hero picture' : 'emoji'\} pet/);
+  assert.match(upgrade, /console\.warn\([\s\S]*?keeping the neutral placeholder pet/);
   assert.match(upgrade, /stage\.dataset\.view = real\.viewKind/);
 });
 
@@ -294,7 +304,7 @@ test('mergeSculptModel: derived paint regions tint and restore exactly', () => {
   assert.equal(`#${parts.headMesh.material.color.getHexString()}`, '#eccf9e');
 });
 
-test('mergeSculptModel: builders accepted, missing joints throw for hero fallback', () => {
+test('mergeSculptModel: builders accepted, missing joints throw for placeholder fallback', () => {
   const dog = findPet('dog');
   const viaBuilder = mergeSculptModel(fakeBase(), (pet, THREE_) => {
     assert.equal(pet.id, 'dog');

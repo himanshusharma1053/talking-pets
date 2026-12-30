@@ -10,7 +10,7 @@ const read = (path) => readFileSync(path, 'utf8');
 function shippedText() {
   const files = [
     'index.html', 'styles.css', 'README.md', 'ROADMAP.md', 'PLAY_STORE.md',
-    ...readdirSync('js').filter((f) => f.endsWith('.js') && f !== 'hero-assets.js')
+    ...readdirSync('js').filter((f) => f.endsWith('.js'))
       .map((f) => `js/${f}`),
   ];
   return files.map((f) => [f, read(f)]);
@@ -71,4 +71,32 @@ test('no bundled fonts or webfont downloads', () => {
   for (const [file, text] of shippedText()) {
     assert.doesNotMatch(text, /@font-face|fonts\.googleapis|\.woff2?\b|\.ttf\b|\.otf\b/i, file);
   }
+});
+
+test('disconnected Muse-generated artwork stays disconnected', () => {
+  // Rights gate (ASSETS.md): no shipped code may import, precache or
+  // fall back to the generated pet pictures/thumbnails. Pets are their
+  // sculpt/3D models, picker thumbs render from that canvas, and the
+  // loading/failure view is the neutral placeholder.
+  const app = read('js/app.js');
+  const worker = read('sw.js');
+  const styles = read('styles.css');
+  const page = read('index.html');
+  for (const [file, text] of [['js/app.js', app], ['sw.js', worker],
+    ['styles.css', styles], ['index.html', page]]) {
+    assert.doesNotMatch(text, /hero-art|hero-pet|assets\/pets/, `${file} references disconnected artwork`);
+  }
+  for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
+    const source = read(`js/${file}`);
+    assert.doesNotMatch(source, /(?:from|import\()\s*['"][^'"]*(?:hero-art|hero-pet)/,
+      `js/${file} imports disconnected artwork`);
+  }
+  // The stub documents the orphan files awaiting deletion; it loads none.
+  const stub = read('js/hero-pet.js');
+  assert.match(stub, /PET_ARTWORK_DISCONNECTED = true/);
+  assert.doesNotMatch(stub, /^import|data:image/m);
+  // Neutral routes are the ones in use.
+  assert.match(app, /pet-thumb-placeholder/);
+  assert.match(app, /renderThumbnails/);
+  assert.match(app, /placeholderView/);
 });

@@ -1,6 +1,7 @@
 // Sculpted pets: one seamless, furry skin over the same joints pet3d.js
-// animates, polished towards the hero artwork (cream/golden coat, big
-// glossy eyes, soft muzzle, floppy ears). A pet without a sculpt keeps its
+// animates, polished towards the Gemini turnarounds (2026-12-30):
+// Biscuit is the quadruped cream puppy (front legs on the arm joints),
+// the other five are upright. Big glossy eyes, soft muzzles throughout. A pet without a sculpt keeps its
 // built-in primitive model — applySculpt() returns false and nothing
 // changes, so the primitive pet is always the fallback.
 //
@@ -132,11 +133,13 @@ export function sculptVertexShade(sample, x, y, z, nx, ny, nz) {
 // Per-pet body language, applied as a gentle warp of the polygonised
 // skin (the prim specs share one pear-body template; this breaks it):
 // Miso slim, Clover slender, Dumpling round, Tangelo chubby-bellied,
-// Rusty tapered waist under a wide cheek ruff, Biscuit sturdy-hipped.
+// Rusty tapered waist under a wide cheek ruff. Biscuit is quadruped
+// and authored at final proportions, so his warp is the identity —
+// the upright width/belly profile would distort his horizontal body.
 // Head/face geometry is untouched except the cheek ramp outside the
 // eye line, so eyes/muzzle/blush stay registered.
 const BODY_WARP = {
-  dog: { hip: 1.06, waist: 0.98, chest: 1.0, neck: 0.98, belly: 1.05, cheek: 1.0, height: 0.99 },
+  dog: { hip: 1, waist: 1, chest: 1, neck: 1, belly: 1, cheek: 1, height: 1 }, // quadruped: authored proportions, no upright warp
   cat: { hip: 0.94, waist: 0.90, chest: 0.95, neck: 0.94, belly: 0.94, cheek: 0.98, height: 1.02 },
   tangelo: { hip: 1.09, waist: 1.05, chest: 1.02, neck: 1.0, belly: 1.10, cheek: 1.04, height: 0.97 },
   bunny: { hip: 0.92, waist: 0.86, chest: 0.90, neck: 0.88, belly: 0.90, cheek: 0.94, height: 1.03 },
@@ -199,102 +202,137 @@ const REGIONS = [
   'mouth', 'tongue', 'lip', // fixed colours, kept last (wet-look in shader)
 ];
 
+// Biscuit, rebuilt QUADRUPED to the Gemini turnaround
+// (assets-src/gemini-turnarounds-2026-12-30/biscuit.jpg +
+// BISCUIT_TURNAROUND in js/sculpt-specs.js): cream puppy standing on
+// four short legs, horizontal body running back (-z) from a big head
+// that still faces the camera, deeper-gold floppy ears, short pale
+// muzzle, tail curving UP behind the hindquarters and out to the
+// pet's left so it stays visible/pokeable from the front.
+//
+// Articulation contract (arms -> front legs): the front legs are the
+// armL/armR joints — separate rigid surfaces, exactly like the other
+// pets' arms — so talk/poke/dance/boxing/feed keep working: idle
+// (±0.35 rad) is the bind pose, so the legs stand vertical; dance and
+// cheer raise them like a puppy rearing up, boxing guard/punches lift
+// them in front of the chest, and the gloves/meal ride the front paws
+// (pet3d SCULPT_PAWS). Hind legs ride the torso joint (planted).
+// Head/jaw/ear/tail joints and face anchors are unchanged from the
+// upright sculpt, so hats, shades and poke zones still line up; the
+// tail pivot in pet3d buildPet moved to the rump so the wag pivots
+// there instead of swinging the whole tail from the old hip point.
 const DOG = {
-  bounds: { min: [-1.45, -0.08, -1.25], max: [1.45, 4.02, 1.25] },
-  // Hero-image palette: cream/golden, belly and muzzle paler, ears a
-  // shade deeper. Applied to the model's paintable colours (and their
-  // reset originals) so painting and reset stay consistent.
-  // Ear/arm separation (PO reject): the ear-front repaint lands on
-  // 'head:inner', so that region is now a deeper gold than the head
-  // instead of paler (the old #f3d9b0 washed the ears into the skull),
-  // arms ('belly:limb') deepen against the body, and paws/feet
-  // ('feet:limb') go paler against the arms.
+  bounds: { min: [-1.5, -0.08, -2.85], max: [1.5, 4.02, 1.3] },
+  // Turnaround palette (BISCUIT_TURNAROUND): cream coat, deeper gold
+  // ears, paler muzzle/chest/belly/paws/tail tip. Region shades are
+  // the spec colours with a whisper of modelling variation so the
+  // chest, legs and paws separate on an all-cream puppy.
   palette: {
-    'head:fur': '#f0d6a8', 'head:dark': '#dfb47c', 'head:inner': '#dfae72',
-    'head:belly': '#f6e3bd', 'belly:fur': '#eac891', 'belly:belly': '#f4e2ba',
-    'belly:limb': '#d8a55f', 'feet:limb': '#f6e3ba',
-    'tail:fur': '#eac891', 'tail:belly': '#fbf0d8',
+    'head:fur': '#f2ddba', 'head:dark': '#e3b978', 'head:inner': '#e8c48c',
+    'head:belly': '#f8ecd4', 'belly:fur': '#eed3ab', 'belly:belly': '#f8ecd4',
+    'belly:limb': '#f2ddba', 'feet:limb': '#f8ecd4',
+    'tail:fur': '#eed3ab', 'tail:belly': '#fbf3df',
   },
+  // Pale chest bib between the front legs (turnaround front view).
+  bellyPatch: { rx: 0.42, cy: 1.42, ry: 0.55, strength: 0.62 },
+  // The quadruped skin is larger than the upright one (long body +
+  // four legs); capping Biscuit at 5 fur shells keeps drawn triangles
+  // inside SCULPT_BUDGET at the high tier (skin x 6 layers).
+  maxShells: 5,
+  // Same reason, grid side: a 7% coarser cell keeps the bigger
+  // quadruped skin inside the skin-triangle budget (fur shells cover
+  // the grid; the silhouette is unchanged at phone size).
+  cellScale: 1.07,
   face: {
-    // Head-local. Deliberately smaller and wider-set than the first
-    // sculpt: at r=0.265 the eyes read as black discs, not the hero's
-    // warm brown eyes with a visible white crescent.
-    eye: { x: 0.42, y: 0.96, z: 0.65, r: 0.235 },
-    iris: '#6b3a1a', irisGlow: '#ffc27a', lid: 'head:fur',
-    nose: [0, 0.68, 1.0], noseColor: '#4a2c20', noseScale: [1, 1, 1],
-    blush: [0.84, 0.52, 0.58], whiskers: 0,
-    mouth: [0, 0.40, 0.98],
-    jawAt: [0, 0.30, 0.30], // jaw pivot, head-local
+    // Head-local, unchanged anchors: big round brown eyes (turnaround
+    // iris #5a3418 with an amber ring), short muzzle, open smile.
+    eye: { x: 0.42, y: 0.96, z: 0.63, r: 0.24 },
+    iris: '#5a3418', irisGlow: '#d99a55', pupilRatio: 0.64, lid: 'head:fur',
+    nose: [0, 0.66, 1.0], noseColor: '#4a3226', noseScale: [1.05, 1, 1],
+    blush: [0.82, 0.5, 0.56], blushOpacity: 0.15, blushScale: 0.6, whiskers: 0,
+    mouth: [0, 0.38, 0.98], mouthScale: 1.15,
+    jawAt: [0, 0.28, 0.28], // jaw pivot, head-local
     jawOpen: 0.5,
-    armBind: 0.35, // idle arm swing the skin is sculpted in (pose() rest)
+    armBind: 0.35, // = idle arm angle: front legs sculpted vertical
   },
   prims: [
-    // Head: broad skull wider than the chest (baby proportions, hero),
-    // forehead dome, cheek puffs, soft jawline. Shorter hair than the
-    // first sculpt everywhere except the ears: long shell offsets were
-    // the speckled halo in screenshots.
-    { shape: 'ell', c: [0, 2.88, -0.04], r: [1.10, 0.86, 0.88], joint: 'head', region: 'head:fur', hair: [0, -0.55, -0.45, 0.30], k: 0.20 },
-    { shape: 'ell', c: [0, 3.24, -0.12], r: [0.86, 0.60, 0.76], joint: 'head', region: 'head:fur', hair: [0, -0.4, -0.6, 0.29], k: 0.20 },
-    { shape: 'ell', c: [0, 3.22, 0.48], r: [0.68, 0.34, 0.42], joint: 'head', region: 'head:fur', hair: [0, -0.5, -0.3, 0.30], k: 0.16 },
+    // Head: broad skull (baby proportions), forehead dome, cheek
+    // puffs, soft jawline and a throat ruff melting into the chest.
+    { shape: 'ell', c: [0, 2.9, -0.04], r: [1.04, 0.85, 0.87], joint: 'head', region: 'head:fur', hair: [0, -0.55, -0.45, 0.3], k: 0.2 },
+    { shape: 'ell', c: [0, 3.24, -0.14], r: [0.82, 0.58, 0.74], joint: 'head', region: 'head:fur', hair: [0, -0.4, -0.6, 0.29], k: 0.2 },
+    { shape: 'ell', c: [0, 3.2, 0.42], r: [0.66, 0.34, 0.42], joint: 'head', region: 'head:fur', hair: [0, -0.5, -0.3, 0.3], k: 0.16 },
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.64, 2.56, 0.30], r: [0.48, 0.42, 0.44], joint: 'head', region: 'head:fur', hair: [s * 0.35, -0.8, 0.1, 0.36], k: 0.18 },
+      { shape: 'ell', c: [s * 0.6, 2.56, 0.28], r: [0.47, 0.42, 0.44], joint: 'head', region: 'head:fur', hair: [s * 0.35, -0.8, 0.1, 0.36], k: 0.18 },
     ]),
-    { shape: 'ell', c: [0, 2.36, 0.16], r: [0.66, 0.34, 0.54], joint: 'head', region: 'head:fur', hair: [0, -0.9, 0.05, 0.40], k: 0.20 },
+    { shape: 'ell', c: [0, 2.38, 0.12], r: [0.64, 0.34, 0.54], joint: 'head', region: 'head:fur', hair: [0, -0.9, 0.05, 0.4], k: 0.2 },
+    { shape: 'ell', c: [0, 2.16, -0.02], r: [0.62, 0.44, 0.58], joint: 'head', region: 'head:fur', hair: [0, -0.9, 0.1, 0.42], k: 0.2 },
     // Muzzle: pale, wide and flat (never a snout cone), two lobes;
-    // chin rides the jaw joint.
-    { shape: 'ell', c: [0, 2.54, 0.72], r: [0.52, 0.29, 0.33], joint: 'head', region: 'head:belly', hair: [0, -0.3, 0.4, 0.07], k: 0.12 },
+    // chin rides the jaw joint so talking drops the lower muzzle.
+    { shape: 'ell', c: [0, 2.54, 0.7], r: [0.52, 0.29, 0.34], joint: 'head', region: 'head:belly', hair: [0, -0.3, 0.4, 0.07], k: 0.12 },
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.27, 2.50, 0.86], r: [0.26, 0.20, 0.20], joint: 'head', region: 'head:belly', hair: [s * 0.2, -0.3, 0.4, 0.06], k: 0.10 },
+      { shape: 'ell', c: [s * 0.27, 2.5, 0.85], r: [0.26, 0.2, 0.2], joint: 'head', region: 'head:belly', hair: [s * 0.2, -0.3, 0.4, 0.06], k: 0.1 },
     ]),
-    { shape: 'ell', c: [0, 2.30, 0.60], r: [0.38, 0.21, 0.30], joint: 'jaw', region: 'head:belly', hair: [0, -0.7, 0.3, 0.15], k: 0.18 },
-    // The hero's little sprout of head fur, kept small and soft.
-    { shape: 'cap', a: [0.02, 3.72, 0.0], b: [0.14, 3.90, 0.08], r: 0.07, r2: 0.028, joint: 'head', region: 'head:fur', hair: [0.3, 0.6, 0.1, 0.5], k: 0.09 },
-    { shape: 'cap', a: [-0.08, 3.70, -0.02], b: [-0.18, 3.84, 0.04], r: 0.055, r2: 0.024, joint: 'head', region: 'head:fur', hair: [-0.3, 0.6, 0.1, 0.5], k: 0.09 },
-    // Floppy ears with real volume: three tapered, thick (z) prims
-    // angled out then down, so quarter views show a plush ear, not a
-    // flat flap. Longest fur on the body, like the hero. Pushed out
-    // and back with tight blend radii (PO reject) so a groove separates
-    // ear from cheek instead of melting into the skull.
+    { shape: 'ell', c: [0, 2.3, 0.58], r: [0.38, 0.21, 0.3], joint: 'jaw', region: 'head:belly', hair: [0, -0.7, 0.3, 0.15], k: 0.18 },
+    // The turnaround's little sprout of head fur, kept small and soft.
+    { shape: 'cap', a: [0.02, 3.68, -0.02], b: [0.13, 3.85, 0.05], r: 0.065, r2: 0.026, joint: 'head', region: 'head:fur', hair: [0.3, 0.6, 0.1, 0.5], k: 0.09 },
+    { shape: 'cap', a: [-0.08, 3.66, -0.04], b: [-0.17, 3.79, 0.01], r: 0.05, r2: 0.022, joint: 'head', region: 'head:fur', hair: [-0.3, 0.6, 0.1, 0.5], k: 0.09 },
+    // Floppy gold ears with real volume: three tapered, thick (z)
+    // prims angled out then down past the cheeks, longest fur on the
+    // body. Tight blend radii keep a groove between ear and cheek.
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.94, 3.18, -0.05], r: [0.33, 0.34, 0.30], joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.2, -0.9, 0, 0.62], k: 0.08 },
-      { shape: 'ell', c: [s * 1.10, 2.82, -0.01], r: [0.32, 0.52, 0.30], rotZ: s * 0.24, rotY: -s * 0.10, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -1, 0, 0.64], k: 0.07 },
-      { shape: 'ell', c: [s * 1.16, 2.40, 0.03], r: [0.27, 0.36, 0.26], rotZ: s * 0.20, rotY: -s * 0.08, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -1, 0, 0.62], k: 0.07 },
+      { shape: 'ell', c: [s * 0.9, 3.16, -0.05], r: [0.32, 0.34, 0.3], joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.2, -0.9, 0, 0.62], k: 0.08 },
+      { shape: 'ell', c: [s * 1.08, 2.8, -0.02], r: [0.31, 0.52, 0.3], rotZ: s * 0.22, rotY: -s * 0.1, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -1, 0, 0.64], k: 0.07 },
+      { shape: 'ell', c: [s * 1.13, 2.38, 0.02], r: [0.26, 0.36, 0.26], rotZ: s * 0.18, rotY: -s * 0.08, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -1, 0, 0.62], k: 0.07 },
     ]),
-    // Body: a pear, not a column — narrow chest/neck melting under
-    // the head, wide low belly and hips.
-    { shape: 'ell', c: [0, 0.98, 0.0], r: [0.98, 0.90, 0.78], joint: 'torso', region: 'belly:fur', hair: [0, -1, -0.1, 0.38], k: 0.20 },
-    { shape: 'ell', c: [0, 1.64, -0.04], r: [0.68, 0.58, 0.58], joint: 'torso', region: 'belly:fur', hair: [0, -1, -0.05, 0.36], k: 0.20 },
-    { shape: 'ell', c: [0, 2.04, 0.0], r: [0.62, 0.44, 0.52], joint: 'torso', region: 'belly:fur', hair: [0, -0.9, 0, 0.40], k: 0.20 },
+    // Body: a horizontal barrel running back from the chest to the
+    // hips — back at y≈2.35, belly underside pale, chest under the
+    // head so the front view is head + bib + front legs, as drawn.
+    { shape: 'ell', c: [0, 1.8, 0.02], r: [0.72, 0.62, 0.66], joint: 'torso', region: 'belly:fur', hair: [0, -0.7, -0.3, 0.38], k: 0.2 },
+    { shape: 'ell', c: [0, 1.36, 0.1], r: [0.7, 0.58, 0.62], joint: 'torso', region: 'belly:fur', hair: [0, -0.9, 0.1, 0.36], k: 0.2 },
+    { shape: 'cap', a: [0, 1.64, 0.1], b: [0, 1.68, -1.5], r: 0.7, r2: 0.74, joint: 'torso', region: 'belly:fur', hair: [0, -0.35, -0.85, 0.36], k: 0.2 },
+    { shape: 'ell', c: [0, 1.14, -0.72], r: [0.6, 0.42, 1.02], joint: 'torso', region: 'belly:belly', hair: [0, -0.8, -0.3, 0.3], k: 0.18 },
+    { shape: 'ell', c: [0, 1.7, -1.7], r: [0.78, 0.72, 0.62], joint: 'torso', region: 'belly:fur', hair: [0, -0.4, -0.8, 0.4], k: 0.2 },
+    { shape: 'ell', c: [0, 1.78, -2.0], r: [0.66, 0.62, 0.45], joint: 'torso', region: 'belly:fur', hair: [0, -0.3, -0.9, 0.42], k: 0.18 },
+    // Shoulder mounds behind the front legs and chunky thighs over
+    // the hind legs, so the legs grow out of the body, not off it.
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.58, 0.50, 0.0], r: [0.46, 0.50, 0.50], joint: 'torso', region: 'belly:fur', hair: [s * 0.2, -0.9, 0, 0.44], k: 0.18 },
-      { shape: 'ell', c: [s * 0.58, 0.46, 0.28], r: [0.36, 0.42, 0.40], joint: 'torso', region: 'belly:fur', hair: [s * 0.15, -0.9, 0.15, 0.40], k: 0.14 },
+      { shape: 'ell', c: [s * 0.55, 1.66, 0.14], r: [0.38, 0.48, 0.48], joint: 'torso', region: 'belly:fur', hair: [s * 0.2, -0.8, 0, 0.4], k: 0.16 },
+      { shape: 'ell', c: [s * 0.64, 1.36, -1.66], r: [0.4, 0.56, 0.52], joint: 'torso', region: 'belly:fur', hair: [s * 0.2, -0.8, -0.2, 0.42], k: 0.16 },
     ]),
-    // Arms hang diagonally in front of the belly, paws forward and
-    // in, like the hero. Tight blend radii (k) keep a groove between
-    // arm and torso instead of melting them into one column; the
-    // deeper limb colour finishes the separation.
+    // Hind legs (torso joint, planted): thigh into a slight hock,
+    // then a forward paw with toe bumps. Set a touch wider than the
+    // front legs so the hind paws peek out beside them from the
+    // front, like the turnaround's front view.
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.71, 1.70, 0.20], r: [0.27, 0.30, 0.28], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.40], k: 0.08 },
-      { shape: 'cap', a: [s * 0.71, 1.64, 0.34], b: [s * 0.45, 1.24, 0.64], r: 0.24, r2: 0.21, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -1, 0.15, 0.34], k: 0.05 },
-      { shape: 'ell', c: [s * 0.43, 1.12, 0.68], r: [0.25, 0.25, 0.23], joint: s < 0 ? 'armL' : 'armR', region: 'feet:limb', hair: [s * 0.1, -0.9, 0.25, 0.30], k: 0.05 },
-    ]),
-    // Wide, flat planted feet with toe bumps, stance wider than the
-    // chest so the silhouette grounds like the hero.
-    ...both((s) => [
-      { shape: 'ell', c: [s * 0.52, 0.34, 0.14], r: [0.30, 0.30, 0.34], joint: 'torso', region: 'feet:limb', hair: [0, -0.6, 0.3, 0.28], k: 0.16 },
-      { shape: 'ell', c: [s * 0.50, 0.18, 0.36], r: [0.40, 0.20, 0.50], joint: 'torso', region: 'feet:limb', hair: [0, -0.4, 0.5, 0.24], k: 0.12 },
-      ...[-0.18, 0, 0.18].map((off) => ({
-        shape: 'ell', c: [s * 0.50 + off, 0.15, 0.78], r: [0.14, 0.13, 0.16],
+      { shape: 'cap', a: [s * 0.64, 1.42, -1.76], b: [s * 0.68, 0.78, -1.68], r: 0.32, r2: 0.25, joint: 'torso', region: 'belly:limb', hair: [s * 0.1, -0.9, -0.1, 0.34], k: 0.12 },
+      { shape: 'cap', a: [s * 0.68, 0.8, -1.68], b: [s * 0.68, 0.32, -1.52], r: 0.24, r2: 0.22, joint: 'torso', region: 'belly:limb', hair: [s * 0.1, -0.9, 0.1, 0.3], k: 0.1 },
+      { shape: 'ell', c: [s * 0.68, 0.2, -1.4], r: [0.3, 0.2, 0.42], joint: 'torso', region: 'feet:limb', hair: [0, -0.5, 0.4, 0.24], k: 0.1 },
+      ...[-0.16, 0, 0.16].map((off) => ({
+        shape: 'ell', c: [s * 0.68 + off, 0.15, -1.06], r: [0.13, 0.13, 0.15],
         joint: 'torso', region: 'belly:limb', hair: [0, -0.3, 0.6, 0.16], k: 0.07,
       })),
     ]),
-    // Tail curling up behind and out to the side, pale tip — visible
-    // in quarter view, wagging clear of the hip.
-    { shape: 'cap', a: [0.10, 0.72, -0.55], b: [0.68, 0.98, -0.86], r: 0.19, r2: 0.15, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.4, -0.5, 0.55], k: 0.14 },
-    { shape: 'ell', c: [0.72, 1.05, -0.84], r: [0.17, 0.18, 0.16], joint: 'tail', region: 'tail:belly', hair: [0.3, 0.5, -0.4, 0.58], k: 0.11 },
+    // Front legs = the arm joints (separate rigid surfaces): chunky
+    // vertical puppy legs under the chest, wide flat paws with toe
+    // bumps. Tight blend radii keep a groove against the chest.
+    ...both((s) => [
+      { shape: 'ell', c: [s * 0.52, 1.66, 0.36], r: [0.32, 0.4, 0.36], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.15, -0.9, 0.1, 0.38], k: 0.08 },
+      { shape: 'cap', a: [s * 0.52, 1.62, 0.38], b: [s * 0.52, 0.48, 0.42], r: 0.27, r2: 0.23, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -1, 0.1, 0.32], k: 0.06 },
+      { shape: 'ell', c: [s * 0.52, 0.22, 0.52], r: [0.3, 0.21, 0.42], joint: s < 0 ? 'armL' : 'armR', region: 'feet:limb', hair: [0, -0.5, 0.45, 0.24], k: 0.08 },
+      ...[-0.16, 0, 0.16].map((off) => ({
+        shape: 'ell', c: [s * 0.52 + off, 0.15, 0.88], r: [0.135, 0.13, 0.16],
+        joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [0, -0.3, 0.6, 0.16], k: 0.07,
+      })),
+    ]),
+    // Tail curving up behind the rump and out to the pet's left,
+    // pale tip — visible beside the head from the front, wagging
+    // clear of the hindquarters (turnaround side/back views).
+    { shape: 'cap', a: [0.18, 2.05, -2.16], b: [0.62, 2.62, -2.42], r: 0.2, r2: 0.17, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.5, -0.5, 0.52], k: 0.12 },
+    { shape: 'cap', a: [0.62, 2.62, -2.42], b: [1.08, 3.08, -2.38], r: 0.17, r2: 0.14, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.6, -0.4, 0.55], k: 0.1 },
+    { shape: 'ell', c: [1.14, 3.18, -2.34], r: [0.17, 0.22, 0.17], joint: 'tail', region: 'tail:belly', hair: [0.3, 0.6, -0.4, 0.56], k: 0.1 },
     // Eye sockets carved so the glossy balls seat into the skull.
     ...both((s) => [
-      { shape: 'sub', c: [s * 0.45, 2.99, 0.82], r: [0.29, 0.30, 0.26], k: 0.05 },
+      { shape: 'sub', c: [s * 0.45, 2.99, 0.8], r: [0.29, 0.3, 0.26], k: 0.05 },
     ]),
   ],
 };
@@ -740,9 +778,11 @@ export const sculptCacheSize = () => cache.size;
 // no DOM, so tests can build it in Node. Returns null for unsculpted pets.
 // A cache miss is one synchronous polygonisation (~250-500ms measured in
 // Node for Biscuit) — callers must not run it on a tap's critical path.
-export function buildSculpt(id, { cell = shellPlan(deviceHints()).cell } = {}) {
+export function buildSculpt(id, { cell: requestedCell = shellPlan(deviceHints()).cell } = {}) {
   const spec = PRIM_SPECS[id];
   if (!spec) return null;
+  // Per-pet grid scale (Biscuit's quadruped skin is larger; see DOG).
+  const cell = requestedCell * (spec.cellScale ?? 1);
   const key = `${id}@${cell}`;
   if (cache.has(key)) {
     const hit = cache.get(key);
@@ -1545,7 +1585,7 @@ function buildTufts(petId, { head, torso }, paintable, register) {
   // Species tuft language: Rusty's ruff is the big one (cream), Clover
   // barely-there, Dumpling soft round cheeks, cats cheek points.
   const cheek = {
-    dog: { length: 0.3, width: 0.12, region: 'head:fur' },
+    dog: { length: 0.24, width: 0.13, region: 'head:fur' },
     cat: { length: 0.22, width: 0.12, region: 'head:fur' },
     tangelo: { length: 0.24, width: 0.12, region: 'head:fur' },
     bunny: { length: 0.18, width: 0.13, region: 'head:fur' },
@@ -1709,10 +1749,11 @@ export function applySculpt(pet, model, options = {}) {
     // Arm language per pet (outward delta from the sculpted bind; a
     // smaller bind magnitude rotates the arm out at rest): Dumpling
     // arms wide, Miso/Clover paws tucked in, Tangelo one paw cockier
-    // than the other, Biscuit/Rusty near their sculpted pose. This is
-    // half of breaking the shared body template.
+    // than the other, Rusty near his sculpted pose. Biscuit's delta
+    // is zero: his arms are front legs and must stand vertical at
+    // idle (bind == idle angle), not splay like arms.
     const armOut = {
-      dog: [0.05, 0.01], cat: [-0.1, -0.1], tangelo: [0.02, -0.16],
+      dog: [0, 0], cat: [-0.1, -0.1], tangelo: [0.02, -0.16],
       bunny: [-0.07, -0.07], panda: [0.17, 0.17], fox: [-0.03, 0.07],
     }[pet.id] ?? [0, 0];
     armL.rotation.set(0, 0, -(spec.face.armBind - armOut[0]));
@@ -1735,7 +1776,7 @@ export function applySculpt(pet, model, options = {}) {
       mesh.bind(skeleton);
     }
 
-    shells = clamp(options.shells ?? plan.shells, 0, MAX_SHELLS);
+    shells = clamp(options.shells ?? plan.shells, 0, Math.min(MAX_SHELLS, spec.maxShells ?? MAX_SHELLS));
     showShells();
     // One shared canvas iris texture for both eyes (SCULPT_BUDGET).
     const irisMap = irisTexture(spec.face.iris, spec.face.irisGlow, {
@@ -1819,7 +1860,7 @@ export function applySculpt(pet, model, options = {}) {
       return true;
     },
     setShells(count) {
-      shells = clamp(Math.round(count), 0, MAX_SHELLS);
+      shells = clamp(Math.round(count), 0, Math.min(MAX_SHELLS, spec.maxShells ?? MAX_SHELLS));
       showShells();
     },
     // Let tap raycasts feel the hidden primitive shapes (same zones).

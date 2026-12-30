@@ -11,7 +11,7 @@ import {
   shellPlan, buildSculpt, loadSculpts, applySculpt, sculptCacheSize,
   markingMix, sculptVertexShade, warpSculptPoint, lidPose,
 } from '../js/sculpt.js';
-import { SCULPT_BUDGET as CANONICAL_BUDGET } from '../js/sculpt-specs.js';
+import { SCULPT_BUDGET as CANONICAL_BUDGET, BISCUIT_TURNAROUND } from '../js/sculpt-specs.js';
 import { findPet } from '../js/pets.js';
 
 const REGIONS = ['head:fur', 'head:dark', 'head:inner', 'head:belly',
@@ -89,14 +89,18 @@ test('sculpt: all six hero pets are sculpted; the rest keep the fallback', () =>
     assert.equal(face.blush.length, 3, `${id} blush position`);
     assert.ok(Number.isInteger(face.whiskers), `${id} whiskers`);
   }
-  // Whiskers on cats/fox/bunny only; Miso grey/blue, panda dark lids.
+  // Whiskers on cats only (turnarounds: none on Rusty/Clover); panda dark lids.
   assert.ok(PRIM_SPECS.cat.face.whiskers > 0 && PRIM_SPECS.tangelo.face.whiskers > 0);
-  assert.ok(PRIM_SPECS.fox.face.whiskers > 0 && PRIM_SPECS.bunny.face.whiskers > 0);
+  assert.equal(PRIM_SPECS.fox.face.whiskers, 0);
+  assert.equal(PRIM_SPECS.bunny.face.whiskers, 0);
   assert.equal(PRIM_SPECS.dog.face.whiskers, 0);
   assert.equal(PRIM_SPECS.panda.face.whiskers, 0);
   assert.equal(PRIM_SPECS.panda.face.lid, 'head:dark');
-  assert.equal(findPet('cat').colors.fur, '#a3abb4', 'Miso plush grey');
-  assert.equal(findPet('cat').colors.iris, '#1f6fb8', 'Miso blue eyes');
+  // pets.js palettes are synced to the turnarounds (2026-12-30):
+  // Miso warm grey with golden iris in both places.
+  assert.equal(findPet('cat').colors.fur, '#b3aca4', 'pets.js Miso warm grey (synced)');
+  assert.equal(findPet('cat').colors.iris, '#9a6b14', 'pets.js Miso golden iris (synced)');
+  assert.equal(PRIM_SPECS.cat.face.iris, '#9a6b14', 'sculpt Miso golden eyes');
   for (const id of ['monkey', 'penguin', 'unicorn']) {
     assert.equal(hasSculpt(id), false, id);
     assert.equal(buildSculpt(id), null, id);
@@ -117,9 +121,12 @@ test('sculpt: shell plan is conservative and inside the drawn-triangle budget', 
     const skin = buildSculpt('dog', { cell: plan.cell }).stats.triangles;
     assert.ok(skin <= SCULPT_BUDGET.maxSkinTriangles, `skin ${skin} at cell ${plan.cell}`);
     assert.ok(plan.shells <= SCULPT_BUDGET.maxFurShells, `shells ${plan.shells}`);
-    const drawn = skin * (plan.shells + 1);
+    // Biscuit's larger quadruped skin caps at 5 shells (spec.maxShells),
+    // so the high tier draws skin x 6, not skin x 7.
+    const shells = Math.min(plan.shells, PRIM_SPECS.dog.maxShells ?? plan.shells);
+    const drawn = skin * (shells + 1);
     assert.ok(drawn <= SCULPT_BUDGET.maxDrawnTriangles,
-      `drawn ${drawn} (skin ${skin} x ${plan.shells + 1} layers) over budget`);
+      `drawn ${drawn} (skin ${skin} x ${shells + 1} layers) over budget`);
   }
 });
 
@@ -140,6 +147,53 @@ test('sculpt: generated geometry is a closed, hero-proportioned skin', () => {
   for (let i = 0; i < index.length; i += 997) assert.ok(index[i] < stats.vertices);
   // Deterministic: same spec + cell, same skin (cached object).
   assert.equal(buildSculpt('dog', { cell: 0.08 }), sculpt);
+});
+
+test('Biscuit: quadruped cream puppy matching the turnaround', () => {
+  const spec = PRIM_SPECS.dog;
+  // Palette/iris from BISCUIT_TURNAROUND (cream, gold ears, brown iris).
+  assert.equal(spec.palette['head:fur'], BISCUIT_TURNAROUND.palette.fur);
+  assert.equal(spec.palette['head:dark'], BISCUIT_TURNAROUND.palette.dark, 'gold floppy ears');
+  assert.equal(spec.palette['head:inner'], BISCUIT_TURNAROUND.palette.inner);
+  assert.equal(spec.palette['head:belly'], BISCUIT_TURNAROUND.palette.belly);
+  assert.equal(spec.face.iris, BISCUIT_TURNAROUND.palette.iris);
+  assert.equal(spec.face.noseColor, BISCUIT_TURNAROUND.palette.nose);
+  assert.deepEqual(findPet('dog').colors, BISCUIT_TURNAROUND.palette, 'pets.js synced');
+  // Front legs are the arm joints, sculpted vertical (bind = idle);
+  // hind legs ride the torso; tail curves up behind the rump.
+  assert.equal(spec.face.armBind, 0.35, 'bind equals the idle arm angle');
+  const armPrims = spec.prims.filter((p) => p.joint === 'armL' || p.joint === 'armR');
+  assert.ok(armPrims.length >= 8, 'two chunky front legs with paws/toes');
+  const hindPrims = spec.prims.filter((p) => p.joint === 'torso' && p.region === 'feet:limb');
+  assert.equal(hindPrims.length, 2, 'two hind paws on the torso joint');
+  const tailPrims = spec.prims.filter((p) => p.joint === 'tail');
+  assert.ok(tailPrims.some((p) => (p.c?.[1] ?? p.b?.[1]) > 3 && (p.c?.[2] ?? p.b?.[2]) < -2),
+    'tail tip up behind the hindquarters');
+  // Geometry: horizontal body (depth >> upright depth), four paws
+  // planted on the floor — front pair forward, hind pair back/wider.
+  const { geometry, stats } = buildSculpt('dog', { cell: 0.087 });
+  assert.ok(stats.bounds.min.z < -2.4, `rump/tail depth ${stats.bounds.min.z}`);
+  assert.ok(stats.bounds.max.z > 0.95 && stats.bounds.max.z < 1.2, 'muzzle forward');
+  assert.ok(stats.triangles <= SCULPT_BUDGET.maxSkinTriangles, 'skin inside budget');
+  const { position } = geometry.attributes;
+  const pawAt = (xSign, zLo, zHi) => {
+    for (let v = 0; v < position.count; v++) {
+      const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+      if (y < 0.12 && Math.sign(x) === xSign && Math.abs(x) > 0.3 && z > zLo && z < zHi) return true;
+    }
+    return false;
+  };
+  for (const side of [-1, 1]) {
+    assert.ok(pawAt(side, 0.3, 1.1), `front paw planted, side ${side}`);
+    assert.ok(pawAt(side, -1.9, -0.8), `hind paw planted, side ${side}`);
+  }
+  // No upright belly column: at chest height the body runs back, so
+  // skin exists far behind the head at back height.
+  let backSkin = false;
+  for (let v = 0; v < position.count; v++) {
+    if (position.getZ(v) < -1.8 && position.getY(v) > 1.8 && position.getY(v) < 2.6) backSkin = true;
+  }
+  assert.ok(backSkin, 'horizontal back behind the head');
 });
 
 test('sculpt: attributes carry paint regions, fur and normalised weights', () => {
@@ -194,12 +248,12 @@ test('sculpt: applySculpt dresses the model, hides proxies, keeps wardrobe', () 
   model.root.traverse((item) => { if (item.isMesh && item.layers.mask === 2) proxyMeshes.push(item); });
   assert.ok(proxyMeshes.length >= 6, 'proxy shapes hidden but present for taps');
   assert.equal(model.wardrobe.head.partyhat.layers.mask, 1, 'wardrobe untouched');
-  // Hero palette landed in the paintable colours and reset originals.
-  assert.equal(model.paintable['head:fur'].userData.original, '#f0d6a8');
-  assert.equal(`#${model.paintable['head:dark'].color.getHexString()}`, '#dfb47c');
-  // Bind pose: sculpted idle swing minus Biscuit's outward arm delta.
-  assert.ok(Math.abs(model.armL.rotation.z + 0.30) < 1e-9);
-  assert.ok(Math.abs(model.armR.rotation.z - 0.34) < 1e-9);
+  // Turnaround palette landed in the paintable colours and reset originals.
+  assert.equal(model.paintable['head:fur'].userData.original, '#f2ddba');
+  assert.equal(`#${model.paintable['head:dark'].color.getHexString()}`, '#e3b978');
+  // Bind pose = idle angle exactly: Biscuit's front legs stand vertical.
+  assert.ok(Math.abs(model.armL.rotation.z + 0.35) < 1e-9);
+  assert.ok(Math.abs(model.armR.rotation.z - 0.35) < 1e-9);
   // Fur tufts dressed (cheek/jaw/chest/sprout), removed on dispose.
   const tufts = [];
   model.root.traverse((item) => { if (item.name === 'fur-tuft') tufts.push(item); });
@@ -258,15 +312,15 @@ test('sculpt: update drives jaw, mouth, lids and pupils from pose springs', () =
 test('sculpt: thin walks the shell ladder down to skin only', () => {
   const model = fakeModel();
   const sculpt = applySculpt(findPet('dog'), model, { shells: 99, cell: 0.095 });
-  assert.equal(sculpt.shells, 6, 'shells clamp to the budget maximum');
+  assert.equal(sculpt.shells, 5, 'shells clamp to Biscuit\'s quadruped cap (budget maximum is 6)');
   const ladder = [sculpt.shells];
   while (sculpt.thin()) ladder.push(sculpt.shells);
-  assert.deepEqual(ladder, [6, 4, 2, 0]);
+  assert.deepEqual(ladder, [5, 4, 2, 0]);
   assert.equal(sculpt.thin(), false, 'no thinner than skin');
   const skins = model.root.children.filter((c) => c.isSkinnedMesh);
   assert.deepEqual(skins.map((s) => s.visible), [true, ...Array(6).fill(false)]);
   sculpt.setShells(99);
-  assert.equal(sculpt.shells, 6, 'setShells clamps to the budget maximum');
+  assert.equal(sculpt.shells, 5, 'setShells clamps to the quadruped cap');
   sculpt.dispose();
 });
 

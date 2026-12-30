@@ -172,14 +172,13 @@ const PROMPT_CATEGORY_FOR = {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-// Photo-booth snapshot source. A hero view's snapshot() returns its
-// source-file path (assets/pets/…-idle.webp), but that file does not
-// ship — the artwork is embedded as data URLs in js/hero-art/*.js — so
-// using the path 404s and the card falls back to the emoji portrait.
-// Only data:/blob: strings are usable as-is; anything else (a path, a
-// failed render) falls back to the live hero <img> element the caller
-// passes, whose src is the shipped artwork. Drawable objects (canvas,
-// img) pass through untouched.
+// Photo-booth snapshot source. A sculpt/3D view's snapshot() renders
+// a frame (data URL) and the neutral placeholder returns its
+// sculpt-canvas picker thumbnail; no pre-rendered pet artwork ships.
+// Only data:/blob: strings are usable as-is; anything else (a file
+// path, a failed render) falls back to the fallback the caller
+// passes, so a stray path can never 404 into the card. Drawable
+// objects (canvas, img) pass through untouched.
 export function resolveSnapshot(shot, fallback = null) {
   if (typeof shot === 'string') {
     return shot.startsWith('data:') || shot.startsWith('blob:') ? shot : fallback;
@@ -194,7 +193,7 @@ export function resolveSnapshot(shot, fallback = null) {
 export const CAPTION_TIMEOUT_MS = 5000;
 
 // The card's photo window is near-square and drawCard cover-fits the
-// snapshot into it, so a tall hero cutout (576x900) was scaled to the
+// snapshot into it, so a tall pet render (240x300) was scaled to the
 // window's width and its head cropped off the top. Pad the snapshot
 // first: contain-fit the whole pet, with breathing room, onto a
 // transparent canvas of exactly the photo window's aspect — the
@@ -290,7 +289,7 @@ export function createFeaturesUI(options = {}) {
   let studioOpen = false;
   let selection = sanitiseSelection((() => { try { return JSON.parse(storage.getItem(STUDIO_KEY)); } catch { return null; } })());
   let snapshotImage = null; // drawable of the current pet, or null = emoji portrait
-  const snapshotHooked = new WeakSet(); // hero <img>s with a load redraw hook
+  const snapshotHooked = new WeakSet(); // snapshot <img>s with a load redraw hook
   let bedtime = null; // { startedAt, minutes, timer, finished }
   let panelOpen = null; // 'routine' | 'board' | 'playtime' | null (one at a time)
   let captionTimer = null; // hides the caption CAPTION_TIMEOUT_MS after its line
@@ -1003,9 +1002,8 @@ export function createFeaturesUI(options = {}) {
       img.src = source;
       if (img.complete && img.naturalWidth) snapshotImage = img;
     } else if (source && typeof source === 'object') {
-      // A live element (the hero <img> with shipped data-URL artwork):
-      // use it once it has pixels, and redraw when the full-size art
-      // swaps in over the thumbnail it started as.
+      // A live element (an <img> with a rendered data-URL snapshot):
+      // use it once it has pixels, and redraw if its pixels swap.
       if (source.complete !== false && source.naturalWidth) snapshotImage = source;
       if (typeof source.addEventListener === 'function' && !snapshotHooked.has(source)) {
         snapshotHooked.add(source);
@@ -1020,8 +1018,7 @@ export function createFeaturesUI(options = {}) {
   }
 
   // The snapshot padded to the photo window's aspect (see
-  // padSnapshotForCard), cached until the snapshot or its pixels
-  // change — the hero <img> swaps thumbnail -> full art in place.
+  // padSnapshotForCard), cached until the snapshot or its pixels change.
   function cardImage() {
     if (!snapshotImage) return null;
     const iw = snapshotImage.naturalWidth || snapshotImage.width || 0;

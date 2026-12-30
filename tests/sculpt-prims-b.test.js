@@ -7,7 +7,7 @@
 // lists 'tangelo'/'cat'/'fox' in SCULPT_PETS, this file rides the sw.js
 // lazy-3D chain, tangelo has cat-style ear joints + tail in pet3d.js,
 // applySculpt seeds missing paintable regions from the spec palette,
-// and Miso is grey/blue in both the spec and pets.js.
+// and palettes follow the Gemini turnarounds (golden cat irises).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ test('prims-b: exactly tangelo/cat/fox, each in dog-spec format', () => {
     }
     assert.deepEqual(Object.keys(spec.face.eye).sort(), ['r', 'x', 'y', 'z'], id);
     assert.match(spec.face.iris, HEX, id);
-    // Iris follows the design spec (Miso: hero blue, not pets.js green).
+    // Iris follows the turnaround design spec (Miso golden, not hero blue).
     assert.equal(spec.face.iris, SCULPT_SPECS[id].palette.iris, `${id} iris vs design spec`);
     assert.ok(spec.prims.length >= 40 && spec.prims.length <= 80, `${id} prim count ${spec.prims.length}`);
   }
@@ -128,17 +128,23 @@ test('prims-b: cute proportions — big eyes, flat muzzle, symmetric ears', () =
 test('prims-b: hero markings land in the right regions', () => {
   const { tangelo, cat, fox } = PRIM_SPECS_B;
   // Tangelo: orange tabby, cream socks on paws AND feet, pink inner ear.
-  assert.equal(tangelo.palette['head:fur'], '#f58a2a');
+  assert.equal(tangelo.palette['head:fur'], '#f09a3e');
+  assert.equal(tangelo.palette['tail:belly'], tangelo.palette['head:belly'], 'tangelo cream tail tip');
   assert.equal(tangelo.palette['feet:limb'], tangelo.palette['head:belly']);
   assert.ok(tangelo.prims.some((p) => p.region === 'feet:limb' && p.joint === 'armL'),
     'tangelo cream sock paw');
   assert.ok(tangelo.prims.filter((p) => p.region === 'head:dark').length >= 7,
     'tangelo tabby stripes/bands');
-  // Miso: GREY tabby + BLUE eyes per hero, matched in pets.js — the old
-  // palette conflict is resolved, never silently orange.
+  // Miso: warm grey tabby + GOLDEN eyes per turnaround 93224.
   assert.equal(SCULPT_SPECS.cat.paletteConflict, undefined, 'miso conflict resolved');
   assert.equal(cat.palette['head:fur'], SCULPT_SPECS.cat.palette.fur);
-  assert.equal(cat.face.iris, '#1f6fb8');
+  assert.equal(cat.face.iris, '#9a6b14');
+  assert.ok(cat.face.blushOpacity <= 0.25 && tangelo.face.blushOpacity <= 0.25, 'cats near-absent blush');
+  // Both cats' paws hang at the sides, not raised/on the belly.
+  for (const spec of [cat, tangelo]) {
+    const paws = spec.prims.filter((p) => (p.joint === 'armL' || p.joint === 'armR') && p.shape === 'ell');
+    assert.ok(Math.max(...paws.map((p) => Math.abs(p.c[0]))) > 0.7, 'cat paws at sides');
+  }
   assert.ok(cat.prims.some((p) => p.region === 'tail:belly' && p.joint === 'tail'),
     'miso dark tail tip');
   assert.equal(cat.palette['tail:belly'], cat.palette['head:dark']);
@@ -149,7 +155,10 @@ test('prims-b: hero markings land in the right regions', () => {
     'rusty dark ear tip');
   const tailTop = Math.max(...fox.prims.filter((p) => p.joint === 'tail')
     .map((p) => (p.c ? p.c[1] + p.r[1] : Math.max(p.a[1], p.b[1]) + p.r)));
-  assert.ok(tailTop > 3.0, `rusty tail rises to head height (${tailTop.toFixed(2)})`);
+  assert.ok(tailTop < 1.2, `rusty tail sweeps low at hip height (${tailTop.toFixed(2)})`);
+  assert.equal(fox.face.whiskers, 0, 'rusty no whiskers (turnaround)');
+  assert.ok(fox.prims.some((p) => p.shape === 'cap' && p.region === 'feet:limb'
+    && p.joint === 'armL'), 'rusty dark forearm');
   const tailCaps = fox.prims.filter((p) => p.joint === 'tail' && p.shape === 'cap');
   const tailThick = Math.max(...tailCaps.map((p) => p.r2));
   assert.ok(tailThick >= 0.34, 'rusty tail is bushy');
@@ -164,7 +173,7 @@ test('prims-b: hero markings land in the right regions', () => {
 test('prims-b PO: Rusty soft eyes/blush, Tangelo stripes/eyes, talk mouths open', () => {
   const { tangelo, cat, fox } = PRIM_SPECS_B;
   // Rusty: no glassy stare / heavy brow / clown blush.
-  assert.ok(fox.face.eye.r <= 0.24 && fox.face.eye.y <= 0.91, 'rusty eyes smaller/lower');
+  assert.ok(fox.face.eye.r <= 0.245 && fox.face.eye.y <= 0.91, 'rusty eyes smaller/lower');
   assert.ok(fox.face.pupilRatio >= 0.55, 'rusty pupil fills pale amber iris');
   assert.ok(fox.face.eyeGloss < 0.6 && fox.face.glowStrength < 0.7, 'rusty eye gloss/glow softened');
   assert.ok(fox.face.lidRim < 0.06 && fox.face.lidOpen < 0, 'rusty lid rim thin, lid retracts');

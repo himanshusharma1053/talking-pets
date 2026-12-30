@@ -42,11 +42,8 @@ test('prims-a: exactly panda + bunny, in exact dog spec format', () => {
     assert.ok(finite3(face.nose) && finite3(face.mouth) && finite3(face.jawAt), `${id} face points`);
     assert.ok(face.jawOpen > 0 && face.jawOpen <= 0.6, `${id} jawOpen`);
     assert.ok(face.armBind >= 0 && face.armBind <= 0.6, `${id} armBind`);
-    // Iris agrees with the design spec. Fur/inner deliberately
-    // diverge from it after the PR9 review (Clover tan -> near-white,
-    // Dumpling grey -> true black); sculpt-specs.js palette is stale
-    // for these two until its owner syncs it — pin the review colours
-    // here instead of the spec.
+    // Iris agrees with the turnaround design spec (Dumpling amber-
+    // brown, Clover brown).
     assert.equal(face.iris, SCULPT_SPECS[id].palette.iris, `${id} iris matches design spec`);
   }
 });
@@ -104,13 +101,16 @@ test('prims-a: signature markings are in the spec (patches, inner ears)', () => 
   // Round ears (2 per side) + two overlapping patch prims per side: the
   // overlap is what saturates the patch to solid black (see spec file).
   assert.ok(pandaDark.length >= 8, `panda head:dark prims ${pandaDark.length}`);
-  assert.equal(PRIM_SPECS_A.panda.palette['head:dark'], '#101014', 'true black, not grey (PR9)');
-  assert.equal(PRIM_SPECS_A.panda.palette['belly:limb'], '#101014', 'black arms/band');
-  assert.equal(PRIM_SPECS_A.panda.palette['feet:limb'], '#101014', 'black feet');
-  assert.equal(PRIM_SPECS_A.bunny.palette['head:fur'], '#fdf6ea', 'Clover near-white, not tan (PR9)');
+  assert.equal(PRIM_SPECS_A.panda.palette['head:dark'], '#171414', 'soft black, not grey');
+  assert.equal(PRIM_SPECS_A.panda.palette['belly:limb'], '#171414', 'black arms/band');
+  assert.equal(PRIM_SPECS_A.panda.palette['feet:limb'], '#171414', 'black feet');
+  assert.equal(PRIM_SPECS_A.panda.palette['tail:belly'], '#171414', 'black tail puff (turnaround)');
+  assert.equal(PRIM_SPECS_A.bunny.palette['head:fur'], '#fbf7f1', 'Clover white, not tan');
+  assert.equal(PRIM_SPECS_A.bunny.face.iris, '#6e4525', 'Clover brown iris');
+  assert.equal(PRIM_SPECS_A.bunny.face.whiskers, 0, 'Clover no whiskers (turnaround)');
   const bunnyInner = PRIM_SPECS_A.bunny.prims.filter((p) => p.region === 'head:inner');
   assert.equal(bunnyInner.length, 2, 'one pink inner-ear pad per ear');
-  assert.equal(PRIM_SPECS_A.bunny.palette['head:inner'], '#ff9db5');
+  assert.equal(PRIM_SPECS_A.bunny.palette['head:inner'], '#f4b6c0');
   // Bunny ears are the silhouette: taller than the panda, tips rounded.
   assert.ok(PRIM_SPECS_A.bunny.bounds.max[1] > PRIM_SPECS_A.panda.bounds.max[1] + 0.7);
   const earTips = PRIM_SPECS_A.bunny.prims.filter((p) => p.joint?.startsWith('ear'));
@@ -189,15 +189,13 @@ test('prims-a: markings land on the built skin (patch black, inner ear pink)', (
   assert.ok(dominantShare('panda', 'head:dark',
     (x, y, z) => Math.abs(x) > 0.6 && Math.abs(x) < 0.9 && y > 2.8 && y < 3.25 && z > 0.5) > 0.85,
   'panda patch saturates dark, not grey');
-  // Panda belly front white, paws black. The paw zone is the paw
-  // front only: since the PR9 separate-arm fix the complete torso
-  // surface also exists behind the paw (that is the point — no belly
-  // hole when the arm raises), so a deep zone would count belly too.
+  // Panda belly front white; black paws now hang at the sides
+  // (turnaround), clear of the belly oval.
   assert.ok(dominantShare('panda', 'belly:belly',
     (x, y, z) => Math.abs(x) < 0.3 && y > 0.7 && y < 1.5 && z > 0.55) > 0.9, 'panda belly white');
   assert.ok(dominantShare('panda', 'belly:limb',
-    (x, y, z) => Math.abs(x) > 0.5 && Math.abs(x) < 0.75 && y > 0.75 && y < 1.15 && z > 0.72) > 0.78,
-  'panda paws black');
+    (x, y, z) => Math.abs(x) > 0.85 && Math.abs(x) < 1.15 && y > 0.75 && y < 1.15 && z > 0.45) > 0.7,
+  'panda paws black at sides');
   // Bunny inner-ear front pink, feet pale.
   assert.ok(dominantShare('bunny', 'head:inner',
     (x, y, z) => Math.abs(x) > 0.35 && Math.abs(x) < 0.68 && y > 3.85 && y < 4.65 && z > 0.08) > 0.75,

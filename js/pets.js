@@ -1,4 +1,8 @@
 // The pets you can choose. Their 3D models are built in pet3d.js from this data.
+// The six hero pets' colours (incl. iris + accent) are synced to the Gemini
+// turnarounds of 2026-12-30 (assets-src/gemini-turnarounds-2026-12-30/),
+// matching js/sculpt-specs.js palettes — e.g. Miso's golden iris (not blue),
+// Clover's brown iris, Biscuit's cream coat with deeper-gold floppy ears.
 // `pitch` is how the pet replays your voice; `speech` is how it speaks its own lines.
 // Both are kept gentle: funny, but always easy for a young child to understand.
 
@@ -13,19 +17,19 @@ export const PETS = [
     speech: { pitch: 1.3, rate: 0.92 },
     food: '🐟',
     voice: { wave: 'sawtooth', pitch: 700 },
-    colors: { fur: '#a3abb4', dark: '#626b75', belly: '#f5f2ec', limb: '#a3abb4', inner: '#f2a0a8', nose: '#f0647a', iris: '#1f6fb8' },
+    colors: { fur: '#b3aca4', dark: '#857c72', belly: '#f4eee5', limb: '#b3aca4', inner: '#f0a3ad', nose: '#e87a8a', iris: '#9a6b14', accent: '#e8b4ac' },
   },
   {
     id: 'dog',
     name: 'Biscuit',
     kind: 'Dog',
     emoji: '🐶',
-    blurb: 'Realistic, loyal and bouncy',
+    blurb: 'Cream, loyal and bouncy',
     pitch: 1.2,
     speech: { pitch: 1.1, rate: 0.92 },
     food: '🦴',
     voice: { wave: 'square', pitch: 280 },
-    colors: { fur: '#d8934c', dark: '#874a20', belly: '#fcead2', limb: '#d8934c', inner: '#874a20', nose: '#2a1d1b', iris: '#6a3d17' },
+    colors: { fur: '#f2ddba', dark: '#e3b978', belly: '#f8ecd4', limb: '#f2ddba', inner: '#e8c48c', nose: '#4a3226', iris: '#5a3418', accent: '#eec39a' },
   },
   {
     id: 'bunny',
@@ -37,7 +41,7 @@ export const PETS = [
     speech: { pitch: 1.4, rate: 0.95 },
     food: '🥕',
     voice: { wave: 'sine', pitch: 1100 },
-    colors: { fur: '#fdf6ea', dark: '#e9d8bd', belly: '#ffffff', limb: '#fdf6ea', inner: '#ff9db5', nose: '#ff7b9a', iris: '#3d9be0' },
+    colors: { fur: '#fbf7f1', dark: '#eadfce', belly: '#ffffff', limb: '#fbf7f1', inner: '#f4b6c0', nose: '#f28ba0', iris: '#6e4525', accent: '#f6b8c1' },
   },
   {
     id: 'panda',
@@ -49,7 +53,7 @@ export const PETS = [
     speech: { pitch: 0.85, rate: 0.88 },
     food: '🎋',
     voice: { wave: 'triangle', pitch: 200 },
-    colors: { fur: '#fafaf6', dark: '#141419', belly: '#fafaf6', limb: '#141419', inner: '#141419', nose: '#141419', iris: '#4a3222' },
+    colors: { fur: '#f7f3ec', dark: '#1c1a1a', belly: '#f7f3ec', limb: '#1c1a1a', inner: '#1c1a1a', nose: '#201d1d', iris: '#7c4a1e', accent: '#f2b8bc' },
   },
   {
     id: 'fox',
@@ -61,7 +65,7 @@ export const PETS = [
     speech: { pitch: 1.25, rate: 0.95 },
     food: '🍇',
     voice: { wave: 'sawtooth', pitch: 520 },
-    colors: { fur: '#ff6a26', dark: '#33211e', belly: '#fff6ec', limb: '#33211e', inner: '#33211e', nose: '#2a1d1b', iris: '#d08a12' },
+    colors: { fur: '#dd7434', dark: '#4a2e22', belly: '#fdf3e3', limb: '#4a2e22', inner: '#f7e3c8', nose: '#33221c', iris: '#a66a12', accent: '#e8a58c' },
   },
   {
     id: 'tangelo',
@@ -73,7 +77,7 @@ export const PETS = [
     speech: { pitch: 1.35, rate: 0.92 },
     food: '🥛',
     voice: { wave: 'sawtooth', pitch: 760 },
-    colors: { fur: '#f58a2a', dark: '#b84f08', belly: '#fff1dc', limb: '#f58a2a', inner: '#ffb0bd', nose: '#f0647a', iris: '#8a4b12' },
+    colors: { fur: '#f09a3e', dark: '#cf6d14', belly: '#fdf0da', limb: '#f09a3e', inner: '#f6a9b4', nose: '#ec7d8d', iris: '#a87414', accent: '#f0b49a' },
   },
   {
     id: 'monkey',

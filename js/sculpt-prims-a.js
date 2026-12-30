@@ -1,3 +1,8 @@
+// Turnaround-matched 2026-12-30: Dumpling 93226 (black tail, arms at
+// sides, amber-brown iris, faint blush), Clover 93225 (white, brown
+// iris, no whiskers, arms at sides, pink inner ears/cheeks). Tail
+// puffs stay offset to +x for front pokeability though both
+// turnarounds centre them behind — a deliberate interaction deviation.
 // Prim specs for Dumpling (panda) and Clover (bunny), in the exact
 // format js/sculpt.js builds for Biscuit (PRIM_SPECS.dog): { bounds,
 // palette, face, prims } in pet3d root space (feet at y=0, head joint at
@@ -30,27 +35,27 @@ const both = (fn) => [-1, 1].map(fn).flat();
 // belly. Black/white boundaries want small k + short patch fur so they
 // stay crisp instead of melting into grey.
 const PANDA = {
-  bellyPatch: { rx: 0.62, cy: 1.02, ry: 0.72, strength: 0.9 },
+  bellyPatch: { rx: 0.66, cy: 1.02, ry: 0.74, strength: 0.9 },
   bounds: { min: [-1.40, -0.08, -1.12], max: [1.40, 4.16, 1.18] },
   // True black, not grey (PR9 review): the old #25252b washed to
   // grey under sheen/fresnel/marking feather. #101014 survives the
   // lighting as black while still modelling.
   palette: {
-    'head:fur': '#fafaf6', 'head:dark': '#101014', 'head:inner': '#101014',
-    'head:belly': '#fafaf6', 'belly:fur': '#fafaf6', 'belly:belly': '#ffffff',
-    'belly:limb': '#101014', 'feet:limb': '#101014',
-    'tail:fur': '#fafaf6', 'tail:belly': '#fafaf6',
+    'head:fur': '#f7f3ec', 'head:dark': '#171414', 'head:inner': '#171414',
+    'head:belly': '#f7f3ec', 'belly:fur': '#f7f3ec', 'belly:belly': '#fbf7ef',
+    'belly:limb': '#171414', 'feet:limb': '#171414',
+    'tail:fur': '#171414', 'tail:belly': '#171414', // turnaround tail is black
   },
   face: {
-    eye: { x: 0.43, y: 0.95, z: 0.68, r: 0.24 }, // head-local, inside the patch
-    iris: '#4a3222', irisGlow: '#c98a5a', lid: 'head:dark', // lids vanish into the patch
+    eye: { x: 0.44, y: 0.95, z: 0.68, r: 0.25 }, // head-local, inside the patch
+    iris: '#7c4a1e', irisGlow: '#e0a35c', lid: 'head:dark', // amber-brown ring, big pupil; lids vanish into the patch
     // …so the closed-eye read comes from the lash line: a soft cream
     // rim (the default dark brown was invisible on the black patch and
     // sleep read as eyes simply missing). Awake it sits as a pale
     // eyelid crease over the iris.
     lidLine: '#f3e6cf', lidRim: 0.08,
-    nose: [0, 0.68, 0.95], noseColor: '#101014', noseScale: [1.05, 0.9, 1],
-    blush: [0.90, 0.48, 0.55], blushOpacity: 0.7, whiskers: 0,
+    nose: [0, 0.68, 0.95], noseColor: '#201d1d', noseScale: [1.05, 0.9, 1],
+    blush: [0.90, 0.48, 0.55], blushOpacity: 0.45, blushScale: 0.8, whiskers: 0, // faint pink cheeks
     mouth: [0, 0.42, 0.94],
     jawAt: [0, 0.30, 0.30],
     jawOpen: 0.45,
@@ -99,11 +104,12 @@ const PANDA = {
       { shape: 'ell', c: [s * 0.52, 0.52, 0.02], r: [0.42, 0.52, 0.48], joint: 'torso', region: 'belly:limb', hair: [s * 0.2, -0.9, 0, 0.6], k: 0.2 },
       { shape: 'ell', c: [s * 0.58, 0.48, 0.30], r: [0.36, 0.44, 0.40], joint: 'torso', region: 'belly:limb', hair: [s * 0.15, -0.9, 0.15, 0.55], k: 0.18 },
     ]),
-    // Thick black arms resting on the belly, paws forward.
+    // Thick black arms hanging at the sides (turnaround), paws clear
+    // of the white belly so the belly oval reads uninterrupted.
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.66, 1.70, 0.14], r: [0.32, 0.34, 0.32], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.6], k: 0.2 },
-      { shape: 'cap', a: [s * 0.66, 1.64, 0.26], b: [s * 0.58, 1.02, 0.54], r: 0.28, r2: 0.26, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -1, 0.15, 0.6], k: 0.16 },
-      { shape: 'ell', c: [s * 0.57, 0.94, 0.58], r: [0.27, 0.30, 0.27], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -0.9, 0.25, 0.5], k: 0.14 },
+      { shape: 'ell', c: [s * 0.72, 1.70, 0.12], r: [0.32, 0.34, 0.32], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.6], k: 0.2 },
+      { shape: 'cap', a: [s * 0.74, 1.62, 0.20], b: [s * 0.90, 1.04, 0.34], r: 0.28, r2: 0.26, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.15, -1, 0.1, 0.6], k: 0.16 },
+      { shape: 'ell', c: [s * 0.93, 0.94, 0.38], r: [0.27, 0.30, 0.27], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.15, -0.9, 0.2, 0.5], k: 0.14 },
     ]),
     // Black feet with toe bumps.
     ...both((s) => [
@@ -114,7 +120,7 @@ const PANDA = {
         joint: 'torso', region: 'feet:limb', hair: [0, -0.3, 0.6, 0.3], k: 0.1,
       })),
     ]),
-    // White tail puff peeking out at the pet-left (+x) hip: centred
+    // BLACK tail puff peeking out at the pet-left (+x) hip: centred
     // behind the body it was invisible and unpokeable from the front
     // (QA fail), so it sits beside the hip with a clear crescent past
     // the flank. The pet3d proxy blob mirrors this spot for pick().
@@ -141,16 +147,16 @@ const PANDA = {
 const BUNNY = {
   bounds: { min: [-1.12, -0.08, -1.02], max: [1.32, 5.05, 1.12] }, // +x wider: side tail puff
   palette: {
-    'head:fur': '#fdf6ea', 'head:dark': '#f0dfc8', 'head:inner': '#ff9db5',
-    'head:belly': '#ffffff', 'belly:fur': '#faf0dd', 'belly:belly': '#ffffff',
-    'belly:limb': '#f3e3cb', 'feet:limb': '#f6e8d2',
+    'head:fur': '#fbf7f1', 'head:dark': '#eadfce', 'head:inner': '#f4b6c0',
+    'head:belly': '#ffffff', 'belly:fur': '#f8f1e6', 'belly:belly': '#ffffff',
+    'belly:limb': '#efe3d0', 'feet:limb': '#f5ecdd',
     'tail:fur': '#ffffff', 'tail:belly': '#ffffff',
   },
   face: {
-    eye: { x: 0.37, y: 0.92, z: 0.64, r: 0.27 }, // head-local, big like the hero
-    iris: '#3d9be0', irisGlow: '#bfe6ff', lid: 'head:fur',
-    nose: [0, 0.66, 0.92], noseColor: '#ff6f96', noseScale: [0.55, 0.48, 0.65],
-    blush: [0.72, 0.46, 0.60], blushOpacity: 0.75, whiskers: 3, whiskerColor: '#c9a8a8',
+    eye: { x: 0.37, y: 0.92, z: 0.64, r: 0.26 }, // head-local, big like the turnaround
+    iris: '#6e4525', irisGlow: '#c98d54', lid: 'head:fur', // brown iris (not hero blue)
+    nose: [0, 0.66, 0.92], noseColor: '#f28ba0', noseScale: [0.55, 0.48, 0.65],
+    blush: [0.72, 0.46, 0.60], blushOpacity: 0.55, blushScale: 0.8, whiskers: 0, // pink cheeks; no whiskers in turnaround
     mouth: [0, 0.40, 0.90],
     jawAt: [0, 0.30, 0.30],
     jawOpen: 0.45,
@@ -180,9 +186,9 @@ const BUNNY = {
     // cream outside ('head:dark'), raised pink inner pad in front.
     ...both((s) => [
       { shape: 'ell', c: [s * 0.40, 3.48, 0], r: [0.24, 0.30, 0.16], joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -0.5, 0, 0.6], k: 0.16 },
-      { shape: 'ell', c: [s * 0.50, 4.18, -0.02], r: [0.27, 0.74, 0.14], rotZ: -s * 0.09, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.1, -0.4, -0.2, 0.55], k: 0.14 },
+      { shape: 'ell', c: [s * 0.50, 4.18, -0.02], r: [0.29, 0.74, 0.14], rotZ: -s * 0.09, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.1, -0.4, -0.2, 0.55], k: 0.14 },
       { shape: 'ell', c: [s * 0.56, 4.55, -0.02], r: [0.23, 0.42, 0.13], rotZ: -s * 0.12, joint: s < 0 ? 'earL' : 'earR', region: 'head:dark', hair: [s * 0.15, -0.3, -0.2, 0.55], k: 0.12 },
-      { shape: 'ell', c: [s * 0.51, 4.22, 0.07], r: [0.155, 0.58, 0.10], rotZ: -s * 0.09, joint: s < 0 ? 'earL' : 'earR', region: 'head:inner', hair: [0, -0.4, 0.3, 0.12], k: 0.05 },
+      { shape: 'ell', c: [s * 0.51, 4.22, 0.07], r: [0.185, 0.62, 0.10], rotZ: -s * 0.09, joint: s < 0 ? 'earL' : 'earR', region: 'head:inner', hair: [0, -0.4, 0.3, 0.12], k: 0.05 }, // pink fills most of ear front
     ]),
     // Body: soft pear, chest and neck ruff melting into the head.
     { shape: 'ell', c: [0, 1.02, 0.02], r: [0.80, 0.95, 0.70], joint: 'torso', region: 'belly:fur', hair: [0, -1, -0.1, 0.8], k: 0.24 },
@@ -200,11 +206,11 @@ const BUNNY = {
       { shape: 'ell', c: [s * 0.46, 2.16, 0.12], r: [0.36, 0.28, 0.44], joint: 'torso', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.05, 0.7], k: 0.18 },
       { shape: 'ell', c: [s * 0.58, 1.02, -0.02], r: [0.30, 0.74, 0.60], joint: 'torso', region: 'belly:limb', hair: [s * 0.25, -0.95, 0, 0.75], k: 0.2 },
     ]),
-    // Small arms, paws together on the belly front like the hero.
+    // Small arms hanging at the sides (turnaround), paws clear of belly.
     ...both((s) => [
-      { shape: 'ell', c: [s * 0.54, 1.66, 0.16], r: [0.27, 0.30, 0.27], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.7], k: 0.2 },
-      { shape: 'cap', a: [s * 0.54, 1.60, 0.28], b: [s * 0.34, 1.08, 0.56], r: 0.22, r2: 0.20, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -1, 0.15, 0.7], k: 0.16 },
-      { shape: 'ell', c: [s * 0.30, 1.00, 0.60], r: [0.21, 0.26, 0.22], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.1, -0.9, 0.25, 0.6], k: 0.14 },
+      { shape: 'ell', c: [s * 0.58, 1.66, 0.14], r: [0.27, 0.30, 0.27], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.2, -0.9, 0.1, 0.7], k: 0.2 },
+      { shape: 'cap', a: [s * 0.60, 1.58, 0.22], b: [s * 0.74, 1.06, 0.36], r: 0.22, r2: 0.20, joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.15, -1, 0.1, 0.7], k: 0.16 },
+      { shape: 'ell', c: [s * 0.77, 0.96, 0.40], r: [0.21, 0.26, 0.22], joint: s < 0 ? 'armL' : 'armR', region: 'belly:limb', hair: [s * 0.15, -0.9, 0.2, 0.6], k: 0.14 },
     ]),
     // Long bunny feet with toe bumps, planted at the front.
     ...both((s) => [

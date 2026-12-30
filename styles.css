@@ -318,7 +318,7 @@ body:has(.picker:not([hidden])) {
 
 @media (hover: hover) {
   .pet-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 11px 0 rgb(47 36 64 / 0.2), var(--lift-big); }
-  .pet-card:hover img, .pet-card:hover .pet-emoji { animation: wiggle 0.6s ease-in-out; }
+  .pet-card:hover img, .pet-card:hover .pet-thumb-placeholder { animation: wiggle 0.6s ease-in-out; }
 }
 
 .pet-card:active {
@@ -335,7 +335,7 @@ body:has(.picker:not([hidden])) {
   filter: drop-shadow(0 10px 8px rgb(47 36 64 / 0.22));
   animation: float 2.8s ease-in-out infinite alternate;
 }
-.pet-card:nth-child(even) img, .pet-card:nth-child(even) .pet-emoji { animation-delay: 1.2s; }
+.pet-card:nth-child(even) img, .pet-card:nth-child(even) .pet-thumb-placeholder { animation-delay: 1.2s; }
 
 .pet-card strong {
   margin-top: 6px;
@@ -367,7 +367,7 @@ body:has(.picker:not([hidden])) {
 
 /* ---------- Stage ---------- */
 
-body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); } /* warm room tones; park/hero override below */
+body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); } /* warm room tones; park override below */
 
 .stage {
   position: relative;
@@ -465,14 +465,6 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); 
   cursor: pointer;
 }
 
-.pet-emoji { font-size: 5rem; line-height: 1.4; }
-.pet-emoji.big {
-  font-size: min(50vw, 14rem);
-  margin: auto;
-  cursor: pointer;
-  filter: drop-shadow(0 18px 14px rgb(47 36 64 / 0.25));
-  animation: float 2.4s ease-in-out infinite alternate;
-}
 
 /* A soft shadow pool under the pet, so it feels grounded in the room. */
 .arena::after {
@@ -1206,7 +1198,7 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); 
   .games .emoji { font-size: 2.15rem; }
   .picker { max-width: 920px; }
   .pet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
-  .pet-card img { height: 160px; }
+  .pet-card img, .pet-card .pet-thumb-placeholder { height: 160px; }
   .top h2 { font-size: 1.55rem; }
 }
 
@@ -1234,14 +1226,14 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); 
   .picker h1 { margin-top: 2px; font-size: 2rem; }
   .picker-subtitle { margin-bottom: 10px; }
   .pet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .pet-card img { height: 96px; }
+  .pet-card img, .pet-card .pet-thumb-placeholder { height: 96px; }
   .stage-hint { top: 6px; }
 }
 
 /* Very small portrait phones: keep the picker two-up but tighter. */
 @media (max-width: 360px) {
   .pet-grid { gap: 11px; }
-  .pet-card img { height: 112px; }
+  .pet-card img, .pet-card .pet-thumb-placeholder { height: 112px; }
   .pet-card strong { font-size: 1.1rem; }
   .top h2 { font-size: 1.15rem; padding-inline: 14px; }
   .chip-spacer { width: 52px; }
@@ -1574,26 +1566,24 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); 
   .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-/* Realistic hero pets (puppy + kitten sprite rig over garden photo) */
-.hero-stage{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
-.hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 62%;transform:scale(1.06) translateX(calc(var(--hero-look-x,0)*-8px));transition:transform .4s ease-out}
-.hero-shadow{position:absolute;left:50%;bottom:5.5%;width:46%;height:5%;background:radial-gradient(ellipse,rgba(60,35,10,.55),transparent 70%);border-radius:50%}
-.hero-pet{position:absolute;left:50%;bottom:4%;height:88%;aspect-ratio:0.64;transform:translateX(-50%);transform-origin:50% 92%;will-change:transform;filter:drop-shadow(0 10px 14px rgba(80,45,10,.28))}
-.hero-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
-.hero-sing,.hero-blink{opacity:0}
-.hero-paint{position:absolute;inset:6% 10%;border-radius:48%;mix-blend-mode:multiply;opacity:0;pointer-events:none}
-.hero-outfit{position:absolute;left:50%;transform:translateX(-50%);font-size:clamp(38px,9vmin,72px);pointer-events:none;text-shadow:0 3px 6px rgba(0,0,0,.25)}
-.hero-outfit-head{top:-4%}.hero-outfit-eyes{top:17%;font-size:clamp(30px,7vmin,54px)}.hero-outfit-neck{top:42%}
-.hero-zzz{position:absolute;right:2%;top:8%;font-size:44px;animation:hero-zzz 2s ease-in-out infinite}
-.hero-swing-rig{position:absolute;left:50%;top:0;width:36%;border-left:3px dashed rgba(120,72,20,.75);border-right:3px dashed rgba(120,72,20,.75);border-bottom:9px solid #b5651d;border-radius:0 0 8px 8px;transform-origin:50% 0;pointer-events:none}
-.hero-bush{position:absolute;top:78%;width:34%;height:44%;transform:translate(-50%,-50%);background:radial-gradient(ellipse at 50% 38%,#5da244 0 55%,#3e7a2e 78%,rgba(62,122,46,0) 100%);border-radius:50%;pointer-events:none}
-.hero-goal-frame{position:absolute;border:5px solid rgba(255,255,255,.92);border-bottom:none;border-radius:6px 6px 0 0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px),repeating-linear-gradient(90deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px);box-shadow:0 0 0 2px rgba(60,35,10,.25);pointer-events:none}
-@keyframes hero-zzz{50%{transform:translateY(-10px) scale(1.15)}}
-.hero-burst{position:absolute;left:50%;top:42%;pointer-events:none}
-.hero-burst i{position:absolute;font-style:normal;font-size:26px;animation:hero-burst .95s ease-out forwards}
-@keyframes hero-burst{to{transform:rotate(var(--a)) translateY(calc(var(--d)*-1)) scale(1.3);opacity:0}}
-.pet-card img.hero-thumb{object-fit:contain;height:150px}
-@media (prefers-reduced-motion:reduce){.hero-zzz{animation:none}}
+/* Neutral pet placeholder: an emoji-free silhouette in the pet's own
+   fur colour (--fur/--fur-dark set inline from pets.js). It fills the
+   picker card until the sculpt/3D-canvas thumbnail renders, and the
+   stage while the sculpt/3D view loads or if that load fails. No
+   pre-rendered pet artwork is used anywhere. */
+.pet-thumb-placeholder{display:grid;place-items:center;width:100%;height:140px;pointer-events:none}
+.pet-silhouette{position:relative;height:88%;aspect-ratio:0.78}
+.pet-silhouette::before,.pet-silhouette::after{
+  content:"";position:absolute;left:50%;transform:translateX(-50%);
+  background:linear-gradient(160deg,var(--fur,#d8c9ab),var(--fur-dark,#b98a58));
+  box-shadow:inset 0 -10px 18px rgb(47 36 64 / 0.18);
+}
+.pet-silhouette::before{top:0;width:62%;height:46%;border-radius:50%}
+.pet-silhouette::after{bottom:0;width:94%;height:62%;border-radius:50% 50% 46% 46%}
+.pet-placeholder{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;transition:transform .25s ease-out}
+.pet-placeholder .pet-silhouette{height:min(62%,430px);animation:float 2.4s ease-in-out infinite alternate;filter:drop-shadow(0 18px 14px rgb(47 36 64 / 0.25))}
+.pet-card img.pet-thumb{object-fit:contain}
+@media (prefers-reduced-motion:reduce){.pet-placeholder{transition:none}.pet-placeholder .pet-silhouette{animation:none}}
 
 /* Features panel: songs, voice FX, stickers, quests, mood */
 .features-bar{max-height:24dvh;overflow-y:auto;padding:6px 10px;background:rgba(255,248,235,.92);border-top:2px solid rgba(180,120,40,.25)}
@@ -1620,9 +1610,6 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); 
 .features-lyric-word.is-active{background:#ffd93d;border-radius:6px;padding:0 3px}
 .features-status{text-align:center;opacity:.95;font-weight:700;margin:0}
 .features-bar.is-open .features-status{position:sticky;bottom:0;z-index:2;background:#fff8eb;padding:8px 10px;border-radius:14px;box-shadow:0 -2px 8px rgb(47 36 64/.12)}
-.hero-props{position:absolute;inset:0;pointer-events:none;z-index:3}
-.hero-prop{position:absolute;transform:translate(-50%,-50%);font-size:clamp(36px,9vmin,64px);filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}
-.hero-goal{font-size:clamp(70px,18vmin,130px)}
 .stage[data-state="playing"] .features-bar,.stage[data-state="sleeping"] .features-bar{display:none}
 .features-present,.features-stickers-toggle,.features-replay,.features-stop-song,.features-fx-chip,.features-song,.features-prompt{min-height:48px}
 
@@ -1758,7 +1745,6 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
 }
 /* Pet fills the arena; landscape header floats over the sky instead of
    taking a row of the short screen. */
-.hero-pet{height:94%;bottom:2%}
 @media (orientation:landscape) and (max-height:540px){
   .stage .top{position:absolute;top:max(8px,var(--safe-top,0px));left:14px;right:14px;width:auto;margin:0}
   .controls{margin-top:4px;padding:4px 8px 2px}
@@ -1766,48 +1752,16 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
 }
 .features-bar.is-open{background:#fff8eb}
 @media (orientation:landscape) and (max-height:540px){
-  .hero-pet{transition:left .25s ease-out}
-  .stage:has(.features-bar.is-open) .hero-pet{left:calc(50% - 215px)}
+  .stage:has(.features-bar.is-open) .pet-placeholder{transform:translateX(-215px)}
   .stage:has(.features-bar.is-open) .stage-hint{left:calc(50% - 215px)}
 }
-@media (prefers-reduced-motion:reduce){.hero-pet{transition:none}}
 
-/* ---------- QA2 hero/visual fixes (30 Dec 2026) ----------
-   Talk double-image, hero size consistency, landscape overlap/clipped
-   labels/small pet, confetti spill, copy-me prompt/crop. */
-
-/* Mouth fill: opaque, fur-matched (colours set inline per pet), clipped to
-   the same muzzle ellipse as the sing layer it sits under. */
-.hero-mouth-fill{position:absolute;inset:0;opacity:0;pointer-events:none}
-/* Sing/blink canvases differ a few % from idle (dog/cat): stretch layers to
-   the pet box so face landmarks line up instead of letterboxing offset. */
-.hero-layer{object-fit:fill}
-
-/* Consistent hero size: height capped by arena height AND by width via the
-   pet's own aspect (cqw = arena width), so wide Tangelo is never cropped
-   at the edges, tall Clover stands the same height as everyone, ears clear
-   the hint pill, and copy-me's taller arena can't crop the sides/tail. */
+/* Arena is a size container so stage overlays can cap by arena width. */
 .arena{container-type:inline-size}
-.hero-pet{
-  --hero-aspect:0.64;
-  height:min(86%,calc(100% - 68px),calc(90cqw / var(--hero-aspect)));
-  aspect-ratio:var(--hero-aspect);
-  bottom:2%;
-}
 
 /* Confetti lives inside the arena now: it can never spill over the dock,
    buttons or screen edges. */
 .arena .confetti{inset:0;overflow:hidden;border-radius:inherit;z-index:5}
-
-/* Copy-me persistent instruction pill. */
-.hero-copy-prompt{
-  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;
-  max-width:94%;padding:9px 18px;border:3px solid #fff;border-radius:999px;
-  background:rgb(255 255 255/.94);box-shadow:0 5px 0 rgb(47 36 64/.16),var(--lift);
-  font-weight:900;font-size:clamp(.95rem,4.2vw,1.15rem);line-height:1.2;text-align:center;
-  pointer-events:none;
-}
-.hero-copy-prompt span{display:block;color:var(--accent-deep,#d9502f);letter-spacing:.15em}
 
 /* Landscape phones (844x390): side dock instead of a bottom dock eating the
    height. Arena keeps the full height (pet ~300px, not 233), labels stay
@@ -1844,7 +1798,7 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
     top:auto;bottom:12px;left:12px;transform:none;
     animation-name:hint-life-landscape;
   }
-  .stage:has(.features-bar.is-open) .hero-pet{left:50%}
+  .stage:has(.features-bar.is-open) .pet-placeholder{transform:none}
   .stage:has(.features-bar.is-open) .stage-hint{left:12px}
   .stage .mic-notice{
     position:absolute;left:14px;bottom:12px;z-index:6;
@@ -1853,7 +1807,6 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
   }
   .stage .mic-notice.mic-primer span{flex:1 1 100%}
   .stage .mic-notice.mic-primer .chip{flex:1 1 0;min-width:0;white-space:normal}
-  .hero-pet{height:min(92%,calc(100% - 64px),calc(92cqw / var(--hero-aspect)))}
 }
 @keyframes hint-life-landscape{
   0%{opacity:0;transform:translateY(16px) scale(.88)}
@@ -2047,32 +2000,29 @@ body.a11y-big-buttons .games .label { font-size: 0.8rem; }
 }
 
 /* ---------- Garden stage polish (30 Dec 2026) ----------
-   One warm garden for picker -> hero picture -> 3D sculpt, so picking
-   Biscuit no longer swaps a photographic patio for cartoon wallpaper
-   peeking round the canvas. The sculpt canvas is opaque and paints its
-   own room, so CSS works the frame around it (stage backdrop in the
-   top/dock margins, cartoon scenes hidden) plus a soft photographic
-   grade over it: sunlight wash, corner vignette and a contact pool at
-   the feet line (~90% of arena height, where the 3D contact shadow and
-   the hero shadow both sit). Hero pets get the same grade inside
-   .hero-stage, under/over the sprite; picker cards get the same light
-   and a shadow pool under the thumbnail. Everything here is paint-only
+   One warm garden frame for picker -> neutral placeholder -> 3D
+   sculpt, so picking Biscuit no longer swaps a patio for cartoon
+   wallpaper peeking round the canvas. The sculpt canvas is opaque and
+   paints its own room, so CSS works the frame around it (stage
+   backdrop in the top/dock margins, cartoon scenes hidden) plus a
+   soft photographic grade over it: sunlight wash, corner vignette and
+   a contact pool at the feet line (~90% of arena height, where the 3D
+   contact shadow sits). Picker cards get the same light and a shadow
+   pool under the thumbnail. Everything here is paint-only
    (gradients/opacity): no layout, no blend modes, no canvas filter, so
    the frame loop and tap targets are untouched. */
 
 /* Garden backdrop in the margins the arena does not cover: foliage and
-   string-light glow up top, sunlit patio below, matching garden.webp. */
-/* Park + hero keep the garden frame; the room scene gets an interior
-   frame in the 3D room's own tones (cream wall over oak), so the
-   margins no longer promise a garden around an indoor stage. */
-body:has(.stage:not([hidden])[data-view="hero"]),
+   string-light glow up top, sunlit patio below. */
+/* Park keeps the garden frame; the room scene gets an interior frame
+   in the 3D room's own tones (cream wall over oak), so the margins
+   no longer promise a garden around an indoor stage. */
 body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="park"])) {
   background: linear-gradient(#6d9c4c, #e9c48d 62%, #d9a868);
 }
 body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="room"], :not([data-scene]))) {
   background: linear-gradient(#d8c9ab, #b98a58 78%, #96683c);
 }
-.stage[data-view="hero"],
 .stage:is([data-view="sculpt-3d"], [data-view="3d"])[data-scene="park"] {
   background:
     radial-gradient(circle 240px at 86% -30px, rgb(255 226 140 / 0.8), transparent 70%),
@@ -2087,11 +2037,9 @@ body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([
     radial-gradient(circle, rgb(146 124 90 / 0.22) 2px, transparent 3px) 0 0 / 34px 34px,
     linear-gradient(#e2d3b4 0, #d8c9ab 52%, #c9a876 74%, #a87c4c 100%);
 }
-/* The cartoon scenes would peek round the garden frame; the 3D room /
-   hero photo already carries the scene. Hero pets are in the garden in
-   every game, so theirs always hide; a 3D pet's game scenes (gym, show,
-   bath, night) are deliberate environments and keep their peek. */
-.stage[data-view="hero"] .scene,
+/* The cartoon scenes would peek round the garden frame; the 3D room
+   already carries the scene. A 3D pet's game scenes (gym, show, bath,
+   night) are deliberate environments and keep their peek. */
 .stage:is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="room"], [data-scene="park"], :not([data-scene])) .scene { opacity: 0; }
 
 /* Photographic grade over the 3D canvas: warm window light raking in
@@ -2118,39 +2066,6 @@ body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([
 .stage[data-view="3d"] .arena::before { opacity: 1; }
 .stage[data-scene="night"] .arena::before { opacity: 0.5; }
 
-/* Hero garden: a whisper of depth of field on the photo (pet stays
-   sharp), sunlight/vignette under the sprite, foreground shade over
-   the feet so they settle into the rug. */
-.hero-bg { filter: blur(0.6px) saturate(1.06) contrast(1.02) brightness(1.01); }
-.hero-stage::before,
-.hero-stage::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.hero-stage::before {
-  background:
-    radial-gradient(circle 260px at 84% -40px, rgb(255 226 140 / 0.35), transparent 70%),
-    radial-gradient(ellipse 92% 64% at 50% 40%, transparent 60%, rgb(43 30 12 / 0.18) 100%);
-}
-.hero-stage::after {
-  background:
-    radial-gradient(ellipse 70% 26% at -8% 104%, rgb(46 74 28 / 0.28), transparent 70%),
-    radial-gradient(ellipse 70% 26% at 108% 104%, rgb(46 74 28 / 0.28), transparent 70%),
-    linear-gradient(transparent 82%, rgb(74 42 12 / 0.14));
-}
-/* Two-layer contact shadow (tight core + wide pool), centred before the
-   first JS frame and capped so wide arenas do not stretch it. */
-.hero-shadow {
-  width: min(52cqw, 360px);
-  height: max(18px, 5%);
-  transform: translateX(-50%);
-  background:
-    radial-gradient(ellipse 42% 62% at 50% 50%, rgb(52 30 10 / 0.55), transparent 72%),
-    radial-gradient(ellipse, rgb(60 35 10 / 0.42), transparent 70%);
-}
-.hero-pet { filter: drop-shadow(0 14px 16px rgb(74 42 12 / 0.30)); }
 
 /* Picker: same garden light on every card, a shadow pool under the
    thumbnail, and the sculpt card warmed like the stage it opens. */
@@ -2190,7 +2105,7 @@ body:has(.picker:not([hidden])) {
     radial-gradient(circle at 50% 30%, rgb(255 255 255 / 0.95), transparent 62%),
     linear-gradient(#fff, var(--card, #fff) 60%, #eec48d 100%);
 }
-.pet-card img.hero-thumb {
+.pet-card img.pet-thumb {
   object-position: center bottom;
   filter: drop-shadow(0 12px 10px rgb(74 42 12 / 0.28));
 }
@@ -2199,12 +2114,9 @@ body:has(.picker:not([hidden])) {
 @media (max-width: 360px) {
   .pet-card::before { bottom: 47px; width: 62%; }
 }
-/* Landscape phones: keep the patio/rug in frame under the hero pet,
-   widen the vignette so only the far corners darken, and keep the
-   contact pool proportionate in the short arena. */
+/* Landscape phones: widen the vignette so only the far corners
+   darken, and keep the contact pool proportionate in the short arena. */
 @media (orientation: landscape) and (max-height: 540px) {
-  .hero-bg { object-position: center 72%; }
-  .hero-shadow { width: min(44cqw, 320px); }
   .arena::before {
     background:
       radial-gradient(ellipse 36% 9% at 50% 91%, rgb(62 34 10 / 0.30), rgb(62 34 10 / 0.10) 55%, transparent 72%),
@@ -2215,31 +2127,24 @@ body:has(.picker:not([hidden])) {
   .pet-card::before { bottom: 50px; width: 48%; }
 }
 
-/* Reduced motion: no parallax drift, no grade cross-fade. (The global
-   reduced-motion rules already flatten durations; this also parks the
-   garden photo centred instead of offset by the look direction.) */
+/* Reduced motion: no grade cross-fade. */
 @media (prefers-reduced-motion: reduce) {
-  .hero-bg { transform: scale(1.06); transition: none; }
   .arena::before { transition: none; }
 }
-body.a11y-reduced-motion .hero-bg { transform: scale(1.06); }
 body.a11y-reduced-motion .arena::before { transition: none; }
 
 /* Forced colours: photographic shading must not muddy system colours. */
 @media (forced-colors: active) {
   .arena::before,
-  .hero-stage::before,
-  .hero-stage::after,
   .pet-card::before { display: none; }
-  .hero-bg { filter: none; }
 }
 
 /* ---------- PO blockers (30 Dec 2026): face-clear celebrations,
    mic notice layout, landscape pet/More fun ----------
    Star-burst/confetti used to spawn at face centre and cover the eyes
    on arrival/dance (3D burst + particlePose + DOM confetti in JS now
-   fountain/fall beside the pet); the hero fallback burst and DOM
-   pieces get the same treatment here. The mic primer used to sit in
+   fountain/fall beside the pet); DOM pieces get the same treatment
+   here. The mic primer used to sit in
    flow and crush the arena (360x640: arena 148px; 390x844: 287px);
    like the More fun sheet it is now an overlay decision sheet over
    the dock, so the pet stays large. In landscape it overlays the
@@ -2247,13 +2152,6 @@ body.a11y-reduced-motion .arena::before { transition: none; }
    and the More fun toggle is never clipped behind it. The plain
    mic-off notice (no dismiss, so it must not cover the dock) stays
    in flow but as one compact row. */
-.hero-burst{top:36%}
-.hero-burst i{font-size:20px;transform:translate(-50%,-50%);animation:hero-burst-side .95s ease-out forwards}
-@keyframes hero-burst-side{
-  0%{transform:translate(calc(-50% + var(--x)),-50%) scale(.7);opacity:0}
-  25%{opacity:1}
-  100%{transform:translate(calc(-50% + var(--x) * 1.18),calc(-50% + var(--y))) scale(1.05);opacity:0}
-}
 .confetti i{width:8px;height:13px;opacity:.92}
 .confetti i:nth-child(3n){width:9px;height:9px}
 .confetti i:nth-child(4n){width:6px;height:16px}

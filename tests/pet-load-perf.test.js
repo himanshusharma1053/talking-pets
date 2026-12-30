@@ -1,6 +1,6 @@
-// Pet-load performance structure (Builder C): the garden placeholder
+// Pet-load performance structure (Builder C): the neutral placeholder
 // must paint between the synchronous load blocks, intent warming must
-// be deduped, the garden -> living-room swap crossfades inertly, the
+// be deduped, the placeholder -> living-room swap crossfades inertly, the
 // service worker only stale-while-revalidates the large static trees,
 // and the rights/phone gates stay documented honestly. Runtime feel
 // itself is verified in Chromium + on real phones (docs/PERFORMANCE.md),
@@ -32,7 +32,7 @@ test('upgrade yields to paint between parse, polygonise and WebGL blocks', () =>
   assert.ok(upgrade.lastIndexOf('await yieldToPaint()') < createAt, 'yield before WebGL setup');
   // Stale-token checks still guard every stage; fallback untouched.
   assert.ok((upgrade.match(/token !== viewToken/g) ?? []).length >= 3);
-  assert.match(upgrade, /showPlaceholder\(petAtPick\);/, 'hero/emoji fallback kept');
+  assert.match(upgrade, /showPlaceholder\(petAtPick\);/, 'neutral placeholder fallback kept');
   assert.match(upgrade, /performance\.measure\(\s*`talking-pets:pet-load:/);
 });
 
@@ -48,7 +48,7 @@ test('intent warming: hover/focus/touch-down, deduped, retry after failure', () 
   assert.match(app, /if \(generate\) loadSculptModule\(\)/, 'hover sweep cannot polygonise the cast');
 });
 
-test('garden placeholder crossfades inertly, reduced-motion swaps instantly', () => {
+test('neutral placeholder crossfades inertly, reduced-motion swaps instantly', () => {
   assert.match(upgrade, /if \(!reducedMotion\(\)\) \{[\s\S]*?cloneNode\(true\)/);
   assert.match(upgrade, /fadeClone\.style\.pointerEvents = 'none'/);
   assert.match(upgrade, /fadeClone\.setAttribute\('aria-hidden', 'true'\)/);
@@ -59,12 +59,12 @@ test('garden placeholder crossfades inertly, reduced-motion swaps instantly', ()
   assert.ok(upgrade.indexOf('view = real;') < upgrade.indexOf('holder.append(fadeClone)'));
 });
 
-test('service worker: SWR only for vendor + hero-art, sequential precache', () => {
-  assert.match(sw, /const CACHE = 'talking-pets-v26';/);
-  assert.match(sw, /url\.pathname\.includes\('\/vendor\/'\) \|\| url\.pathname\.includes\('\/js\/hero-art\/'\)/);
+test('service worker: SWR only for vendor, no artwork precache', () => {
+  // v27 evicts caches that held the disconnected Muse-generated pictures.
+  assert.match(sw, /const CACHE = 'talking-pets-v27';/);
+  assert.match(sw, /const isStaleWhileRevalidate = \(url\) => url\.pathname\.includes\('\/vendor\/'\);/);
   assert.doesNotMatch(sw, /isStaleWhileRevalidate[\s\S]{0,200}app\.js/, 'app code stays network-first');
-  assert.match(sw, /for \(const url of HERO_ART\) \{\s*try \{\s*await cache\.add\(url\);/);
-  assert.doesNotMatch(sw, /Promise\.allSettled\(HERO_ART/, 'no seven-wide precache burst');
+  assert.doesNotMatch(sw, /hero-art|hero-pet|assets\/pets/, 'no disconnected artwork precached or revalidated');
   assert.match(sw, /runtime-caches/, '3D chain runtime caching still documented');
 });
 
