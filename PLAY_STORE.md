@@ -59,7 +59,7 @@ You already have a Play Console account (Still Launcher is published from it), s
 
 ## 5. Host the privacy policy (you)
 
-Play needs a public web address for it. The text is in `privacy.html`; first replace `[CONTACT EMAIL]` with an address parents can write to. Then turn on GitHub Pages for this repository (**Settings → Pages → Deploy from branch → main**) and the policy will be at `https://himanshusharma1053.github.io/talking-pets/privacy.html`. The same page is inside the app under Grown-ups.
+Play needs a public web address for it. The text is in `privacy.html`; turn on GitHub Pages for this repository (**Settings → Pages → Deploy from branch → main**) and the policy will be at `https://himanshusharma1053.github.io/talking-pets/privacy.html`. The same page is inside the app under Grown-ups.
 
 ## 6. Store forms for a children's app (you, using these answers)
 
