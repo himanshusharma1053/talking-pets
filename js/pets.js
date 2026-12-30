@@ -13,7 +13,7 @@ export const PETS = [
     speech: { pitch: 1.3, rate: 0.92 },
     food: '🐟',
     voice: { wave: 'sawtooth', pitch: 700 },
-    colors: { fur: '#ff9a2b', dark: '#d9620b', belly: '#fff3e0', limb: '#ff9a2b', inner: '#ffb0bd', nose: '#f0647a', iris: '#3fae52' },
+    colors: { fur: '#858b96', dark: '#4b515d', belly: '#f1f0ec', limb: '#858b96', inner: '#c98f9c', nose: '#e9859b', iris: '#3fae52' },
   },
   {
     id: 'dog',
