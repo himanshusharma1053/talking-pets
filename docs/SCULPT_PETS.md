@@ -139,14 +139,16 @@ ported from PR #4, have not been independently verified (record in
 `ASSETS.md`). Do not claim sculpt pets are outside the hero-artwork
 publish gate, and do not use sculpt renders in store screenshots, until
 the owner confirms the position (written advice if needed) and records
-it in `ASSETS.md`. Cautions: (a) keep hero images as visual reference
-for generic species traits only (grey tabby, panda patches, fox tail);
-do not copy any distinctive non-generic element if one is ever
-identified, and do not strip watermarks/Content Seals from the hero
-files themselves; (b) replacing a hero sprite with its sculpt version
-may still be the cleanest exit from the publish gate for that pet, once
-the point above is confirmed — record the swap in `ASSETS.md` when it
-lands. Trademark check for "Talking Pets" remains a separate open item.
+it in `ASSETS.md`. Honestly stated: all six sculpts were deliberately
+modelled to copy their hero pictures (proportions, palette, markings,
+face), not merely inspired by generic species traits, so **Play rights
+for the sculpt cast are unresolved** and the sculpts are not, on
+current evidence, an exit from the publish gate. Cautions: (a) do not
+strip watermarks/Content Seals from the hero files themselves; (b) only
+a written confirmation of the derivative-work position (or redesigning
+the characters without copying the gated pictures) clears a sculpt for
+Play — record whichever happens in `ASSETS.md`. Trademark check for
+"Talking Pets" remains a separate open item.
 
 ## Rollout order
 

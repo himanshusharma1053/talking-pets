@@ -25,11 +25,16 @@ Summary of the hero-artwork position (full detail and gate in `ASSETS.md`):
   artwork (commission / licensed pack / in-code 3D pets). The owner
   confirms the Play declarations match whichever route is taken. See
   `ASSETS.md` for the exact gate wording.
-- Sculpted Biscuit (`js/sculpt.js`): geometry generated in code, no
-  model/image files, and the PR #4 `models/biscuit.glb` binary was not
-  used or shipped — but fur/eye/tap/paint code was ported from PR #4
-  (branch `claude/project-thread-vqfcpi`) and the gated hero puppy image
-  was visual reference. PR #4 authorship/licence and the derivative-work
-  position are unverified, so the sculpt is lower-risk, **not cleared**,
-  and sculpt renders stay out of store screenshots until the owner
-  confirms and records it in `ASSETS.md` (canonical record there).
+- Sculpted pets — all six (`js/sculpt.js` + prim files): geometry
+  generated in code, no model/image files, and the PR #4
+  `models/biscuit.glb` binary was not used or shipped — but fur/eye/
+  tap/paint code was ported from PR #4 (branch
+  `claude/project-thread-vqfcpi`), and **each sculpt deliberately
+  copies its gated hero picture** (proportions, palette, markings,
+  face) with that picture as visual reference. PR #4 authorship/
+  licence and whether the sculpts are derivative works of the gated
+  images are unverified, so the sculpts are lower-risk, **not
+  cleared, and inside the Play publish gate** — they are not a route
+  around it, and sculpt renders stay out of store screenshots until
+  the owner confirms the position in writing and records it in
+  `ASSETS.md` (canonical record there). Play rights are unresolved.

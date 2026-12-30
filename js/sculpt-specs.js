@@ -151,8 +151,8 @@ export const SCULPT_SPECS = deepFreeze({
   bunny: {
     id: 'bunny', name: 'Clover', kind: 'Bunny',
     hero: { idle: 'assets/pets/bunny-idle.webp', aspect: 382 / 900 },
-    paletteSource: 'pets.js (agrees with hero: cream fur, pink inner, blue iris)',
-    palette: { fur: '#f1dfc6', dark: '#dccbb9', belly: '#ffffff', limb: '#f1dfc6',
+    paletteSource: 'pets.js (agrees with hero: near-white fur, pink inner, blue iris)',
+    palette: { fur: '#fdf6ea', dark: '#e9d8bd', belly: '#ffffff', limb: '#fdf6ea',
                inner: '#ff9db5', nose: '#ff7b9a', iris: '#3d9be0', accent: '#ffb3c2' },
     proportions: {
       head: { w: 0.46, h: 0.36, d: 0.40, cy: 0.72 }, // crown excl. ears; ears carry the silhouette
@@ -191,9 +191,9 @@ export const SCULPT_SPECS = deepFreeze({
   panda: {
     id: 'panda', name: 'Dumpling', kind: 'Panda',
     hero: { idle: 'assets/pets/panda-idle.webp', aspect: 563 / 900 },
-    paletteSource: 'pets.js (agrees with hero: white fur, near-black dark/limb, brown iris)',
-    palette: { fur: '#fafaf6', dark: '#25252b', belly: '#fafaf6', limb: '#25252b',
-               inner: '#25252b', nose: '#25252b', iris: '#4a3222', accent: '#f6b8c1' },
+    paletteSource: 'pets.js (agrees with hero: white fur, true-black dark/limb, brown iris)',
+    palette: { fur: '#fafaf6', dark: '#141419', belly: '#fafaf6', limb: '#141419',
+               inner: '#141419', nose: '#141419', iris: '#4a3222', accent: '#f6b8c1' },
     proportions: {
       head: { w: 0.58, h: 0.44, d: 0.48, cy: 0.78 }, // widest head of the cast
       body: { w: 0.52, h: 0.50, d: 0.44, cy: 0.32 },

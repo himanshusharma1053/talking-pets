@@ -173,7 +173,7 @@ test('qa: ducking only when speech starts (no speechSynthesis in Node/Android We
 
 // --- Slice D: moods, surprises, particles, scene/lighting, adaptive DPR ---
 import {
-  MOODS, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose,
+  MOODS, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose, burstPose,
   roomScene, sceneLighting, adaptiveDpr, initialQuality,
 } from '../js/actions.js';
 
@@ -248,6 +248,40 @@ test('qa: particlePose launches, falls, lands and fades deterministically', () =
     assert.equal(particlePose(9, i, 5).opacity, 0);
     assert.equal(particlePose(9, i, -1).opacity, 0);
   }
+});
+
+test('qa: confetti + star burst never cross the face (PO blocker)', () => {
+  // Eyes sit at |x|≈0.43, head half-width ≈1.14: every visible
+  // celebration particle must stay in the side curtains, at any age,
+  // seed or motion setting — arrival/dance must not hide the eyes.
+  for (const seed of [1, 9, 4242]) {
+    for (let i = 0; i < 72; i++) {
+      for (let age = 0; age < 2.2; age += 0.04) {
+        const pose = particlePose(seed, i, age);
+        if (pose.opacity > 0) {
+          assert.ok(Math.abs(pose.x) >= 0.95, `confetti seed=${seed} i=${i} age=${age} x=${pose.x}`);
+          assert.ok(pose.scale <= 0.15, 'confetti pieces stay small');
+        }
+      }
+    }
+    for (let i = 0; i < 18; i++) {
+      for (const motion of [0, 0.5, 1]) {
+        for (let age = 0; age < 1.2; age += 0.03) {
+          const pose = burstPose(seed, i, age, motion);
+          if (pose.opacity > 0) {
+            assert.ok(Math.abs(pose.x) >= 1.0, `burst seed=${seed} i=${i} age=${age} x=${pose.x}`);
+            assert.ok(pose.scale <= 0.35, 'burst sprites stay small');
+            assert.ok(pose.y >= 2.2 && pose.y <= 3.9, 'burst beside the head, not over it');
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(burstPose(5, 3, 0.3, 1), burstPose(5, 3, 0.3, 1), 'burst deterministic');
+  const out = {};
+  assert.equal(burstPose(5, 3, 0.3, 1, out), out, 'burst reuses scratch');
+  assert.equal(burstPose(5, 3, 5, 1).opacity, 0);
+  assert.equal(burstPose(5, 3, -1, 1).opacity, 0);
 });
 
 test('qa: roomScene maps game scenes onto room variants', () => {

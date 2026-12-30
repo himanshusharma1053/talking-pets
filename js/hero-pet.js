@@ -626,8 +626,11 @@ export function createHeroPetView(container, pet) {
     setMouth(v){mouth=clamp01(v);},
     setLook(x,y){look={x:Math.max(-1,Math.min(1,x||0)),y:Math.max(-1,Math.min(1,y||0))};},
     setMood(){}, setSurprise(){}, setRoom(){}, setSceneLighting(){}, setSeason(){},
+    // Side fountains, never over the face (PO blocker: the old radial
+    // burst spawned at face centre and covered the muzzle/eyes).
     burst(kind='mixed'){const b=root.querySelector('.hero-burst');const icons=kind==='hearts'?['💗','💖','✨']:['⭐','✨','🎉'];
-      b.innerHTML=Array.from({length:12},(_,i)=>`<i style="--a:${i*30}deg;--d:${46+Math.random()*42}px">${icons[i%3]}</i>`).join('');
+      b.innerHTML=Array.from({length:12},(_,i)=>{const s=i%2?-1:1;
+        return `<i style="--x:${s*(66+Math.random()*44)}px;--y:${-(26+Math.random()*58)}px">${icons[i%3]}</i>`;}).join('');
       setTimeout(()=>{b.innerHTML='';},950);},
     popIn(){petEl.animate?.([{transform:'translate(-50%,40px) scale(.7)'},{transform:'translate(-50%,-18px) scale(1.05)'},{transform:'translate(-50%,0) scale(1)'}],{duration:620,easing:'cubic-bezier(.2,1.6,.4,1)'});},
     setReducedMotion(v){reduced=v===null?(matchMedia?.('(prefers-reduced-motion: reduce)').matches??false):Boolean(v);},

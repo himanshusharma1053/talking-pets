@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.js';
 import {
   PRIM_SPECS, PLANNED_SCULPT_SPECS, SCULPT_BUDGET, hasSculpt, sculptMetadata,
   shellPlan, buildSculpt, loadSculpts, applySculpt, sculptCacheSize,
-  markingMix, sculptVertexShade, warpSculptPoint,
+  markingMix, sculptVertexShade, warpSculptPoint, lidPose,
 } from '../js/sculpt.js';
 import { SCULPT_BUDGET as CANONICAL_BUDGET } from '../js/sculpt-specs.js';
 import { findPet } from '../js/pets.js';
@@ -109,8 +109,8 @@ test('sculpt: all six hero pets are sculpted; the rest keep the fallback', () =>
 test('sculpt: shell plan is conservative and inside the drawn-triangle budget', () => {
   assert.deepEqual(shellPlan({ cores: 4 }), { shells: 2, cell: 0.095 });
   assert.deepEqual(shellPlan({ cores: 8, memory: 2 }), { shells: 2, cell: 0.095 });
-  assert.deepEqual(shellPlan({ cores: 8, dpr: 2 }), { shells: 6, cell: 0.083 });
-  assert.deepEqual(shellPlan({}), { shells: 4, cell: 0.083 });
+  assert.deepEqual(shellPlan({ cores: 8, dpr: 2 }), { shells: 6, cell: 0.087 });
+  assert.deepEqual(shellPlan({}), { shells: 4, cell: 0.087 });
   // Budget counted as drawn: every shell redraws the skin, so drawn =
   // skin x (shells + 1). Every tier must fit the canonical budget.
   for (const plan of [shellPlan({ cores: 4 }), shellPlan({}), shellPlan({ cores: 8, dpr: 2 })]) {
@@ -311,9 +311,13 @@ test('sculpt: missing paintable regions are seeded from the spec palette', () =>
 
 test('sculpt: marking feather is a soft smoothstep, not a hard ramp', () => {
   assert.equal(markingMix(0), 0.5);
-  assert.ok(markingMix(0.1) > 0.5 && markingMix(0.1) < 0.85,
-    `feathered at 0.1: ${markingMix(0.1)} (old linear ramp gave 0.84+)`);
-  assert.ok(markingMix(-0.1) > 0.15 && markingMix(-0.1) < 0.5);
+  // Narrow feather (PR9: the wider band greyed Dumpling's black):
+  // mostly saturated by 0.1, still a smoothstep, never a hard step.
+  assert.ok(markingMix(0.1) > 0.85 && markingMix(0.1) < 0.97,
+    `feathered at 0.1: ${markingMix(0.1)}`);
+  assert.ok(markingMix(0.03) > 0.55 && markingMix(0.03) < 0.8,
+    `mid-feather at 0.03: ${markingMix(0.03)}`);
+  assert.ok(markingMix(-0.1) > 0.03 && markingMix(-0.1) < 0.2, 'symmetric narrow feather');
   assert.equal(markingMix(1), 1);
   assert.equal(markingMix(-1), 0);
   let prev = -1;
@@ -382,4 +386,121 @@ test('sculpt: eyes vary by species, not one recoloured template', () => {
   assert.ok(fox[0] > fox[1], `Rusty almond ${fox}`);
   assert.ok(bunny[1] > bunny[0], `Clover tall oval ${bunny}`);
   assert.deepEqual(dog, [1, 1], 'Biscuit round');
+});
+
+test('PR9: arms are separate rigid surfaces — raised arms cannot web the belly', () => {
+  // Regression: the fused smooth-min skin gave belly vertices partial
+  // arm weight, so a fully raised arm dragged a bat-wing sheet of
+  // belly up with it on all six pets. Now body/armL/armR are separate
+  // closed surfaces in one geometry; arm vertices are 100% arm joint,
+  // body vertices carry no arm weight, and no triangle spans the seam.
+  for (const id of ['dog', 'cat', 'tangelo', 'bunny', 'panda', 'fox']) {
+    const sculpt = buildSculpt(id, { cell: 0.095 });
+    assert.deepEqual(sculpt.parts.map((p) => p.name), ['body', 'armL', 'armR'], id);
+    assert.ok(sculpt.parts[1].triangles > 500 && sculpt.parts[2].triangles > 500,
+      `${id} closed arm surfaces`);
+    const { position, skinIndex, skinWeight } = sculpt.geometry.attributes;
+    const armJoint = { armL: sculpt.joints.indexOf('armL'), armR: sculpt.joints.indexOf('armR') };
+    let armVerts = 0;
+    for (let v = 0; v < position.count; v++) {
+      for (let slot = 0; slot < 4; slot++) {
+        const joint = skinIndex.getComponent(v, slot);
+        const weight = skinWeight.getComponent(v, slot);
+        if (joint === armJoint.armL || joint === armJoint.armR) {
+          assert.ok(weight === 0 || weight === 1,
+            `${id} vertex ${v} partial arm weight ${weight} (bat-wing source)`);
+          if (weight === 1) armVerts++;
+        }
+      }
+    }
+    assert.ok(armVerts > 400, `${id} rigid arm vertices ${armVerts}`);
+    // Simulate fully raised arms (cheer: +/-2.6 rad pose, ~2.4 rad
+    // from bind) with real skinning maths and measure worst edge
+    // stretch. A webbed skin stretches edges several-fold; separate
+    // rigid arms stretch nothing.
+    const pivots = { [armJoint.armL]: [-0.74, 1.72, 0.05], [armJoint.armR]: [0.74, 1.72, 0.05] };
+    const deltas = { [armJoint.armL]: -2.4, [armJoint.armR]: 2.4 };
+    const posed = new Float32Array(position.count * 3);
+    for (let v = 0; v < position.count; v++) {
+      const p = [position.getX(v), position.getY(v), position.getZ(v)];
+      const out = [0, 0, 0];
+      for (let slot = 0; slot < 4; slot++) {
+        const joint = skinIndex.getComponent(v, slot);
+        const weight = skinWeight.getComponent(v, slot);
+        if (!weight) continue;
+        let q = p;
+        if (pivots[joint]) {
+          const [px, py] = pivots[joint];
+          const cos = Math.cos(deltas[joint]);
+          const sin = Math.sin(deltas[joint]);
+          q = [px + (p[0] - px) * cos - (p[1] - py) * sin,
+            py + (p[0] - px) * sin + (p[1] - py) * cos, p[2]];
+        }
+        for (let axis = 0; axis < 3; axis++) out[axis] += weight * q[axis];
+      }
+      posed.set(out, v * 3);
+    }
+    const index = sculpt.geometry.index.array;
+    const edge = (arr, a, b) => Math.hypot(
+      arr[a * 3] - arr[b * 3], arr[a * 3 + 1] - arr[b * 3 + 1], arr[a * 3 + 2] - arr[b * 3 + 2]);
+    let worst = 0;
+    for (let i = 0; i < index.length; i += 3) {
+      for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+        const rest = edge(position.array, index[i + a], index[i + b]);
+        if (rest > 1e-6) worst = Math.max(worst, edge(posed, index[i + a], index[i + b]) / rest);
+      }
+    }
+    assert.ok(worst < 1.05, `${id} worst edge stretch fully raised: ${worst.toFixed(3)}`);
+    // Paws really do end up raised, belly front stays put.
+    let pawTop = -Infinity;
+    for (let v = 0; v < position.count; v++) {
+      const joint = skinIndex.getComponent(v, 0);
+      if ((joint === armJoint.armL || joint === armJoint.armR)
+        && skinWeight.getComponent(v, 0) === 1) {
+        pawTop = Math.max(pawTop, posed[v * 3 + 1]);
+      }
+    }
+    assert.ok(pawTop > 2.1, `${id} raised paw height ${pawTop.toFixed(2)}`);
+  }
+});
+
+test('PR9: resting eyes fully open, closed lids flat, eyes round; no jaw spikes', () => {
+  // Resting neutral encodes to ~0.9; it must saturate open, not sleepy.
+  assert.ok(lidPose(0.9).upper < -1.1, `resting upper lid ${lidPose(0.9).upper}`);
+  assert.equal(lidPose(0.9).t, 1);
+  assert.ok(lidPose(1).upper < -1.1, 'fully open');
+  // Sleepy mood (~0.5) still half-closes; blink/sleep (~0.05) closes.
+  assert.ok(lidPose(0.5).t > 0.3 && lidPose(0.5).t < 0.75, `sleepy t ${lidPose(0.5).t}`);
+  // Closed lids must quarter-turn over the ball's front (+Z): the old
+  // 0.38/0.18 values only tilted the domes and eyes stayed wide open
+  // in blink/sleep (PR9 QA, sculpt-render --eyes 0.05).
+  assert.ok(lidPose(0.05).upper > 1.3, 'closed upper lid covers the ball');
+  assert.ok(lidPose(0.05).lower < -1.3, 'closed lower lid covers the ball');
+  assert.ok(Math.abs(lidPose(1).upper - -1.18) < 0.01, 'open upper unchanged');
+  assert.ok(Math.abs(lidPose(1).lower - 0.85) < 0.01, 'open lower unchanged');
+  for (const id of ['dog', 'cat', 'tangelo', 'bunny', 'panda', 'fox']) {
+    const model = fakeModel();
+    const sculpt = applySculpt(findPet(id), model, { shells: 2, cell: 0.095 });
+    const eye = model.head.children.find((c) => c.userData.baseScale);
+    const [sx, sy] = eye.userData.baseScale;
+    assert.ok(Math.max(sx, sy) / Math.min(sx, sy) < 1.12, `${id} eye round ${sx}x${sy}`);
+    const tufts = [];
+    model.root.traverse((item) => { if (item.name === 'fur-tuft') tufts.push(item); });
+    // Dumpling/Rusty/Clover: no jaw (or chest) spike tufts at all —
+    // cheek tufts only for Dumpling/Clover, +chest/sprout for Rusty.
+    if (id === 'panda' || id === 'bunny') assert.equal(tufts.length, 2, `${id} cheek tufts only`);
+    if (id === 'fox') assert.equal(tufts.length, 4, 'fox cheek+chest+sprout, no jaw');
+    sculpt.dispose();
+  }
+  // Review colours in the shipped palettes.
+  const luminance = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  };
+  assert.ok(luminance(PRIM_SPECS.bunny.palette['head:fur']) > 0.94, 'Clover near-white');
+  assert.ok(luminance(PRIM_SPECS.bunny.palette['belly:fur']) > 0.92, 'Clover body near-white');
+  assert.ok(luminance(PRIM_SPECS.panda.palette['head:dark']) < 0.1, 'Dumpling black not grey');
+  assert.ok(luminance(PRIM_SPECS.panda.palette['belly:limb']) < 0.1, 'Dumpling arms black');
+  assert.ok(luminance(findPet('bunny').colors.fur) > 0.94, 'Clover pets.js near-white');
+  assert.ok(luminance(findPet('panda').colors.dark) < 0.12, 'Dumpling pets.js black');
 });

@@ -14,8 +14,17 @@
 // the whole chain on the first online 3D/sculpt pick, so later offline
 // picks work; before that first online pick, a sculpt/3D pet falls back
 // to its hero picture / emoji offline (app.js upgradeTo3d).
+//
+// Fetch strategy: network-first for code/markup/styles (a new release
+// is never mixed with last release's modules), stale-while-revalidate
+// only for the two large, rarely-changing trees — vendor/ (three.js,
+// ~2.1MB) and js/hero-art/ (embedded pictures) — so a repeat pet pick
+// does not wait on revalidating megabytes before the pet can load.
+// SWR can serve one stale copy after those trees change; the background
+// revalidation fixes the next visit, and bumping CACHE below (required
+// whenever vendor/ or hero-art changes) fixes it immediately.
 
-const CACHE = 'talking-pets-v25';
+const CACHE = 'talking-pets-v26';
 const SHELL = [
   './',
   'index.html',
@@ -89,10 +98,14 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then(async (cache) => {
       await cache.addAll(SHELL);
-      const results = await Promise.allSettled(HERO_ART.map((url) => cache.add(url)));
-      for (const [i, result] of results.entries()) {
-        if (result.status === 'rejected') {
-          console.warn(`Talking Pets: could not precache ${HERO_ART[i]} for offline use.`, result.reason);
+      // Sequential, not parallel: ~2.3MB of hero art fetched seven-wide
+      // competes with the child's first pet pick for bandwidth and
+      // main-thread time. One at a time, best-effort, shell first.
+      for (const url of HERO_ART) {
+        try {
+          await cache.add(url);
+        } catch (error) {
+          console.warn(`Talking Pets: could not precache ${url} for offline use.`, error);
         }
       }
     }),
@@ -109,17 +122,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const isStaleWhileRevalidate = (url) =>
+  url.pathname.includes('/vendor/') || url.pathname.includes('/js/hero-art/');
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const revalidate = fetch(event.request)
+    .then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+      }
+      return response;
+    });
+  if (isStaleWhileRevalidate(new URL(event.request.url))) {
+    // Serve the saved copy at once; refresh it in the background. With
+    // no saved copy (first pick) this is just the network fetch, and
+    // offline with no copy the fetch rejection stands — app.js keeps
+    // the hero/emoji fallback for exactly that case.
+    event.waitUntil(revalidate.catch(() => null));
+    event.respondWith(
+      caches.match(event.request, { ignoreSearch: true })
+        .then((cached) => cached ?? revalidate),
+    );
+    return;
+  }
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request, { ignoreSearch: true })),
+    revalidate.catch(() => caches.match(event.request, { ignoreSearch: true })),
   );
 });

@@ -851,24 +851,50 @@ export function talkPose(level, age = 0, out = {}, options = {}) {
   return out;
 }
 
-// One confetti/heart particle, analytically (no stored velocity): seeded
+// One confetti particle, analytically (no stored velocity): seeded
 // launch, drag, gravity, flutter. age in seconds; writes into `out`.
+// PO blocker: the old centre launch (x≈0, y≈2.9, z in front of the
+// muzzle) rained straight over the pet's eyes on arrival/dance. Pieces
+// now launch as two side curtains — |x| stays ≥0.95 (eyes sit at
+// |x|≈0.43) for the whole flight, drifting further out as they fall
+// beside the pet to the rug. Smaller, and faded sooner.
 export function particlePose(seed, index, age, out = {}) {
   const life = 1.15 + seededUnit(seed, index, 1) * 0.85;
   const p = age / life;
   out.life = life; out.p = p;
   if (!(age >= 0) || p >= 1) { out.opacity = 0; out.scale = 0; out.x = out.y = out.z = 0; out.rotX = out.rotY = out.rotZ = 0; return out; }
-  const angle = seededUnit(seed, index, 2) * Math.PI * 2;
-  const speed = 0.9 + seededUnit(seed, index, 3) * 1.9;
-  const drag = 1 - Math.exp(-age * 1.7); // horizontal travel eases out
-  out.x = Math.cos(angle) * speed * drag * 0.85 + Math.sin(age * (3 + seededUnit(seed, index, 6) * 4) + index) * 0.09 * p;
-  out.z = 0.55 + Math.sin(angle) * speed * drag * 0.45;
-  out.y = 2.9 + (2.1 + seededUnit(seed, index, 4) * 1.9) * age - 2.35 * age * age;
+  const side = index % 2 ? -1 : 1;
+  const drag = 1 - Math.exp(-age * 1.7); // outward travel eases out
+  out.x = side * (1.08 + seededUnit(seed, index, 2) * 0.85 + drag * (0.35 + seededUnit(seed, index, 3) * 0.45))
+    + Math.sin(age * (3 + seededUnit(seed, index, 6) * 4) + index) * 0.07 * p;
+  out.z = 0.3 + seededUnit(seed, index, 8) * 0.55;
+  out.y = 3.35 + (1.5 + seededUnit(seed, index, 4) * 1.5) * age - 2.35 * age * age;
   if (out.y < 0.06) out.y = 0.06; // settles on the floor/rug, then fades
   const spin = (seededUnit(seed, index, 5) - 0.5) * 11;
   out.rotX = age * spin; out.rotY = age * spin * 0.7 + index; out.rotZ = age * spin * 0.45;
-  out.scale = (0.09 + seededUnit(seed, index, 7) * 0.09) * Math.min(1, p * 7);
-  out.opacity = envelope(p, 0.06, 0.32);
+  out.scale = (0.07 + seededUnit(seed, index, 7) * 0.07) * Math.min(1, p * 7);
+  out.opacity = envelope(p, 0.06, 0.3);
+  return out;
+}
+
+// One heart/star burst sprite, analytically. PO blocker: the burst used
+// to spawn at face centre (y≈2.7, z in front of the muzzle) at up to
+// 0.64 scale, so arrival/dance opened with a cluster over both eyes.
+// Sprites now fountain up BESIDE the head: |x| ≥ 1.0 always (eyes at
+// |x|≈0.43, head half-width ≈1.14), scale ≤0.34, gone within ~1s.
+export function burstPose(seed, index, age, motion = 1, out = {}) {
+  const life = 0.65 + seededUnit(seed, index, 1) * 0.35;
+  const p = age / life;
+  out.life = life; out.p = p;
+  if (!(age >= 0) || p >= 1) { out.opacity = 0; out.scale = 0; out.x = out.y = out.z = 0; out.rot = 0; return out; }
+  const side = index % 2 ? -1 : 1;
+  const m = 0.35 + 0.65 * Math.min(1, Math.max(0, motion));
+  out.x = side * (1.04 + seededUnit(seed, index, 2) * 0.34 + age * (0.5 + seededUnit(seed, index, 3) * 0.55) * m);
+  out.y = 2.6 + seededUnit(seed, index, 4) * 0.55 + age * 1.25 * m - age * age * 0.8;
+  out.z = 0.8;
+  out.scale = (0.2 + seededUnit(seed, index, 5) * 0.14) * Math.min(1, p * 6) * (1 - p * 0.3);
+  out.opacity = envelope(p, 0.1, 0.38);
+  out.rot = (seededUnit(seed, index, 6) - 0.5) * age * 4 * m;
   return out;
 }
 

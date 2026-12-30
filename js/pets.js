@@ -37,7 +37,7 @@ export const PETS = [
     speech: { pitch: 1.4, rate: 0.95 },
     food: '🥕',
     voice: { wave: 'sine', pitch: 1100 },
-    colors: { fur: '#f1dfc6', dark: '#dccbb9', belly: '#ffffff', limb: '#f1dfc6', inner: '#ff9db5', nose: '#ff7b9a', iris: '#3d9be0' },
+    colors: { fur: '#fdf6ea', dark: '#e9d8bd', belly: '#ffffff', limb: '#fdf6ea', inner: '#ff9db5', nose: '#ff7b9a', iris: '#3d9be0' },
   },
   {
     id: 'panda',
@@ -49,7 +49,7 @@ export const PETS = [
     speech: { pitch: 0.85, rate: 0.88 },
     food: '🎋',
     voice: { wave: 'triangle', pitch: 200 },
-    colors: { fur: '#fafaf6', dark: '#25252b', belly: '#fafaf6', limb: '#25252b', inner: '#25252b', nose: '#25252b', iris: '#4a3222' },
+    colors: { fur: '#fafaf6', dark: '#141419', belly: '#fafaf6', limb: '#141419', inner: '#141419', nose: '#141419', iris: '#4a3222' },
   },
   {
     id: 'fox',

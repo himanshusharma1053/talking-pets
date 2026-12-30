@@ -395,3 +395,26 @@ test('snapshot returns shipped art (thumbnail, then idle data URL), never the so
   assert.ok(js.includes('snapshotSrc = art.idle'), 'upgrades to the shipped idle data URL');
   assert.ok(js.includes('snapshot(){return snapshotSrc;}'));
 });
+
+test('PO blockers: mic primer overlays the dock, celebrations clear the face', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const hero = readFileSync(new URL('../js/hero-pet.js', import.meta.url), 'utf8');
+  const po = css.slice(css.indexOf('PO blockers (30 Dec 2026)'));
+  assert.ok(po.length > 500, 'PO CSS block present');
+  // Primer is an overlay sheet (arena/pet keep full height), plain
+  // notice is one compact in-flow row (dock stays usable).
+  assert.match(po, /\.stage \.mic-notice\.mic-primer\{\s*position:absolute/);
+  assert.match(po, /\.stage \.mic-notice:not\(\.mic-primer\)\{\s*flex-direction:row/);
+  // Landscape: primer over the controls column, plain notice narrow
+  // enough to clear the More fun toggle.
+  assert.match(po, /@media \(orientation:landscape\) and \(max-height:540px\)\{[\s\S]*\.mic-notice\.mic-primer\{\s*left:auto;right:10px/);
+  assert.match(po, /width:clamp\(190px,calc\(100vw - 504px\),340px\)/);
+  // DOM confetti falls in the side columns only, drifting outward.
+  assert.match(app, /--x:\$\{left \? 2 \+ Math\.random\(\) \* 14 : 84 \+ Math\.random\(\) \* 14\}%/);
+  assert.doesNotMatch(app, /--x:\$\{Math\.random\(\) \* 100\}%/);
+  // Hero burst fountains beside the face, not radially from its centre.
+  assert.match(hero, /--x:\$\{s\*\(66\+Math\.random\(\)\*44\)\}px/);
+  assert.doesNotMatch(hero, /--a:\$\{i\*30\}deg/);
+  assert.match(po, /@keyframes hero-burst-side/);
+});

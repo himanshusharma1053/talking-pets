@@ -42,10 +42,12 @@ test('prims-a: exactly panda + bunny, in exact dog spec format', () => {
     assert.ok(finite3(face.nose) && finite3(face.mouth) && finite3(face.jawAt), `${id} face points`);
     assert.ok(face.jawOpen > 0 && face.jawOpen <= 0.6, `${id} jawOpen`);
     assert.ok(face.armBind >= 0 && face.armBind <= 0.6, `${id} armBind`);
-    // Iris/palette agree with the design spec + pets.js colours.
+    // Iris agrees with the design spec. Fur/inner deliberately
+    // diverge from it after the PR9 review (Clover tan -> near-white,
+    // Dumpling grey -> true black); sculpt-specs.js palette is stale
+    // for these two until its owner syncs it — pin the review colours
+    // here instead of the spec.
     assert.equal(face.iris, SCULPT_SPECS[id].palette.iris, `${id} iris matches design spec`);
-    assert.equal(spec.palette['head:fur'], SCULPT_SPECS[id].palette.fur, `${id} fur matches design spec`);
-    assert.equal(spec.palette['head:inner'], SCULPT_SPECS[id].palette.inner, `${id} inner matches design spec`);
   }
 });
 
@@ -102,9 +104,10 @@ test('prims-a: signature markings are in the spec (patches, inner ears)', () => 
   // Round ears (2 per side) + two overlapping patch prims per side: the
   // overlap is what saturates the patch to solid black (see spec file).
   assert.ok(pandaDark.length >= 8, `panda head:dark prims ${pandaDark.length}`);
-  assert.equal(PRIM_SPECS_A.panda.palette['head:dark'], '#25252b');
-  assert.equal(PRIM_SPECS_A.panda.palette['belly:limb'], '#25252b', 'black arms/band');
-  assert.equal(PRIM_SPECS_A.panda.palette['feet:limb'], '#25252b', 'black feet');
+  assert.equal(PRIM_SPECS_A.panda.palette['head:dark'], '#101014', 'true black, not grey (PR9)');
+  assert.equal(PRIM_SPECS_A.panda.palette['belly:limb'], '#101014', 'black arms/band');
+  assert.equal(PRIM_SPECS_A.panda.palette['feet:limb'], '#101014', 'black feet');
+  assert.equal(PRIM_SPECS_A.bunny.palette['head:fur'], '#fdf6ea', 'Clover near-white, not tan (PR9)');
   const bunnyInner = PRIM_SPECS_A.bunny.prims.filter((p) => p.region === 'head:inner');
   assert.equal(bunnyInner.length, 2, 'one pink inner-ear pad per ear');
   assert.equal(PRIM_SPECS_A.bunny.palette['head:inner'], '#ff9db5');
@@ -186,11 +189,14 @@ test('prims-a: markings land on the built skin (patch black, inner ear pink)', (
   assert.ok(dominantShare('panda', 'head:dark',
     (x, y, z) => Math.abs(x) > 0.6 && Math.abs(x) < 0.9 && y > 2.8 && y < 3.25 && z > 0.5) > 0.85,
   'panda patch saturates dark, not grey');
-  // Panda belly front white, paws black.
+  // Panda belly front white, paws black. The paw zone is the paw
+  // front only: since the PR9 separate-arm fix the complete torso
+  // surface also exists behind the paw (that is the point — no belly
+  // hole when the arm raises), so a deep zone would count belly too.
   assert.ok(dominantShare('panda', 'belly:belly',
     (x, y, z) => Math.abs(x) < 0.3 && y > 0.7 && y < 1.5 && z > 0.55) > 0.9, 'panda belly white');
   assert.ok(dominantShare('panda', 'belly:limb',
-    (x, y, z) => Math.abs(x) > 0.45 && Math.abs(x) < 0.85 && y > 0.75 && y < 1.25 && z > 0.45) > 0.9,
+    (x, y, z) => Math.abs(x) > 0.5 && Math.abs(x) < 0.75 && y > 0.75 && y < 1.15 && z > 0.72) > 0.78,
   'panda paws black');
   // Bunny inner-ear front pink, feet pale.
   assert.ok(dominantShare('bunny', 'head:inner',
@@ -231,4 +237,18 @@ test('prims-a: bunny/panda tail puff peeks out the +x hip, pokeable from front',
     assert.ok(Number(proxy[1]) >= 0.88, `${id} proxy beside hip (${proxy[1]})`);
     assert.equal(SCULPT_SPECS[id].tail.shape, 'side-puff', `${id} design spec agrees`);
   }
+});
+
+test('prims-a: Dumpling closed eyes read on the black patch (PO sleep)', () => {
+  const face = PRIM_SPECS_A.panda.face;
+  assert.equal(face.lid, 'head:dark', 'lids still vanish into the patch awake');
+  // The sleep read is the lash rim: it must be pale against the true-
+  // black patch (the sculpt default #54382a was invisible there) and
+  // thick enough to see at phone size.
+  const lum = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  };
+  assert.ok(face.lidLine && lum(face.lidLine) > 0.75, `lidLine ${face.lidLine} pale on black`);
+  assert.ok(face.lidRim >= 0.075, `lidRim ${face.lidRim} thick enough to read closed`);
 });

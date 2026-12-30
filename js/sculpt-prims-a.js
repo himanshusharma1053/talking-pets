@@ -32,16 +32,24 @@ const both = (fn) => [-1, 1].map(fn).flat();
 const PANDA = {
   bellyPatch: { rx: 0.62, cy: 1.02, ry: 0.72, strength: 0.9 },
   bounds: { min: [-1.40, -0.08, -1.12], max: [1.40, 4.16, 1.18] },
+  // True black, not grey (PR9 review): the old #25252b washed to
+  // grey under sheen/fresnel/marking feather. #101014 survives the
+  // lighting as black while still modelling.
   palette: {
-    'head:fur': '#fafaf6', 'head:dark': '#25252b', 'head:inner': '#25252b',
+    'head:fur': '#fafaf6', 'head:dark': '#101014', 'head:inner': '#101014',
     'head:belly': '#fafaf6', 'belly:fur': '#fafaf6', 'belly:belly': '#ffffff',
-    'belly:limb': '#25252b', 'feet:limb': '#25252b',
+    'belly:limb': '#101014', 'feet:limb': '#101014',
     'tail:fur': '#fafaf6', 'tail:belly': '#fafaf6',
   },
   face: {
     eye: { x: 0.43, y: 0.95, z: 0.68, r: 0.24 }, // head-local, inside the patch
     iris: '#4a3222', irisGlow: '#c98a5a', lid: 'head:dark', // lids vanish into the patch
-    nose: [0, 0.68, 0.95], noseColor: '#25252b', noseScale: [1.05, 0.9, 1],
+    // …so the closed-eye read comes from the lash line: a soft cream
+    // rim (the default dark brown was invisible on the black patch and
+    // sleep read as eyes simply missing). Awake it sits as a pale
+    // eyelid crease over the iris.
+    lidLine: '#f3e6cf', lidRim: 0.08,
+    nose: [0, 0.68, 0.95], noseColor: '#101014', noseScale: [1.05, 0.9, 1],
     blush: [0.90, 0.48, 0.55], blushOpacity: 0.7, whiskers: 0,
     mouth: [0, 0.42, 0.94],
     jawAt: [0, 0.30, 0.30],
@@ -125,19 +133,17 @@ const PANDA = {
 // on the belly, long feet, white tail puff. Ears carry the silhouette,
 // so bounds run taller than Biscuit's — framing must be checked.
 //
-// Contrast (PO reject: washed out): head:fur/head:inner stay at the
-// design-spec cream/pink, but everything around them deepens — ear
-// outers and head sides ('head:dark'), body ('belly:fur'), arms/flanks
-// ('belly:limb') and feet — so the pale muzzle, belly patch and pink
-// inner ears separate from a deeper cream coat. AO prims below paint
-// the head sides, neck crease and body flanks with those deeper
-// regions, shading the form the way ambient occlusion would.
+// Near-white (PR9 review: the deepened cream read tan). The coat is
+// now white with only a whisper of warm shading in the AO regions
+// (ear outers/head sides, flanks, feet a few percent deeper), so the
+// form models via AO shade, blush and the pink inner ears instead of
+// tan pigment. AO prims below paint those slightly-deeper regions.
 const BUNNY = {
   bounds: { min: [-1.12, -0.08, -1.02], max: [1.32, 5.05, 1.12] }, // +x wider: side tail puff
   palette: {
-    'head:fur': '#f1dfc6', 'head:dark': '#d9b98f', 'head:inner': '#ff9db5',
-    'head:belly': '#fffaf2', 'belly:fur': '#e7cba6', 'belly:belly': '#fffaf2',
-    'belly:limb': '#dcb98e', 'feet:limb': '#e0bf98',
+    'head:fur': '#fdf6ea', 'head:dark': '#f0dfc8', 'head:inner': '#ff9db5',
+    'head:belly': '#ffffff', 'belly:fur': '#faf0dd', 'belly:belly': '#ffffff',
+    'belly:limb': '#f3e3cb', 'feet:limb': '#f6e8d2',
     'tail:fur': '#ffffff', 'tail:belly': '#ffffff',
   },
   face: {

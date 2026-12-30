@@ -2,7 +2,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, blinkInterval, lookTarget, seededUnit, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, idlePose, lagPose, pokePose, dancePose, trampolinePose, talkPose, particlePose, createTalkEnvelope, talkEnvelope, visemePose, morphPose, squashScales, createSecondaryState, stepSecondary, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
+import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, blinkInterval, lookTarget, seededUnit, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, idlePose, lagPose, pokePose, dancePose, trampolinePose, talkPose, particlePose, burstPose, createTalkEnvelope, talkEnvelope, visemePose, morphPose, squashScales, createSecondaryState, stepSecondary, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -154,6 +154,83 @@ const GAME_ZOOM = { swing: 1, catch: 0.6, pop: 0.35, penalty: 0.55, hide: 0.6, b
 
 // Where each part the pet points to in Copy me is: [x, y].
 const PART_AT = { head: [0, 3.2], tummy: [0, 1.25], feet: [0, 0.35] };
+
+// Hat seating overrides per pet (head-local pos/scale), applied in
+// buildPet over the shared defaults. Dumpling (panda) only for now —
+// see the seating note where this is applied.
+export const HAT_SEATS = {
+  panda: {
+    partyhat: { pos: [0.16, 1.7, 0], scale: [1.15, 1.15, 1.15] },
+    crown: { pos: [0, 1.72, 0], scale: [1.25, 1.25, 1.25] },
+    tophat: { pos: [0, 1.74, 0], scale: [1.2, 1.2, 1.2] },
+    cap: { pos: [0, 1.5, 0], scale: [1.12, 1.02, 1.12] },
+    wizard: { pos: [0, 1.7, 0], scale: [1.15, 1.15, 1.15] },
+    flower: { pos: [0.66, 1.6, 0.48], scale: [1.3, 1.3, 1.3] },
+  },
+};
+
+// Cap peak (brim) geometry, cap-group local. PO blocker: the old peak
+// (centre z 0.9, z-radius 0.45, flat) reached z=1.35 at eye height and
+// read as a blue band over the eyes, worst on Dumpling. The peak is now
+// shorter (front z≈1.08), narrower, lifted and tilted up at the front,
+// so its underside stays well above the eye line (head-local y≈0.98)
+// at both the default seat and Dumpling's raised seat.
+export const CAP_PEAK = { pos: [0, 0.1, 0.8], radius: 0.5, scale: [0.88, 0.12, 0.56], tilt: -0.22 };
+export const CAP_SEAT_Y = 1.34; // default cap group height, head-local
+
+// Sculpted paw centres (root space, +x side) and the arm bind each
+// sculpt was skinned in: `bind` is the spec's face.armBind and `out`
+// the per-arm outward delta sculpt.js applySculpt subtracts from it
+// ([left, right]), so the bind rotation of an arm pivot is
+// side * (bind - out[side < 0 ? 0 : 1]). Mirrored from the prim specs
+// (js/sculpt.js, js/sculpt-prims-a.js, js/sculpt-prims-b.js) — pet3d
+// must not import the lazy sculpt chain just to seat the gloves, so
+// keep this table in step if a paw prim or armBind moves.
+export const SCULPT_PAWS = {
+  dog: { paw: [0.43, 1.12, 0.68], bind: 0.35, out: [0.05, 0.01] },
+  cat: { paw: [0.48, 1.06, 0.64], bind: 0.18, out: [-0.1, -0.1] },
+  tangelo: { paw: [0.72, 0.88, 0.42], bind: 0.32, out: [0.02, -0.16] },
+  bunny: { paw: [0.3, 1.0, 0.6], bind: 0.3, out: [-0.07, -0.07] },
+  panda: { paw: [0.57, 0.94, 0.58], bind: 0.35, out: [0.17, 0.17] },
+  fox: { paw: [0.29, 1.02, 0.58], bind: 0.14, out: [-0.03, 0.07] },
+};
+// Shoulder pivots in buildPet (torso space = root space).
+const ARM_PIVOT = [0.74, 1.72, 0.05];
+
+// Where a boxing glove must sit in arm-pivot space to ride ON the
+// sculpted paw. The skin moves a paw vertex by
+// R(current) · R(bind)⁻¹ about the pivot; a glove child of the pivot
+// moves by R(current) about it, so glove-local =
+// R(bind)⁻¹ · (paw − pivot) tracks the paw at every pose angle
+// (guard, punch, bounce). The old shared local (0, −0.76, 0) is the
+// built-in model's paw: on a sculpt it floated outboard and behind
+// the real paw (z 0.05 vs the paw's 0.42–0.68), visibly detached.
+// Returns null for a pet with no sculpt paw on record.
+export function gloveLocalPosition(petId, side) {
+  const spec = SCULPT_PAWS[petId];
+  if (!spec || (side !== -1 && side !== 1)) return null;
+  const bindRot = side * (spec.bind - spec.out[side < 0 ? 0 : 1]);
+  const rel = [side * spec.paw[0] - side * ARM_PIVOT[0], spec.paw[1] - ARM_PIVOT[1], spec.paw[2] - ARM_PIVOT[2]];
+  const cos = Math.cos(-bindRot);
+  const sin = Math.sin(-bindRot);
+  return [cos * rel[0] - sin * rel[1], sin * rel[0] + cos * rel[1], rel[2]];
+}
+
+// Seat both gloves on the sculpted paws (gloves[0] is the left arm's,
+// as pushed in buildPet). Slightly elongated along the arm so the
+// glove swallows the paw instead of perching on its end.
+function seatGlovesOnSculptPaws(model, petId) {
+  const gloves = model?.P?.gloves ?? [];
+  [-1, 1].forEach((side, i) => {
+    const local = gloveLocalPosition(petId, side);
+    if (!local || !gloves[i]) return;
+    gloves[i].position.set(...local);
+    // blob() bakes the 0.3 radius into scale over a unit sphere, so
+    // the elongation multiplies that radius — setting scale to ~1
+    // would inflate the glove to a 2-unit ball.
+    gloves[i].scale.set(0.3 * 1.05, 0.3 * 1.15, 0.3 * 1.05);
+  });
+}
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
@@ -633,11 +710,11 @@ function buildPet(pet) {
   rod(tophat, black, 0.37, 0.64, [0, 0.33, 0]);
   rod(tophat, red, 0.38, 0.12, [0, 0.1, 0]);
 
-  const cap = (wardrobe.head.cap = group(head, [0, 1.25, 0]));
+  const cap = (wardrobe.head.cap = group(head, [0, CAP_SEAT_Y, 0]));
   const denim = matte('#3a86ff');
-  blob(cap, denim, 0.98, [0, 0, 0], [1, 0.55, 1]);
-  blob(cap, denim, 0.5, [0, 0.02, 0.9], [1, 0.12, 0.9]); // peak
-  blob(cap, M.white, 0.07, [0, 0.55, 0]);
+  blob(cap, denim, 0.94, [0, 0, 0], [1, 0.58, 1]);
+  blob(cap, denim, CAP_PEAK.radius, CAP_PEAK.pos, CAP_PEAK.scale, [CAP_PEAK.tilt, 0, 0]); // peak, clear of the eyes
+  blob(cap, M.white, 0.07, [0, 0.5, 0]);
 
   const wizard = (wardrobe.head.wizard = group(head, [0, 1.58, 0]));
   wizard.rotation.z = 0.12;
@@ -654,6 +731,25 @@ function buildPet(pet) {
     blob(flower, matte('#ff7ac3'), 0.15, [Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0], [1, 1, 0.5]);
   }
   blob(flower, yellow, 0.13, [0, 0, 0.06]);
+
+  // Per-pet hat seating. The defaults above fit the built-in head
+  // (crown ≈1.72 head-local, half-width ≈1.03). Dumpling's sculpt head
+  // is wider and taller (skull r 1.14, forehead top ≈1.77 head-local,
+  // round ears at x ±0.94 root), so every hat sank into her crown:
+  // the cap was a blue band across her forehead, the crown only its
+  // tips between her ears, the flower half-buried. Raise each hat to
+  // sit ON that crown (a small sink remains so it reads as worn, not
+  // hovering) and scale it up to her head width. Other pets keep the
+  // defaults until a screenshot says otherwise.
+  const seat = HAT_SEATS[pet.id];
+  if (seat) {
+    for (const [id, { pos, scale }] of Object.entries(seat)) {
+      const item = wardrobe.head[id];
+      if (!item) continue;
+      if (pos) item.position.set(...pos);
+      if (scale) item.scale.set(...scale);
+    }
+  }
 
   // Glasses sit in front of the eyes.
   const shades = (wardrobe.eyes.shades = group(head, [0, 0.98, 0.9]));
@@ -1674,7 +1770,7 @@ function pose(m, v, dt, snap) {
       T.cheek = 1.3;
       for (let i = 0; i < P.confetti.length; i++) {
         const p = (t * 0.7 + i * 0.5) % 1;
-        show(P.confetti[i], (i ? 1 : -1) * 1.5, 2.2 + p * 2.2, 0.8, 0.9, Math.sin(p * Math.PI));
+        show(P.confetti[i], (i ? 1 : -1) * 1.65, 2.2 + p * 2.2, 0.8, 0.62, Math.sin(p * Math.PI));
       }
       break;
     }
@@ -2130,24 +2226,20 @@ function pose(m, v, dt, snap) {
     T.squash += (p < 0.2 ? Math.sin((p / 0.2) * Math.PI) * 0.05 : 0) * motion;
   }
 
-  // Heart/star burst (pooled sprites, deterministic scatter, no allocation).
+  // Heart/star burst (pooled sprites, deterministic scatter, no
+  // allocation). burstPose fountains them beside the head — never over
+  // the eyes (PO blocker: the old face-centre spawn hid the face on
+  // arrival and dance).
   const burstAge = time - v.burstAt;
-  if (burstAge >= 0 && burstAge < 1.15) {
+  if (burstAge >= 0 && burstAge < 1.05) {
     const count = v.reducedMotion ? 7 : P.burst.length;
+    const scratch = v.burstScratch ?? (v.burstScratch = {});
     for (let i = 0; i < count; i++) {
-      const life = 0.75 + seededUnit(v.burstSeed, i, 1) * 0.4;
-      const p = burstAge / life;
-      if (p >= 1) continue;
-      const angle = seededUnit(v.burstSeed, i, 2) * TWO_PI;
-      const speed = (0.7 + seededUnit(v.burstSeed, i, 3) * 1.5) * (0.35 + 0.65 * motion);
+      burstPose(v.burstSeed, i, burstAge, motion, scratch);
+      if (scratch.opacity <= 0) continue;
       const item = P.burst[(i + v.burstKind) % P.burst.length];
-      show(item,
-        T.x + Math.cos(angle) * speed * burstAge,
-        T.y + 2.7 + Math.sin(angle) * speed * 0.55 * burstAge + burstAge * 1.1 - burstAge * burstAge * 1.6,
-        1.05,
-        (0.34 + seededUnit(v.burstSeed, i, 4) * 0.3) * Math.min(1, p * 5) * (1 - p * 0.35),
-        envelope(p, 0.12, 0.45));
-      item.material.rotation = (seededUnit(v.burstSeed, i, 5) - 0.5) * burstAge * 5 * motion;
+      show(item, T.x + scratch.x, T.y + scratch.y, scratch.z, scratch.scale, scratch.opacity);
+      item.material.rotation = scratch.rot;
     }
   }
 
@@ -2161,7 +2253,9 @@ function pose(m, v, dt, snap) {
     for (let i = 0; i < P.confettiCount; i++) {
       if (i < count) {
         particlePose(v.burstSeed, i, confettiAge, scratch);
-        dummy.position.set(T.x + scratch.x * (0.35 + 0.65 * motion), T.y + scratch.y, scratch.z);
+        // No motion shrink on x: particlePose's side curtains must stay
+        // clear of the face even under reduced motion.
+        dummy.position.set(T.x + scratch.x, T.y + scratch.y, scratch.z);
         dummy.rotation.set(scratch.rotX, scratch.rotY, scratch.rotZ);
         dummy.scale.setScalar(Math.max(0.0001, scratch.scale * scratch.opacity));
       } else {
@@ -2878,6 +2972,24 @@ function buildRoom() {
 const KEY_WARM = new THREE.Color('#ffbe78');
 const KICKER_WARM = new THREE.Color('#ffd9b0');
 const FOG_DEEPEN = new THREE.Color('#b49b74');
+const FOG_SKY = new THREE.Color('#a9cfe8'); // outdoor day fog leans sky-blue, not grey-green
+
+// Fog per scene. Indoors the near fog (13–30) plus the warm deepen
+// lets the room edges fall away behind the pet. Outdoors that same
+// fog greyed the whole garden: game zoom puts the camera 15–20 units
+// from the pet (swing furthest, Clover's tall frame further still),
+// so the pet itself sat a third of the way into a tan-grey fog and
+// the blue sky/trees washed to grey-green. Park/pitch therefore get
+// the restored 17–36 range and NO deepen; in day mode the fog colour
+// also leans toward sky blue (`sky` lerp) instead of the grey-green
+// base tint, so Clover (cream) and Coco (dark) both stay readable
+// against a blue sky instead of a grey one. Night never deepens
+// (the night fog is already deep blue) and never sky-lerps.
+export function stageFog(sceneName, mode = 'day') {
+  const { variant } = roomScene(sceneName);
+  if (variant === 'park') return { near: 17, far: 36, deepen: 0, sky: mode === 'day' ? 0.55 : 0 };
+  return { near: 13, far: 30, deepen: mode === 'night' ? 0 : 0.32, sky: 0 };
+}
 
 // Dress the room for a scene name and light it for a time of day / season.
 function applyRoom(room, sceneName, mode, season, rig) {
@@ -2895,9 +3007,10 @@ function applyRoom(room, sceneName, mode, season, rig) {
   room.wall.material.map = variant === 'park' ? room.tex.sky : variant === 'bath' ? room.tex.tile : room.tex.wallpaper;
   room.wall.material.needsUpdate = true;
   // Wall tint multiplies the (already deepened) wallpaper/sky/tile map.
-  // Park gets a slight deepen too, so the garden sky edges a pale pet.
+  // Park stays untinted white: the old '#e8e4da' multiply greyed the
+  // sky texture on top of the fog (the hills/trees edge a pale pet).
   room.wall.material.color.set(sceneName === 'gym' ? '#b9c0e4' : sceneName === 'show' ? '#7d4f57'
-    : variant === 'park' ? '#e8e4da' : variant === 'bath' ? '#dfe9e6' : '#f3ead8');
+    : variant === 'park' ? '#ffffff' : variant === 'bath' ? '#dfe9e6' : '#f3ead8');
   room.shaft.visible = indoorish && variant !== 'bath';
   // Backdrop pool indoors; outdoors the deepened sky/hills do the job.
   // Stronger the paler the pet, gentler at night (wall already dark).
@@ -2924,10 +3037,16 @@ function applyRoom(room, sceneName, mode, season, rig) {
   rig.fill.intensity = light.fillIntensity * S.fillIntensity;
   rig.hemi.intensity = light.hemiIntensity * S.hemiIntensity;
   rig.scene.environmentIntensity = light.envIntensity * S.envIntensity;
-  // Fog/background a shade deeper and warmer than the base value, so the
-  // room edges fall away instead of glowing pale around the pet.
+  // Fog/background per scene (stageFog): indoors a shade deeper and
+  // warmer than the base value, so the room edges fall away instead
+  // of glowing pale around the pet; outdoors no deepen and a later
+  // onset, so the garden and the pet stay their own colours.
+  const fog = stageFog(sceneName, mode);
+  rig.scene.fog.near = fog.near;
+  rig.scene.fog.far = fog.far;
   rig.scene.fog.color.set(light.fog);
-  if (mode !== 'night') rig.scene.fog.color.lerp(FOG_DEEPEN, 0.32);
+  if (fog.deepen > 0) rig.scene.fog.color.lerp(FOG_DEEPEN, fog.deepen);
+  if (fog.sky > 0) rig.scene.fog.color.lerp(FOG_SKY, fog.sky);
   rig.scene.background.copy(rig.scene.fog.color);
   rig.renderer.toneMappingExposure = light.exposure;
   room.lampLight.intensity = indoorish ? light.lampIntensity : 0;
@@ -2981,7 +3100,7 @@ function createScene(pet, light, renderer = null, options = {}) {
   let room = null;
   let rig = null;
   if (withRoom) {
-    scene.fog = new THREE.Fog('#cbb894', 13, 30); // nearer depth falloff, hides room edges
+    scene.fog = new THREE.Fog('#cbb894', 13, 30); // indoor start; applyRoom sets per-scene fog (stageFog)
     scene.background = new THREE.Color('#cbb894'); // snapshot composites the room
     room = buildRoom();
     scene.add(room.group);
@@ -3025,6 +3144,9 @@ function createScene(pet, light, renderer = null, options = {}) {
     } else {
       model = mergeSculptModel(model, sculpt, pet);
     }
+    // Boxing gloves ride the sculpted paws, not the built-in paw spot
+    // they were built at (see gloveLocalPosition).
+    if (model.sculpted) seatGlovesOnSculptPaws(model, pet.id);
   }
   // Soften the material environment (sculpt fur included — its shader is
   // sculpt.js's, but how much white studio light it drinks is the stage's

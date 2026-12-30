@@ -411,13 +411,41 @@ async function loadSculptFor(petToLoad, pet3d) {
   }
   throw new Error(`no sculpt available for ${petToLoad.id} (${petToLoad.name})`);
 }
-function warmPet(id) {
+// Let the placeholder actually paint (and bounce) between the heavy
+// synchronous blocks of a pet load — parsing three.js, polygonising a
+// sculpt, compiling WebGL shaders. Those blocks cannot be chunked from
+// here (they live in pet3d.js/sculpt.js), but yielding to paint around
+// each one stops them stacking into one long freeze, and the garden
+// placeholder stays alive until the living-room swap. The timeout arm
+// keeps a hidden/backgrounded tab (where rAF never fires) from hanging
+// the load forever.
+const yieldToPaint = () => new Promise((resolve) => {
+  let done = false;
+  const finish = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(() => requestAnimationFrame(finish));
+  setTimeout(finish, 120);
+});
+
+// Warming is triggered by several intent signals (hover, focus,
+// touch-down); do the work once per pet. A failed warm clears the mark
+// so the next signal — or the pick itself — retries.
+const warmedPets = new Set();
+const sculptWarmedPets = new Set();
+function warmPet(id, { generate = false } = {}) {
+  const alreadyWarmed = warmedPets.has(id);
+  if (alreadyWarmed && (!generate || sculptWarmedPets.has(id))) return;
+  warmedPets.add(id);
+  if (generate) sculptWarmedPets.add(id);
   const p = findPet(id);
-  const warmFailed = (what) => (error) => warnOnce(
-    `warm:${what}:${error?.message ?? error}`,
-    `Talking Pets: warming ${what} failed; it will retry when the pet is chosen.`,
-    error,
-  );
+  const warmFailed = (what) => (error) => {
+    warmedPets.delete(id);
+    sculptWarmedPets.delete(id);
+    warnOnce(
+      `warm:${what}:${error?.message ?? error}`,
+      `Talking Pets: warming ${what} failed; it will retry when the pet is chosen.`,
+      error,
+    );
+  };
   if (isSculptPet(p)) {
     loadPet3d().catch((error) => { pet3dModule = null; warmFailed('the 3D module')(error); });
     // Fetch the sculpt module on touch-down, but defer generation to
@@ -425,13 +453,16 @@ function warmPet(id) {
     // must not jank the bounce-and-choose beat. If the child picks the
     // pet before idle fires, upgradeTo3d generates then, behind the
     // hero placeholder; the geometry cache makes the second call free.
-    loadSculptModule()
+    // Hover/focus only fetch modules and art: sweeping a mouse across
+    // the grid must not polygonise all six sculpts. Generation is
+    // touch-down only (generate), still deferred to idle time.
+    if (generate) loadSculptModule()
       .then((mod) => {
-        const generate = () => {
+        const generateSculpt = () => {
           Promise.resolve(mod.loadSculpts?.([p.id])).catch(warmFailed('the sculpt'));
         };
-        if (window.requestIdleCallback) requestIdleCallback(generate, { timeout: 1500 });
-        else setTimeout(generate, 300);
+        if (window.requestIdleCallback) requestIdleCallback(generateSculpt, { timeout: 1500 });
+        else setTimeout(generateSculpt, 300);
       })
       .catch((error) => { sculptModule = null; warmFailed('the sculpt module')(error); });
     loadHeroArt(p.id).catch(warmFailed('hero art'));
@@ -444,9 +475,19 @@ function warmPet(id) {
     loadPet3d().catch((error) => { pet3dModule = null; warmFailed('the 3D module')(error); });
   }
 }
+// Intent signals, earliest first: hover/focus give desktop and keyboard
+// users a head start of seconds; touch-down is the last chance before
+// the bounce-and-choose beat. warmPet dedupes, so firing all three for
+// one card costs nothing. Nothing warms for a card nobody approached.
+for (const intent of ['pointerover', 'focusin']) {
+  $('pet-grid').addEventListener(intent, (e) => {
+    const card = e.target.closest('[data-pet]');
+    if (card) warmPet(card.dataset.pet);
+  });
+}
 $('pet-grid').addEventListener('pointerdown', (e) => {
   const card = e.target.closest('[data-pet]');
-  if (card) warmPet(card.dataset.pet);
+  if (card) warmPet(card.dataset.pet, { generate: true });
 });
 
 $('pet-grid').addEventListener('click', (e) => {
@@ -569,10 +610,46 @@ function restorePose(targetView) {
 // has a working pet; a later pick may retry the download.
 async function upgradeTo3d(token, petAtPick) {
   try {
-    const pet3d = await loadPet3d();
-    const sculpt = isSculptPet(petAtPick) ? await loadSculptFor(petAtPick, pet3d) : null;
+    // Fetch/parse in the background while the garden placeholder paints
+    // and the arrival bounce plays; only the unavoidable synchronous
+    // blocks (module evaluation, sculpt polygonising, WebGL setup) run
+    // on the main thread, each separated by a yield to paint so the
+    // placeholder never freezes for their sum. Marks feed the real-phone
+    // check in docs/PERFORMANCE.md (performance.getEntriesByType).
+    attempt(() => performance.mark(`tp-placeholder-${token}`));
+    const pet3dPromise = loadPet3d();
+    const sculptModulePromise = isSculptPet(petAtPick) ? loadSculptModule() : null;
+    // A failed sculpt fetch is reported by loadSculptFor below, which
+    // awaits the same cached promise; this arm only stops an unhandled
+    // rejection while the placeholder is still painting.
+    sculptModulePromise?.catch(() => null);
+    await yieldToPaint();
+    const pet3d = await pet3dPromise;
     if (token !== viewToken) return; // changed pet while loading
+    await yieldToPaint(); // placeholder animates before polygonising
+    const sculpt = isSculptPet(petAtPick) ? await loadSculptFor(petAtPick, pet3d) : null;
+    if (token !== viewToken) return;
+    await yieldToPaint(); // and again before WebGL setup/shader compile
+    if (token !== viewToken) return;
     const oldView = view;
+    // Snapshot the garden placeholder for a short crossfade into the
+    // 3D living room, so the scene change is a fade, not a jump cut.
+    // The clone is inert (no taps, hidden from AT, ids stripped) and is
+    // removed on transitionend or a timeout, whichever comes first;
+    // reduced-motion users keep the instant swap.
+    let fadeClone = null;
+    if (!reducedMotion()) {
+      const heroStage = holder.querySelector('.hero-stage');
+      if (heroStage) {
+        fadeClone = heroStage.cloneNode(true);
+        fadeClone.removeAttribute('id');
+        for (const el of fadeClone.querySelectorAll('[id]')) el.removeAttribute('id');
+        fadeClone.setAttribute('aria-hidden', 'true');
+        fadeClone.style.pointerEvents = 'none';
+        fadeClone.style.zIndex = '3';
+        fadeClone.style.transition = 'opacity 360ms ease-out';
+      }
+    }
     // Paint applied to the placeholder (or saved earlier) rides over.
     const paint = { ...savedPaint(petAtPick.id), ...(attempt(() => oldView?.getPaint?.()) ?? {}) };
     // Dispose the placeholder first, in the same beat: the hero view's
@@ -596,6 +673,15 @@ async function upgradeTo3d(token, petAtPick) {
     }
     view = real;
     stage.dataset.view = real.viewKind ?? (sculpt ? 'sculpt-3d' : '3d');
+    attempt(() => performance.measure(
+      `talking-pets:pet-load:${petAtPick.id}`, `tp-placeholder-${token}`));
+    if (fadeClone && token === viewToken) {
+      holder.append(fadeClone);
+      const removeFade = () => fadeClone.remove();
+      fadeClone.addEventListener('transitionend', removeFade, { once: true });
+      setTimeout(removeFade, 500); // transitionend may never fire if hidden
+      requestAnimationFrame(() => { fadeClone.style.opacity = '0'; });
+    }
     attempt(() => view.setOutfit(outfit));
     attempt(() => view.setPaint(paint));
     attempt(() => view.setTicker(tick));
@@ -1590,13 +1676,18 @@ function clearConfetti() {
 function throwConfetti(count = 40) {
   if (reducedMotion()) return; // celebration without the rain, if asked
   const box = $('confetti');
+  // Side curtains only (PO blocker): pieces used to fall across the
+  // whole arena, straight over the pet's eyes on arrival/dance. They
+  // now fall in the outer columns (eyes sit around 38–62% of the
+  // arena width) with a small outward drift, never crossing the face.
   box.innerHTML = Array.from({ length: Math.min(70, Math.max(0, count)) }, (_, i) => {
+    const left = i % 2 === 0;
     const style = [
-      `--x:${Math.random() * 100}%`,
+      `--x:${left ? 2 + Math.random() * 14 : 84 + Math.random() * 14}%`,
       `--color:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]}`,
       `--time:${1.6 + Math.random() * 1.4}s`,
       `--wait:${Math.random() * 0.5}s`,
-      `--drift:${Math.random() * 120 - 60}px`,
+      `--drift:${(left ? -1 : 1) * Math.random() * 26}px`,
       `--spin:${Math.random() * 1440 - 720}deg`,
     ].join(';');
     return `<i style="${style}"></i>`;

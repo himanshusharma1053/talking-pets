@@ -40,6 +40,8 @@ test('every spec is complete and passes the shared validator', () => {
 });
 
 test('palettes match pets.js (Miso grey/blue in both)', () => {
+  // PR9 review colours (Clover near-white, Dumpling true black) are
+  // synced across pets.js, the prim palettes and sculpt-specs.js.
   for (const spec of specs) {
     const pet = PETS.find((p) => p.id === spec.id);
     assert.equal(spec.paletteConflict, undefined, spec.id);
@@ -47,6 +49,8 @@ test('palettes match pets.js (Miso grey/blue in both)', () => {
       assert.equal(spec.palette[k], pet.colors[k], `${spec.id}.${k}`);
     }
   }
+  assert.equal(PETS.find((p) => p.id === 'bunny').colors.fur, '#fdf6ea');
+  assert.equal(PETS.find((p) => p.id === 'panda').colors.dark, '#141419');
 });
 
 test('cute-not-scary guardrails hold for every pet', () => {

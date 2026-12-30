@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { STAGE_LIGHTING, palePetAmount } from '../js/pet3d.js';
+import { STAGE_LIGHTING, palePetAmount, stageFog } from '../js/pet3d.js';
 import { sceneLighting } from '../js/actions.js';
 import { findPet } from '../js/pets.js';
 
@@ -67,7 +67,11 @@ test('stage: backdrop pool separates pale pets indoors, garden deepens outdoors'
   assert.match(pet3d, /room\.halo\.visible = indoorish/, 'halo indoors only');
   assert.match(pet3d, /0\.2 \+ 0\.3 \* \(rig\.pale/, 'halo strength follows paleness');
   assert.match(pet3d, /rimBoost = 1 \+ 0\.55 \* \(rig\.pale/, 'rim boost follows paleness');
-  assert.match(pet3d, /new THREE\.Fog\('#cbb894', 13, 30\)/, 'nearer, warmer fog for depth');
+  // Fog is per-scene now: near/warm indoors, restored 17–36 with no
+  // deepen outdoors (the old single range greyed the garden games).
+  assert.deepEqual(stageFog('room', 'day'), { near: 13, far: 30, deepen: 0.32, sky: 0 }, 'indoor depth fog');
+  assert.deepEqual(stageFog('park', 'day'), { near: 17, far: 36, deepen: 0, sky: 0.55 }, 'outdoor fog does not grey');
+  assert.deepEqual(stageFog('pitch', 'day'), stageFog('park', 'day'), 'football is outdoors too');
 });
 
 test('stage: CSS room/park frames match the 3D scenes, grade is directional', () => {

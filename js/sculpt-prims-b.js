@@ -241,7 +241,7 @@ const TANGELO = catSpec({
   iris: '#8a4b12', irisGlow: '#ffcf8a',
   eyeR: 0.255, // biggest eyes of the cast, but no longer oversized (PO)
   mouthScale: 1.14, // her mouth read small next to the cast (PO)
-  irisCap: 0.8, // white crescent round the iris, less marble
+  irisCap: 0.98, // large dark round eye: pupil+iris fill the disc
   pawsUp: false,
   tailTipRegion: 'tail:belly',
 });
@@ -288,7 +288,7 @@ const RUSTY = {
     eye: { x: 0.40, y: 0.90, z: 0.64, r: 0.235 },
     iris: '#d08a12', irisGlow: '#c97a1e', lid: 'head:fur',
     pupilRatio: 0.62, glowStrength: 0.35, eyeGloss: 0.3, glintScale: 0.75,
-    lidRim: 0.045, lidOpen: -0.16, lidLine: '#7a4a30', irisCap: 0.76,
+    lidRim: 0.045, lidOpen: -0.06, lidLine: '#7a4a30', irisCap: 0.94,
     nose: [0, 0.68, 0.95], noseColor: '#2a1d1b', noseScale: [0.78, 0.72, 0.85],
     // Blush (PO: clownish): soft and small on the cream ruff, riding
     // further out/down the cheek.
