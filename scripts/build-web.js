@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'www');
-const FILES = ['index.html', 'privacy.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'js', 'vendor', 'sounds', 'icons'];
+const FILES = ['index.html', 'privacy.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'js', 'vendor', 'sounds', 'icons', 'models'];
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);

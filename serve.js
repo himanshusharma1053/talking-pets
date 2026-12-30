@@ -14,6 +14,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.wav': 'audio/wav',
+  '.glb': 'model/gltf-binary',
   '.webmanifest': 'application/manifest+json',
 };
 

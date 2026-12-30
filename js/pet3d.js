@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { ACTIONS, CUES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape } from './actions.js';
+import { applySculpt } from './sculpt.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -806,12 +807,14 @@ function buildPet(pet) {
   for (const ear of ears) ear.userData.rest = ear.rotation.z;
   for (const cheek of cheeks) { cheek.userData.rest = cheek.scale.clone(); cheek.userData.restY = cheek.position.y; }
 
-  return {
+  const model = {
     root, props, head, torso, armL, armR, tail, eyes, pupils, mouth, smile, tongue, teeth, noseMesh, whiskers,
     cream, wardrobe, bath, P, ears, cheeks, paintable, meal, crumbs, glass, milk, moustache,
     bathEntries: Object.entries(bath), // precomputed: no Object.entries per frame
     hideable: [...props.children, ...stars, ...gloves, ...crumbs, ...washing, cream, meal, glass, moustache],
   };
+  model.sculpt = applySculpt(pet, model) || null;
+  return model;
 }
 
 // Work out where every part should be for the current activity, then ease towards it.
@@ -1679,6 +1682,7 @@ function pose(m, v, dt, snap) {
   m.mouth.position.y = 0.4 - shape.jaw;
   m.tongue.visible = open > 0.22;
   for (const tooth of m.teeth) tooth.visible = open > 0.3;
+  m.sculpt?.update(S);
 }
 
 // A soft dark patch under the pet, so it looks planted on the floor.
@@ -1840,6 +1844,7 @@ export function createPetView(container, pet) {
   const onMotionChange = (event) => { v.reducedMotion = event.matches; };
   motionQuery?.addEventListener?.('change', onMotionChange);
   const raycaster = new THREE.Raycaster();
+  model.sculpt?.feel(raycaster);
 
   // kind: 0 = mixed stars/hearts/sparkles, 1 = hearts first, 2 = sparkles first.
   function startBurst(kind = 0, delay = 0) {
@@ -1899,7 +1904,9 @@ export function createPetView(container, pet) {
     last = now;
     if (++frames === 60) {
       const average = (now - since) / frames;
-      if (average > 22 && sharpness > 1) {
+      if (average > 22 && model.sculpt?.thin()) {
+        // A thinner coat first: it is hardly noticed, and frees the most time.
+      } else if (average > 22 && sharpness > 1) {
         sharpness = Math.max(1, sharpness - 0.25);
         renderer.setPixelRatio(sharpness);
         resize();
@@ -1960,6 +1967,13 @@ export function createPetView(container, pet) {
       const rect = canvas.getBoundingClientRect();
       const point = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(point, camera);
+      if (model.sculpt) {
+        const region = model.sculpt.regionAt(raycaster);
+        if (!region) return null;
+        model.paintable[region].color.set(color);
+        painted[region] = color;
+        return region;
+      }
       for (const hit of raycaster.intersectObject(model.root, true)) {
         const region = hit.object.userData.paint; // eyes, nose and the like have none: look behind them
         let shown = Boolean(region);
@@ -2034,7 +2048,8 @@ export function createPetView(container, pet) {
         }
         if (zone && shown) return zone;
       }
-      return null;
+      // The sculpted skin reaches a little past the simple shapes.
+      return model.sculpt?.regionAt(raycaster)?.split(':')[0] ?? null;
     },
     step,
     dispose() {

@@ -77,6 +77,8 @@ npm test
 
 - `js/pets.js` — the pets: name, voice pitch, colours.
 - `js/pet3d.js` — builds each pet's 3D model and animates it.
+- `js/sculpt.js` — sculpted, furry pets: draws `models/*.glb` on the same joints `pet3d.js` animates. So far only Biscuit has one; the others use the built-in shapes.
+- `models/biscuit.glb` — Biscuit's body. It is original work, made by `tools/build_biscuit.py` (needs `pip install numpy scikit-image fast-simplification`); edit the shapes or colours there and run it again.
 - `js/actions.js` — the buttons and pokes: how long each lasts and what the pet says.
 - `js/speech.js` — the pet speaking its lines.
 - `js/games.js` — the rules of the mini-games.

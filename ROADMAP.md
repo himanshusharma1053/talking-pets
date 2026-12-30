@@ -50,6 +50,7 @@ The pets are built in code from simple shapes. That gets to "nice plush toy" and
 
 - **Commission** a character artist for one hero pet first (roughly 300 to 1,500 USD for a rigged, animated game character), then the rest once the style is right.
 - **Or license** a ready-made animated animal pack from an asset store, checking the licence allows a published app.
+- **Being tried:** Biscuit now has a sculpted, furry body made by a script (`tools/build_biscuit.py`), with a real jaw, eyelids and joints. If it runs well on phones, the other pets can follow the same way at no cost.
 - The app can load these as standard `.glb` files in place of the built-in models; the animation and game code stays.
 
 Sound: taps, pops, punches, bells and jingles are now recordings (Kenney, CC0). Still generated in the app: the burp, toot, boing, munching, slurping and snoring, which need a cartoon sound pack. Also worth doing: a recorded child-friendly voice actor for the pet's lines in place of the device's speech voice. Any audio added needs a licence that allows publishing it in an app.
