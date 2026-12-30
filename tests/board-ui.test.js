@@ -216,3 +216,66 @@ test('reaction race: click trailing a pointerdown tap is ignored', () => {
   assert.equal(shouldIgnoreReactionClick(1000, 2000), false);
   assert.equal(shouldIgnoreReactionClick(null, 1100), false);
 });
+
+// ---------- Sideways / small-portrait layout (Builder A, 30 Dec 2026) ----------
+// CSS-string pins: the Chromium screenshot pass verifies pixels; these
+// stop a future edit silently reverting to the squeezed 430px column
+// layout (Four ~150px, Ladders squares ~26px at 844x390).
+
+import { readFileSync } from 'node:fs';
+import { BOARD_CSS } from '../js/board-ui.js';
+
+test('landscape: board beside a side column, sized by viewport height', () => {
+  assert.match(BOARD_CSS, /grid-template-columns:minmax\(280px,360px\) minmax\(0,1fr\)/);
+  assert.match(BOARD_CSS, /\.board-body>\.board-four[\s\S]*?grid-column:2;grid-row:1\/-1/);
+  // Four in a Row: ~286px wide at 390px tall (40px slots), not ~150px.
+  // Caps MUST carry the .board-body> prefix: the board-column rule sets
+  // width:100% at (0,2,0), so a bare-class cap (0,1,0) loses to it and
+  // the board renders 406px wide, bottom past the viewport (QA P1).
+  assert.match(BOARD_CSS, /\.board-body>\.board-four\{width:min\(420px,100%,calc\(100dvh - 104px\)\)/);
+  // Ladders/Pet Race track: ~353px (55px squares), Roll in side column.
+  assert.match(BOARD_CSS, /\.board-body>\.board-track\{width:min\(520px,100%,calc\(\(100dvh - 96px\)\*1\.2\)\)/);
+  assert.match(BOARD_CSS, /\.board-body>\.board-cards\{width:min\(440px,100%,calc\(\(100dvh - 96px\)\*1\.04\)\)/);
+  assert.match(BOARD_CSS, /\.board-body>\.board-grid-ttt\{width:min\(360px,100%,calc\(100dvh - 96px\)\)/);
+  // Columns must be minmax(0,1fr): plain 1fr floors at the drop
+  // button's ~44px min-content, overflowing a height-capped board.
+  assert.match(BOARD_CSS, /\.board-four\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  // No bare-class width cap may reappear in the landscape block.
+  const landscape = BOARD_CSS.slice(BOARD_CSS.indexOf('orientation:landscape'));
+  assert.doesNotMatch(landscape, /(^|[\s}])\.board-(four|track|cards|grid-ttt)\{width:/m);
+  assert.match(BOARD_CSS, /\.board-body:has\(>\.board-dice\)>\.board-roll/);
+  assert.doesNotMatch(BOARD_CSS, /100dvh - 215px/);
+});
+
+test('ladders squares: number/mark/token layered, never clipped in flow', () => {
+  assert.match(BOARD_CSS, /\.board-square-num\{position:absolute/);
+  assert.match(BOARD_CSS, /\.board-token\{position:absolute/);
+  assert.match(BOARD_CSS, /\.board-square-mark\{font-size:min\(1\.6rem,7\.2cqw\);/);
+  assert.match(BOARD_CSS, /\.board-four-slot\{[^}]*font-size:min\(2\.1rem,11cqw\)/);
+});
+
+test('small portrait: dice and Roll share a row, track capped by height', () => {
+  assert.match(BOARD_CSS, /\.board-body>\.board-dice\{grid-column:1/);
+  assert.match(BOARD_CSS, /\.board-body>\.board-roll\{grid-column:2/);
+  assert.match(BOARD_CSS, /\.board-track\{width:min\(520px,100%,calc\(100dvh - 322px\)\)/);
+});
+
+test('sheet goes full width sideways and 96dvh in small portrait', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const tail = css.slice(css.indexOf('Board/playtime sideways'));
+  assert.match(tail, /orientation:landscape[\s\S]*?width:100vw/);
+  assert.match(tail, /orientation:portrait[\s\S]*?max-height:min\(96dvh,760px\)/);
+});
+
+test('body carries view/kind classes for layout', () => {
+  const { host, ui } = mountFake();
+  const body = findAll(host, 'board-body')[0];
+  assert.match(body.className, /board-body--menu/);
+  findAll(host, 'board-menu-btn')
+    .find((b) => b.textContent.includes('Four in a Row')).click();
+  assert.match(findAll(host, 'board-body')[0].className, /board-body--mode/);
+  findAll(host, 'board-mode-btn')[0].click();
+  assert.match(findAll(host, 'board-body')[0].className, /board-body--four-in-a-row/);
+  assert.equal(findAll(host, 'board-four-slot').length, 30);
+  ui.destroy();
+});

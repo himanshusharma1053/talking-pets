@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFeaturesUI, resolveSnapshot } from '../js/features-ui.js';
+import {
+  createFeaturesUI, resolveSnapshot, padSnapshotForCard, CAPTION_TIMEOUT_MS,
+} from '../js/features-ui.js';
 import { VOICE_EFFECTS } from '../js/effects.js';
 import { SONGS, scheduleSong } from '../js/songs.js';
 import { STORAGE_KEY as PROGRESS_KEY, parseProfile } from '../js/progress.js';
@@ -967,6 +969,96 @@ test('captions: Toddler and Calm keep words on screen', () => {
   assert.equal(caption.hidden, false, 'calm captions stay visible');
   assert.equal(ui.setAccessibility({ ageMode: 'standard', captions: false }).captions, false,
     'standard mode may still turn captions off');
+});
+
+test('captions: each line clears after ~5s, reset per line (Toddler/Calm)', () => {
+  const { ui, container, timers } = setup({ ui: {
+    accessibility: { ageMode: 'toddler', captions: false },
+  } });
+  ui.mount(container);
+  const caption = byClass(ui.root, 'features-caption')[0];
+  ui.showCaption('Hello!');
+  assert.equal(caption.hidden, false);
+  assert.equal(CAPTION_TIMEOUT_MS, 5000);
+  assert.deepEqual([...timers.timeouts.values()].map((t) => t.ms), [5000],
+    'one ~5s timer armed for the line');
+  // A new line replaces the timer rather than inheriting the old
+  // line's deadline, so it gets its own full 5s.
+  ui.showCaption('Again!');
+  assert.match(caption.textContent, /Again!/);
+  assert.equal(timers.timeouts.size, 1, 'previous caption timer cleared');
+  timers.fireTimeouts();
+  assert.equal(caption.hidden, true, 'caption clears itself after the timeout');
+  // Calm behaves the same.
+  ui.setAccessibility({ ageMode: 'calm', captions: false });
+  ui.showCaption('Sleepy time');
+  assert.equal(caption.hidden, false);
+  timers.fireTimeouts();
+  assert.equal(caption.hidden, true);
+  // Turning captions off hides at once and leaves no timer behind.
+  ui.showCaption('One more');
+  ui.setAccessibility({ ageMode: 'standard', captions: false });
+  assert.equal(caption.hidden, true);
+  assert.equal(timers.timeouts.size, 0);
+  ui.dispose();
+});
+
+test('photo booth: tall snapshot is padded contain-fit, head not cropped', () => {
+  // Unit: the padded canvas has the photo window's aspect (so
+  // drawCard's cover-fit cannot crop) and the whole pet sits inside
+  // it with padding on every side.
+  const draws = [];
+  const makeCanvas = () => ({
+    width: 0, height: 0,
+    getContext: () => ({ drawImage: (...args) => draws.push(args) }),
+  });
+  const tall = { naturalWidth: 576, naturalHeight: 900 }; // hero cutout
+  const padded = padSnapshotForCard(tall, makeCanvas);
+  assert.ok(Math.abs(padded.width / padded.height - 774 / 765) < 0.01,
+    `padded aspect ${padded.width}x${padded.height} matches the photo window`);
+  const [, dx, dy, dw, dh] = draws[0];
+  assert.ok(dy >= padded.height * 0.05, `head has top padding (${dy}px), not cut off`);
+  assert.ok(dy + dh <= padded.height * 0.95, 'feet inside the frame too');
+  assert.ok(dx >= padded.width * 0.05 && dx + dw <= padded.width * 0.95,
+    'sides padded, whole pet contained');
+  assert.ok(Math.abs(dw / dh - 576 / 900) < 0.01, 'pet not stretched');
+  // No canvas available (fake DOM): the original drawable is used.
+  assert.equal(padSnapshotForCard(tall, () => ({ getContext: () => null })), tall);
+  assert.equal(padSnapshotForCard(null, makeCanvas), null);
+
+  // Integration: drawStudio hands drawCard the padded canvas, not the
+  // raw tall snapshot that cover-fit used to crop.
+  const heroImg = new FakeElement('img');
+  heroImg.complete = true;
+  heroImg.naturalWidth = 576;
+  heroImg.naturalHeight = 900;
+  const cardDraws = [];
+  const doc = {
+    createElement: (tag) => {
+      const node = new FakeElement(tag);
+      if (tag === 'canvas') {
+        node.getContext = () => ({
+          fillRect() {}, beginPath() {}, arc() {}, fill() {}, rect() {},
+          save() {}, clip() {}, restore() {}, stroke() {}, fillText() {},
+          drawImage: (...args) => cardDraws.push(args),
+        });
+      }
+      return node;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const { ui, container } = setup({ ui: { document: doc, snapshot: () => heroImg } });
+  ui.mount(container);
+  ui.openStudio();
+  const intoPad = cardDraws.find(([img]) => img === heroImg);
+  const ontoCard = cardDraws.find(([img]) => img !== heroImg);
+  assert.ok(intoPad, 'snapshot drawn into the padded canvas');
+  assert.ok(ontoCard, 'padded canvas drawn onto the card');
+  assert.ok(Math.abs(ontoCard[0].width / ontoCard[0].height - 774 / 765) < 0.01,
+    'card receives the window-aspect padded image');
+  assert.ok(intoPad[2] > 0, 'pet top is padded inside it, head in frame');
+  ui.closeStudio();
 });
 
 test('photo booth: opening scrolls the card into view (QA P2)', () => {

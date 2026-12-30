@@ -270,7 +270,7 @@ export function scoreText(state, petName) {
 
 // ---------- Styles (injected; every selector is board- prefixed) ----------
 
-const BOARD_CSS = `
+export const BOARD_CSS = `
 .board-ui{box-sizing:border-box;max-width:640px;margin:0 auto;padding:16px;font-family:inherit;color:#263238;text-align:center}
 .board-title{font-size:1.7rem;margin:8px 0}
 .board-subtitle{font-size:1.1rem;margin:4px 0 12px}
@@ -296,11 +296,11 @@ const BOARD_CSS = `
 .board-cell-p0{color:#c62828}
 .board-cell-p1{color:#1565c0}
 .board-cell-win{background:#c8e6c9}
-.board-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:440px;margin:12px auto}
+.board-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:440px;margin:12px auto;container-type:inline-size}
 .board-card{aspect-ratio:3/4;min-height:64px;border:3px solid #263238;border-radius:14px;background:#7e57c2;font-size:2rem;cursor:pointer;touch-action:manipulation;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .board-card-up{background:#fff8e1;color:#263238}
 .board-card-matched{background:#c8e6c9;opacity:.75}
-.board-card-icon{font-size:2rem;line-height:1.1}
+.board-card-icon{font-size:min(2.2rem,9.5cqw);line-height:1.1}
 .board-card-label{font-size:.82rem;font-weight:800;line-height:1.1}
 .board-card-tone-cat{background:#ffe0b2}.board-card-tone-lion{background:#fff9c4}
 .board-card-tone-dog{background:#d7ccc8}.board-card-tone-bunny{background:#f8bbd0}
@@ -308,18 +308,26 @@ const BOARD_CSS = `
 .board-card-tone-monkey{background:#dcedc8}.board-card-tone-penguin{background:#bbdefb}
 .board-card-tone-unicorn{background:#e1bee7}.board-card-tone-friend{background:#fff8e1}
 .board-card-matched[class*="board-card-tone-"]{background:#c8e6c9}
-.board-track{display:grid;gap:4px;margin:10px auto;max-width:520px}
+.board-track{display:grid;gap:4px;margin:10px auto;max-width:520px;container-type:inline-size}
 .board-square{position:relative;aspect-ratio:1;border:2px solid #607d8b;border-radius:10px;background:#e3f2fd;font-size:.95rem;padding:2px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
 .board-square-alt{background:#fff3c4}
 .board-square-finish{background:#a5d6a7;font-weight:800}
-.board-square-num{display:block;font-size:1rem;font-weight:800;color:#263238}
-.board-square-mark{font-size:1.35rem;line-height:1.1}
-.board-token{display:inline-block;min-width:1.7em;padding:2px 6px;margin:1px;border:2px solid #fff;border-radius:999px;font-size:.9rem;font-weight:900;color:#fff;background:#c62828}
+/* Number in the corner, ladder/slide mark centred, token pill along the
+   bottom: stacked in flow they overflowed (and clipped) any square
+   under ~66px, which is every phone size. Sizes scale with the track
+   width (cqw) so they stay readable as the board grows/shrinks. */
+.board-square-num{position:absolute;top:1px;left:4px;display:block;font-size:min(1rem,4.4cqw);font-weight:800;color:#263238;line-height:1.1}
+.board-square-mark{font-size:min(1.6rem,7.2cqw);line-height:1.1}
+.board-token{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);display:inline-block;min-width:1.7em;padding:1px 6px;border:2px solid #fff;border-radius:999px;font-size:min(.85rem,3.8cqw);font-weight:900;color:#fff;background:#c62828;line-height:1.25;white-space:nowrap}
 .board-token-p1{background:#1565c0}
 .board-dice{font-size:3rem;line-height:1.1}
-.board-four{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-width:420px;margin:12px auto;background:#1565c0;padding:10px;border-radius:18px}
+/* minmax(0,1fr), not 1fr: a plain 1fr track floors at the drop
+   button's min-content (~44px), so a height-capped 262-286px board
+   kept 44px columns that overflowed the blue frame on the right and
+   held the height at ~314px whatever the cap said. */
+.board-four{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;max-width:420px;margin:12px auto;background:#1565c0;padding:10px;border-radius:18px;container-type:inline-size}
 .board-four-drop{min-height:52px;border:3px solid #263238;border-radius:14px;background:#fff8e1;font-size:1.3rem;font-weight:800;cursor:pointer;touch-action:manipulation;color:#263238}
-.board-four-slot{aspect-ratio:1;border-radius:50%;background:#eceff1;border:2px solid #0d47a1}
+.board-four-slot{aspect-ratio:1;border-radius:50%;background:#eceff1;border:2px solid #0d47a1;display:flex;align-items:center;justify-content:center;line-height:1;font-size:min(2.1rem,11cqw)}
 .board-four-p0{background:#ef5350}
 .board-four-p1{background:#ffee58}
 .board-four-win{box-shadow:0 0 0 4px #2e7d32 inset}
@@ -334,39 +342,103 @@ const BOARD_CSS = `
 .board-tapzone-half{min-height:130px}
 .board-actions{display:flex;justify-content:center;flex-wrap:wrap;margin-top:12px}
 .board-legend{font-size:1rem;font-weight:700;margin:6px 0}
-/* Small / sideways sheet: shrink chrome, and cap board width by the
-   height actually available so the whole board + controls fit without
-   scrolling (landscape sheet is full-height but only ~390px tall). */
+/* Small portrait (360x640): compact chrome, dice + Roll share a row,
+   and board widths are capped by the height actually available, so a
+   game fits the sheet with no (or minimal) scrolling. The sheet gives
+   board/playtime 96dvh here (styles.css). */
 @media (max-width:420px){
-  .board-ui{padding:8px 4px}
-  .board-title{font-size:1.35rem}
+  .board-ui{padding:2px}
+  .board-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .board-body>*{grid-column:1/-1;min-width:0}
+  .board-body>.board-dice{grid-column:1;justify-self:end;padding-right:10px}
+  .board-body>.board-roll{grid-column:2;justify-self:start}
+  .board-body:not(:has(>.board-dice))>.board-roll{grid-column:1/-1;justify-self:center}
+  .board-title{font-size:1.25rem;margin:2px 0}
+  .board-subtitle{margin:2px 0 8px}
+  .board-status{font-size:1.1rem;margin:4px 0 0;min-height:1.3em}
+  .board-score{font-size:.95rem;margin:0}
+  .board-message{font-size:.95rem;margin:0 0 4px;min-height:1.25em}
+  .board-legend{font-size:.92rem;margin:3px 0}
+  .board-btn{min-height:48px;padding:8px 12px;margin:3px;font-size:1.05rem}
   .board-menu{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
-  .board-square-num{font-size:.92rem}
+  .board-menu-btn{min-height:92px}
+  .board-track{width:min(520px,100%,calc(100dvh - 322px));margin:6px auto}
+  .board-four{width:min(420px,100%);margin:6px auto;padding:8px}
+  .board-cards{width:min(440px,100%);margin:6px auto}
+  .board-grid-ttt{width:min(360px,100%);margin:6px auto}
+  .board-choice{min-width:96px;min-height:96px;padding:10px}
+  .board-tapzone{min-height:160px}
+  .board-tapzone-half{min-height:124px}
+  .board-dice{font-size:2.4rem}
+  .board-actions{margin-top:6px}
 }
+/* Sideways phones (844x390): the sheet goes full width (styles.css)
+   and the game splits in two — title/status/score/legends/Roll in a
+   side column, the board itself beside them at full height. Board
+   widths are capped by 100dvh so the whole board is visible with no
+   scrolling: at 390px tall Four in a Row is ~286px wide (40px slots),
+   Ladders ~353px (55px squares), instead of the old ~150/175px.
+   The caps below MUST keep the .board-body> prefix: the board-column
+   rule above sets width:100% at specificity (0,2,0), so a bare
+   .board-four/.board-track cap (0,1,0) silently loses to it however
+   late it comes — that shipped boards 406px wide with bottoms at
+   481/425px in a 390px viewport (QA P1, 30 Dec 2026). Caps also
+   leave room for the sheet chrome above the board (~87px at scroll
+   top: Close header + panel intro), not just the board itself.
+   Four's height is the drop row (48px) + five slot rows +
+   gaps/padding (~294px at the -104 cap, bottom ~381). */
 @media (orientation:landscape) and (max-height:540px){
-  .board-ui{padding:6px 8px}
+  .board-ui{max-width:860px;padding:2px 4px;text-align:left}
+  .board-body{
+    display:grid;align-items:start;column-gap:18px;
+    grid-template-columns:minmax(280px,360px) minmax(0,1fr);
+    /* Trailing 1fr row absorbs the board's extra height so the side
+       column items stay packed at the top instead of spreading out. */
+    grid-template-rows:repeat(13,min-content) minmax(0,1fr);
+  }
+  .board-body>*{grid-column:1;min-width:0}
+  .board-body>.board-menu,.board-body>.board-modes,.board-body>.board-four,
+  .board-body>.board-track,.board-body>.board-cards,.board-body>.board-grid-ttt,
+  .board-body>.board-choices,.board-body>.board-pass,.board-body>.board-tapzone{
+    grid-column:2;grid-row:1/-1;justify-self:center;width:100%;
+  }
+  /* Two reaction tap zones stack in the board column, half each; a
+     solo zone spans the full height like the other boards. */
+  .board-body>.board-tapzone:has(+.board-tapzone){grid-row:1/span 7}
+  .board-body>.board-tapzone+.board-tapzone{grid-row:8/-1}
+  .board-body>.board-back{justify-self:start}
+  .board-topbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px}
+  .board-topbar .board-title{text-align:center}
   .board-title{font-size:1.2rem;margin:2px 0}
   .board-subtitle{margin:2px 0 6px}
-  .board-status{font-size:1.05rem;margin:4px 0 2px;min-height:1.3em}
-  .board-message{font-size:.95rem;margin:2px 0 4px;min-height:1.25em}
-  .board-score{margin:0 0 4px}
-  .board-btn{min-height:48px;padding:8px 14px;margin:3px}
-  .board-menu-btn{min-height:76px}
-  .board-menu-icon{font-size:1.7rem}
-  .board-track{max-width:min(520px,calc(100dvh - 215px));margin:6px auto}
-  .board-cards{max-width:min(440px,calc((100dvh - 215px)*0.92));margin:6px auto}
-  .board-grid-ttt{max-width:min(360px,calc(100dvh - 215px));margin:6px auto}
-  .board-four{max-width:min(420px,calc((100dvh - 215px)*0.85));margin:6px auto;padding:6px}
+  .board-status{font-size:1.1rem;margin:4px 0 0;min-height:1.3em}
+  .board-score{font-size:.93rem;margin:0}
+  .board-message{font-size:.93rem;margin:0 0 3px;min-height:1.25em}
+  .board-legend{font-size:.88rem;line-height:1.28;margin:2px 0}
+  .board-timer{margin:2px 0;font-weight:700}
+  .board-btn{min-height:48px;padding:8px 12px;margin:3px;font-size:1.05rem}
+  .board-menu{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .board-menu-btn{min-height:68px;margin:0;font-size:.98rem}
+  .board-menu-icon{font-size:1.55rem}
+  .board-modes{max-width:380px}
+  .board-body>.board-track{width:min(520px,100%,calc((100dvh - 96px)*1.2));margin:0 auto}
+  .board-body>.board-four{width:min(420px,100%,calc(100dvh - 104px));margin:0 auto;padding:8px}
+  .board-four-drop{min-height:48px}
+  .board-body>.board-cards{width:min(440px,100%,calc((100dvh - 96px)*1.04));margin:0 auto}
+  .board-body>.board-grid-ttt{width:min(360px,100%,calc(100dvh - 96px));margin:0 auto}
   .board-cell{min-height:52px;font-size:1.9rem}
   .board-card{min-height:52px}
-  .board-card-icon{font-size:1.6rem}
-  .board-choice{min-width:88px;min-height:80px;padding:8px}
-  .board-choice-icon{font-size:2rem}
-  .board-tapzone{min-height:104px;font-size:1.4rem}
-  .board-tapzone-half{min-height:76px}
-  .board-dice{font-size:2.1rem}
-  .board-pass{padding:14px;margin:8px auto}
-  .board-actions{margin-top:6px}
+  .board-choice{min-width:104px;min-height:104px;padding:10px}
+  .board-choice-icon{font-size:2.2rem}
+  .board-choices{margin:24px auto}
+  .board-tapzone{min-height:min(300px,calc(100dvh - 108px));font-size:1.5rem;margin:0 auto}
+  .board-tapzone-half{min-height:min(148px,calc((100dvh - 124px)/2))}
+  /* Dice sits beside the Roll button in the side column. */
+  .board-dice{font-size:2rem;line-height:1.1;justify-self:start;margin:2px 0 2px 6px}
+  .board-body:has(>.board-dice)>.board-roll{justify-self:end;margin-top:-40px}
+  .board-roll{justify-self:start}
+  .board-pass{padding:20px 16px;margin:24px auto}
+  .board-actions{justify-content:flex-start;margin-top:6px}
 }
 @media (prefers-reduced-motion:reduce){.board-ui{scroll-behavior:auto}}
 `;
@@ -445,6 +517,10 @@ export function mountBoardGames(el, options = {}) {
       ? active.getAttribute && active.getAttribute('data-board-focus')
       : null;
     body.textContent = '';
+    // View/kind classes let the CSS lay each screen out (side column
+    // beside the board in landscape) without guessing from children.
+    body.className = `board-body board-body--${view}`
+      + (view === 'game' && game ? ` board-body--${game.state.kind}` : '');
     timerEl = null;
     if (view === 'menu') renderMenu();
     else if (view === 'mode') renderModes();

@@ -72,6 +72,16 @@ export function starsFor(id, state) {
   return state.score >= three ? 3 : state.score >= two ? 2 : 1;
 }
 
+// Treat Match emoji size: capped in rem on big stages, but scaled to
+// the stage width (cqw — the stage is a container) on small ones, so
+// the emoji always fits inside its tile instead of overflowing a
+// ~30px tile at a fixed 2.4rem. ~72% of the tile width.
+export function tileFontSize(cols) {
+  const n = Math.max(1, Number(cols) || 6);
+  const cap = clamp(14.5 / n, 1.2, 2.6);
+  return `min(${cap.toFixed(2)}rem, ${(72 / n).toFixed(1)}cqw)`;
+}
+
 // The pet drawn in the games must be the pet the child chose, not
 // always a dog. Accepts the pets.js shape { id, name, kind, emoji } or
 // flat petName/petEmoji options; unknown pets fall back by kind/id.
@@ -141,7 +151,7 @@ export const PLAYTIME_UI_CSS = `
 .play-title{flex:1 1 auto;margin:0}
 .play-score{font-weight:800;font-size:1.1rem;background:#fff3c4;border-radius:999px;padding:.3rem .8rem;white-space:nowrap}
 .play-progress{margin:.35rem 0 .5rem;font-weight:700;min-height:1.3em}
-.play-stage{position:relative;width:100%;aspect-ratio:4/3;max-height:62vh;overflow:hidden;border-radius:22px;border:3px solid rgba(38,50,56,.15);background:linear-gradient(#b3e5fc,#e1f5fe 70%,#c8e6c9);touch-action:none;user-select:none;-webkit-user-select:none}
+.play-stage{position:relative;width:100%;aspect-ratio:4/3;max-height:62vh;overflow:hidden;border-radius:22px;border:3px solid rgba(38,50,56,.15);background:linear-gradient(#b3e5fc,#e1f5fe 70%,#c8e6c9);touch-action:none;user-select:none;-webkit-user-select:none;container-type:inline-size}
 .play-stage--slice,.play-stage--balloons{background:linear-gradient(#81d4fa,#e1f5fe)}
 .play-stage--fishing{background:linear-gradient(#b3e5fc 0 34%,#4fc3f7 34%,#0288d1)}
 .play-stage--maze,.play-stage--match3{background:#fff8e1}
@@ -155,7 +165,7 @@ export const PLAYTIME_UI_CSS = `
 .play-lane{position:absolute;top:0;height:100%;pointer-events:none}
 .play-track{position:absolute;left:3%;width:94%;height:19%;border-radius:14px;background:rgba(255,255,255,.55);pointer-events:none}
 .play-cell{position:absolute;pointer-events:none}
-.play-tile{position:absolute;border:2px solid rgba(38,50,56,.14);border-radius:14px;background:#fff;color:inherit;font:inherit;cursor:pointer;padding:0;line-height:1}
+.play-tile{position:absolute;border:2px solid rgba(38,50,56,.14);border-radius:14px;background:#fff;color:inherit;font:inherit;cursor:pointer;padding:0;line-height:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .play-tile-selected{outline:4px solid #fb8c00;outline-offset:-4px;background:#fff3c4}
 .play-tile-hint{outline:4px dashed #43a047;outline-offset:-4px}
 .play-balloon{position:absolute;border:2px solid rgba(38,50,56,.2);border-radius:50% 50% 50% 50%/55% 55% 45% 45%;cursor:pointer;padding:0;font-size:1.2rem;line-height:1;transform:translate(-50%,-50%)}
@@ -191,31 +201,72 @@ export const PLAYTIME_UI_CSS = `
 .play-bobber-bite{animation:play-bounce .45s ease-in-out infinite}
 .play-wobble{animation:play-wobble .4s ease-in-out 2}
 .play-pulse{animation:play-pulse .6s ease-in-out infinite}
-/* Small / sideways sheet: cap stage width by available height (keeping
-   its aspect) and compact the chrome so stage + controls fit the
-   full-height landscape sheet without scrolling mid-game. */
+/* Small portrait (360x640): compact chrome and cap the stage by the
+   height left after the controls that game actually has — slider
+   games (Hoop/Bowling/Rings) and the maze d-pad need ~150px of
+   controls, Treat Match a near-square stage — so stage + controls
+   fit the sheet (96dvh for playtime, styles.css) without scrolling. */
 @media (max-width:420px){
-  .play-menu{grid-template-columns:repeat(auto-fill,minmax(min(128px,100%),1fr))}
-  .play-card{min-height:92px}
-  .play-btn{min-height:52px;padding:.45rem .9rem}
-  .play-stage--match3{max-height:62dvh}
+  .play-menu{grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+  .play-card{min-height:82px;padding:.5rem .25rem;font-size:.92rem}
+  .play-card-icon{font-size:1.8rem}
+  .play-menu-title,.play-title{font-size:1.2rem}
+  .play-topbar{gap:.4rem;flex-wrap:nowrap}
+  .play-score{font-size:.95rem;padding:.25rem .6rem}
+  .play-progress{margin:.2rem 0 .3rem;min-height:1.15em}
+  .play-feedback{margin:.3rem 0;min-height:1.2em;font-size:1.05rem}
+  .play-btn{min-height:48px;padding:.4rem .85rem}
+  .play-btn-big{min-height:56px}
+  .play-controls{gap:.45rem}
+  .play-slider{flex:1 1 100%;padding:.2rem .6rem}
+  .play-slider input{height:38px}
+  .play-note{font-size:.92rem}
+  .play-stage{margin-inline:auto}
+  .play-game-view:has(.play-slider) .play-stage{width:min(100%,calc((100dvh - 360px)*4/3))}
+  .play-game-view:has(.play-dpad) .play-stage{width:min(100%,calc((100dvh - 368px)*4/3))}
+  /* -360, not -340: at 360x640 the -340 cap made a 300px stage and
+     pushed Finish to bottom 650, past the 640 viewport (QA P1,
+     30 Dec 2026). 280px stage (~47px tiles) lands Finish ~630. */
+  .play-stage--match3{width:min(100%,calc(100dvh - 360px));max-height:none}
+  .play-finish{margin-top:.4rem;padding:.7rem}
+  .play-finish-stars{font-size:2.1rem}
 }
+/* Sideways phones (844x390): the sheet goes full width (styles.css)
+   and the game splits in two — title/score/feedback/controls in a
+   side column, the stage beside them at full height. Stage width is
+   capped by 100dvh (keeping aspect) so nothing scrolls mid-game:
+   at 390px tall the stage is ~408x306 (Treat Match 306 square,
+   ~51px tiles) instead of the old ~259x194 / 194 square. */
 @media (orientation:landscape) and (max-height:540px){
+  .play-ui{max-width:860px}
+  .play-game-view{
+    display:grid;align-items:start;column-gap:16px;
+    grid-template-columns:minmax(280px,350px) minmax(0,1fr);
+    grid-template-rows:repeat(5,min-content) minmax(0,1fr);
+  }
+  .play-game-view>*{grid-column:1;min-width:0}
+  .play-game-view>.play-stage{grid-column:2;grid-row:1/-1;justify-self:center}
   .play-menu-title,.play-title{font-size:1.15rem}
   .play-menu-sub{margin-bottom:.4rem}
-  .play-card{min-height:84px}
-  .play-card-icon{font-size:1.9rem}
-  .play-progress{margin:.2rem 0 .3rem;min-height:1.15em}
-  .play-stage{width:min(100%,calc((100dvh - 196px)*4/3));margin-inline:auto;max-height:none}
-  .play-stage--match3{width:min(100%,calc(100dvh - 196px))}
-  .play-feedback{margin:.3rem 0;min-height:1.2em;font-size:1rem}
-  .play-btn{min-height:48px;padding:.4rem .9rem}
-  .play-btn-big{min-height:56px}
-  .play-slider{padding:.25rem .7rem}
-  .play-slider input{height:36px}
-  .play-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,48px)}
+  .play-menu{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.5rem}
+  .play-card{min-height:76px;padding:.5rem .35rem}
+  .play-card-icon{font-size:1.7rem}
+  .play-topbar{gap:.45rem;flex-wrap:nowrap}
+  .play-score{font-size:.95rem;padding:.25rem .6rem}
+  .play-progress{margin:.15rem 0 .1rem;min-height:1.15em}
+  .play-stage{width:min(100%,calc((100dvh - 84px)*4/3));margin-inline:auto;max-height:none}
+  .play-stage--match3{width:min(100%,calc(100dvh - 84px))}
+  .play-feedback{margin:.2rem 0;min-height:1.2em;font-size:1rem;text-align:left}
+  .play-controls{justify-content:flex-start;gap:.4rem}
+  .play-btn{min-height:48px;padding:.4rem .85rem}
+  .play-btn-big{flex:1 1 100%;min-height:56px}
+  .play-slider{flex:1 1 100%;padding:.15rem .6rem}
+  .play-slider input{height:34px}
+  .play-note{text-align:left;font-size:.92rem}
+  .play-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,48px);justify-content:start}
   .play-finish{margin-top:.4rem;padding:.6rem}
   .play-finish-stars{font-size:2rem}
+  .play-finish-msg{font-size:1.1rem}
 }
 @media (prefers-reduced-motion:reduce){.play-bobber-bite,.play-wobble,.play-pulse{animation:none}.play-card:active,.play-btn:active{transform:none}}
 `.trim();
@@ -447,7 +498,6 @@ export function mount(container, options = {}) {
     },
     match3(s) {
       const w = 100 / s.cols, ht = 100 / s.rows;
-      const size = clamp(14.5 / s.cols, 1.2, 2.6);
       return s.board.map((tile, i) => {
         const x = i % s.cols, y = Math.floor(i / s.cols);
         const cls = 'play-tile'
@@ -460,7 +510,7 @@ export function mount(container, options = {}) {
           data: { action: 'match', index: i },
           style: {
             left: pct(x * w + 0.35), top: pct(y * ht + 0.35),
-            width: pct(w - 0.7), height: pct(ht - 0.7), fontSize: `${size}rem`,
+            width: pct(w - 0.7), height: pct(ht - 0.7), fontSize: tileFontSize(s.cols),
           },
         };
       });

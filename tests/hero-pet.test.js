@@ -158,20 +158,46 @@ test('swing follows game.angle: translate along the arc and rotate', () => {
   assert.ok(Math.abs(mid.gx) < 1 && mid.rot === 0);
   // Rise is the seat pendulum's own arc (long rig = gentle rise), so the
   // pet's feet stay on the seat bar instead of floating above it.
-  assert.ok(right.gx > 80 && right.gx < 140 && right.gy < mid.gy - 5 && right.rot > 15, 'swung right and up, still in view');
-  assert.ok(left.gx < -80 && left.rot < -15, 'swung left');
+  assert.ok(right.gx > 45 && right.gx < 140 && right.gy < mid.gy - 2 && right.rot > 15, 'swung right and up, still in view');
+  assert.ok(left.gx < -45 && left.rot < -15, 'swung left');
   const rig = heroProps({ kind: 'swing', angle: 0.9 }, 0, 390, 520);
   assert.ok(rig.includes('hero-swing-rig'), 'rig rendered');
   // Seat under the pet: CSS rotate is clockwise about the rig's top
   // centre, so swinging right (gx > 0) needs a NEGATIVE rotation, and its
   // size must put the seat centre at the pet's gx (rigH * sin(theta)).
   const theta = Number(rig.match(/rotate\(([-\d.]+)deg\)/)[1]);
-  assert.ok(theta < -10, `rig rotation negated so the seat follows the pet, got ${theta}`);
+  assert.ok(theta < -5, `rig rotation negated so the seat follows the pet, got ${theta}`);
   const seatX = 520 * 0.93 * Math.sin(-theta * Math.PI / 180);
   assert.ok(Math.abs(seatX - right.gx) < 1, `seat centre ${seatX.toFixed(1)}px under pet gx ${right.gx.toFixed(1)}px`);
   const rigLeft = heroProps({ kind: 'swing', angle: -0.9 }, 0, 390, 520);
-  assert.ok(Number(rigLeft.match(/rotate\(([-\d.]+)deg\)/)[1]) > 10, 'swung left, seat follows left');
+  assert.ok(Number(rigLeft.match(/rotate\(([-\d.]+)deg\)/)[1]) > 5, 'swung left, seat follows left');
   assert.ok(heroProps({ kind: 'swing', angle: 0, fx: { kind: 'perfect', t: 0.1 } }, 0, 390, 520).includes('✨'));
+});
+
+test('swing top on a narrow phone: pet and seat stay in frame', () => {
+  const widest = Math.max(...Object.values(HERO_ASPECT));
+  for (const [stageW, stageH] of [[320, 480], [360, 480], [390, 520], [360, 640]]) {
+    // CSS pet box height: min(86%, stageH-68, 90cqw/aspect).
+    const petH = Math.min(stageH * 0.86, stageH - 68, stageW * 0.90 / 0.64);
+    for (const angle of [-2, -1, -0.9, 0.9, 1, 2]) {
+      const pose = heroGamePose({ kind: 'swing', angle }, 0, stageW, stageH);
+      const petHalfW = petH * widest / 2 * pose.sx;
+      assert.ok(Math.abs(pose.gx) + petHalfW <= stageW / 2,
+        `${stageW}x${stageH} angle ${angle}: pet edge ${Math.abs(pose.gx) + petHalfW} within ${stageW / 2}`);
+      assert.ok(Math.abs(pose.rot) <= 18, `tilt clamped, got ${pose.rot}`);
+      const rig = heroProps({ kind: 'swing', angle }, 0, stageW, stageH);
+      const seatW = Number(rig.match(/hero-swing-rig" style="height:\d+px;width:(\d+)px/)[1]);
+      assert.ok(Math.abs(pose.gx) + seatW / 2 <= stageW / 2,
+        `${stageW}x${stageH} angle ${angle}: seat end ${Math.abs(pose.gx) + seatW / 2} within ${stageW / 2}`);
+      // Seat centre still exactly under the (clamped) pet.
+      const theta = Number(rig.match(/rotate\(([-\d.]+)deg\)/)[1]);
+      const seatX = stageH * 0.93 * Math.sin(-theta * Math.PI / 180);
+      assert.ok(Math.abs(seatX - pose.gx) < 1, 'seat under pet at the clamp');
+    }
+  }
+  // Wide stage: no clamp needed, the swing keeps its full travel.
+  const wide = heroGamePose({ kind: 'swing', angle: 1 }, 0, 844, 390);
+  assert.ok(wide.gx > 200, `landscape swing unclamped, gx ${wide.gx.toFixed(0)}`);
 });
 
 test('copy game: persistent instruction, clue held through the gap (QA P2.8)', () => {
@@ -307,7 +333,7 @@ test('swing seat spans the pet and sits at its feet; bath tub spans the pet', ()
   const height = Number(rig.match(/hero-swing-rig" style="height:(\d+)px;width:(\d+)px/)[1]);
   const width = Number(rig.match(/hero-swing-rig" style="height:(\d+)px;width:(\d+)px/)[2]);
   assert.equal(height, Math.round(520 * 0.93), 'seat bar at 93% of stage height (the feet)');
-  assert.ok(width >= 260, `seat ${width}px spans the pet, ropes at its sides`);
+  assert.ok(width >= 230, `seat ${width}px spans the scaled pet, ropes at its sides`);
   const mid = heroGamePose({ kind: 'swing', angle: 0 }, 0, 390, 520);
   assert.ok(Math.abs(mid.gy + 520 * 0.03) < 0.01, 'feet rest on the seat at rest');
   const bath = heroProps({ kind: 'bath', tool: 'soap', next: 'soap', time: 1, clean: false,

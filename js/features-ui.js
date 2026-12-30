@@ -134,7 +134,7 @@ import {
 } from './voice.js';
 import {
   FRAMES, BACKGROUNDS, STICKERS, CARD_TEXTS, CARD_WIDTH, CARD_HEIGHT,
-  sanitiseSelection, toggleSticker, cardFilename, drawCard,
+  sanitiseSelection, toggleSticker, cardFilename, drawCard, cardLayout,
   LULLABY_SONG_ID, BEDTIME_TIMERS, sanitiseBedtimeMinutes,
   breathingAt, bedtimeState, formatCountdown,
   A11Y_STORAGE_KEY, parseA11y, serializeA11y, a11yClasses,
@@ -185,6 +185,43 @@ export function resolveSnapshot(shot, fallback = null) {
     return shot.startsWith('data:') || shot.startsWith('blob:') ? shot : fallback;
   }
   return shot ?? fallback;
+}
+
+// How long a caption stays up. Toddler/Calm promise words on screen
+// while the pet talks — not for ever: a caption that never clears
+// covers the hint pill and the top of the stage for the rest of the
+// visit. Each new line resets the clock.
+export const CAPTION_TIMEOUT_MS = 5000;
+
+// The card's photo window is near-square and drawCard cover-fits the
+// snapshot into it, so a tall hero cutout (576x900) was scaled to the
+// window's width and its head cropped off the top. Pad the snapshot
+// first: contain-fit the whole pet, with breathing room, onto a
+// transparent canvas of exactly the photo window's aspect — the
+// cover-fit then has nothing to crop, the card background shows
+// around the pet, and the head stays in frame. Falls back to the
+// original drawable where no canvas can be made (tests' fake DOM).
+export function padSnapshotForCard(image, createCanvas) {
+  const iw = image?.naturalWidth || image?.width || 0;
+  const ih = image?.naturalHeight || image?.height || 0;
+  if (!image || !iw || !ih || typeof createCanvas !== 'function') return image ?? null;
+  let canvas;
+  try { canvas = createCanvas(); } catch { return image; }
+  if (!canvas) return image;
+  const { photo } = cardLayout(CARD_WIDTH, CARD_HEIGHT);
+  const height = 1200;
+  const width = Math.round(height * photo.w / photo.h);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx?.drawImage) return image;
+  const padX = width * 0.06;
+  const padY = height * 0.06;
+  const scale = Math.min((width - padX * 2) / iw, (height - padY * 2) / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  ctx.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  return canvas;
 }
 
 // Toddler and Calm both promise "words on screen": captions are part of
@@ -256,14 +293,26 @@ export function createFeaturesUI(options = {}) {
   const snapshotHooked = new WeakSet(); // hero <img>s with a load redraw hook
   let bedtime = null; // { startedAt, minutes, timer, finished }
   let panelOpen = null; // 'routine' | 'board' | 'playtime' | null (one at a time)
+  let captionTimer = null; // hides the caption CAPTION_TIMEOUT_MS after its line
+  let paddedSnapshot = null; // { image, iw, ih, src, padded } cache for drawStudio
 
   const today = () => new Date(nowMs());
   const emit = (event) => { try { onAction(event); } catch { /* caller's problem */ } };
   const say = (text) => { if (text) { showCaption(text); try { sayLine(text); } catch { /* speech is a flourish */ } } };
+  function hideCaption() {
+    if (captionTimer !== null) clearTimeoutFn(captionTimer);
+    captionTimer = null;
+    if (els.caption) els.caption.hidden = true;
+  }
   function showCaption(text) {
     if (!els.caption || !a11y.captions || !text) return;
     els.caption.textContent = `💬 ${text}`;
     els.caption.hidden = false;
+    // Reset per line: a new line gets its own full ~5s, and the last
+    // line clears itself instead of covering the stage for good.
+    if (captionTimer !== null) clearTimeoutFn(captionTimer);
+    captionTimer = setTimeoutFn(hideCaption, CAPTION_TIMEOUT_MS);
+    captionTimer?.unref?.(); // Node/tests: never hold the process open
   }
   const sound = (name) => { try { getSounds()?.[name]?.(); } catch { /* ditto */ } };
   const saveProfile = () => storage.setItem(PROGRESS_KEY, serializeProfile(profile));
@@ -970,13 +1019,30 @@ export function createFeaturesUI(options = {}) {
     drawStudio();
   }
 
+  // The snapshot padded to the photo window's aspect (see
+  // padSnapshotForCard), cached until the snapshot or its pixels
+  // change — the hero <img> swaps thumbnail -> full art in place.
+  function cardImage() {
+    if (!snapshotImage) return null;
+    const iw = snapshotImage.naturalWidth || snapshotImage.width || 0;
+    const ih = snapshotImage.naturalHeight || snapshotImage.height || 0;
+    const src = snapshotImage.src ?? null;
+    if (paddedSnapshot?.image === snapshotImage && paddedSnapshot.iw === iw
+      && paddedSnapshot.ih === ih && paddedSnapshot.src === src) {
+      return paddedSnapshot.padded;
+    }
+    const padded = padSnapshotForCard(snapshotImage, () => doc.createElement('canvas'));
+    paddedSnapshot = { image: snapshotImage, iw, ih, src, padded };
+    return padded;
+  }
+
   function drawStudio() {
     const canvas = els.studioCanvas;
     const ctx = canvas?.getContext?.('2d');
     if (!ctx) return false;
     drawCard(ctx, {
       width: CARD_WIDTH, height: CARD_HEIGHT, selection,
-      petName: pet?.name, petEmoji: pet?.emoji, image: snapshotImage,
+      petName: pet?.name, petEmoji: pet?.emoji, image: cardImage(),
     });
     return true;
   }
@@ -1154,7 +1220,7 @@ export function createFeaturesUI(options = {}) {
         root.classList.toggle(cls, a11yClasses(a11y).includes(cls));
       }
     }
-    if (els.caption && !a11y.captions) els.caption.hidden = true;
+    if (!a11y.captions) hideCaption();
     renderBedtime();
     return a11y;
   }
@@ -1489,6 +1555,7 @@ export function createFeaturesUI(options = {}) {
       sheetListener = null;
     }
     forgetLastPhrase();
+    hideCaption();
     closePanels();
     if (bedtime) {
       clearIntervalFn(bedtime.timer);

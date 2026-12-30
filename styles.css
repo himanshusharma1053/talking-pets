@@ -1999,3 +1999,44 @@ body.a11y-big-buttons .games .label { font-size: 0.8rem; }
     top:calc(var(--safe-top,0px) + 142px);
   }
 }
+
+/* ---------- Board/playtime sideways + small-portrait fit ----------
+   Sideways (844x390) the sheet used to stay a 430px side column, so
+   boards were squeezed to ~150-195px and controls scrolled away.
+   A board/playtime game now takes the full width sideways: the game
+   UIs lay out a side column (title/status/controls) beside the
+   board/stage (board-ui.js / playtime-ui.js), sized by 100dvh so
+   everything fits the 390px height with no scrolling. The sticky
+   Close header compacts to match the tighter sheet padding.
+   Small portrait (360x640) the sheet goes to 96dvh with tighter
+   padding so boards fit with no/minimal scroll. */
+@media (orientation:landscape) and (max-height:540px){
+  .features-bar.is-open:has(.features-board:not([hidden])),
+  .features-bar.is-open:has(.features-playtime:not([hidden])){
+    left:0;right:0;width:100vw;max-width:none;
+    height:100dvh;max-height:100dvh;
+    padding:6px calc(12px + var(--safe-right,0px)) calc(8px + var(--safe-bottom,0px)) calc(12px + var(--safe-left,0px));
+    border-left:0;border-radius:0;
+    scroll-padding-top:60px;
+  }
+  .features-bar.is-open:has(.features-board:not([hidden])) .features-sheet-head,
+  .features-bar.is-open:has(.features-playtime:not([hidden])) .features-sheet-head{
+    top:-6px;
+    margin:-6px calc(-12px - var(--safe-right,0px)) 2px calc(-12px - var(--safe-left,0px));
+    padding:6px calc(12px + var(--safe-right,0px)) 2px calc(12px + var(--safe-left,0px));
+  }
+  .features-board,.features-playtime{padding:0}
+}
+@media (orientation:portrait) and (max-width:420px){
+  .features-bar.is-open:has(.features-board:not([hidden])),
+  .features-bar.is-open:has(.features-playtime:not([hidden])){
+    max-height:min(96dvh,760px);
+    padding:6px 8px calc(8px + var(--safe-bottom,0px));
+    scroll-padding-top:62px;
+  }
+  .features-bar.is-open:has(.features-board:not([hidden])) .features-sheet-head,
+  .features-bar.is-open:has(.features-playtime:not([hidden])) .features-sheet-head{
+    top:-6px;margin:-6px -8px 4px;padding:6px 8px 2px;
+  }
+  .features-board,.features-playtime{padding:0}
+}
