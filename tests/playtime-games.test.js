@@ -4,7 +4,7 @@ import {
   PLAYTIME_GAMES, createRng, difficultyForAge,
   createStack, createRunner, createSlice,
   generateMaze, solveMaze, createMaze,
-  findMatches, createMatch3, createFishing, createRace,
+  findMatches, createMatch3, MATCH3, createFishing, createRace,
   scoreBowling, createBowling, hoopTrajectory, createHoops, createRings, createBalloons,
 } from '../js/playtime-games.js';
 
@@ -214,6 +214,36 @@ test('match3: playing hints reaches the target and completes', () => {
   assert.equal(result.result, 'complete');
   assert.ok(game.state.score >= game.state.target);
   assert.equal(game.swap(0, 1), null);
+});
+
+test('match3: targets last a proper game, not 2-4 swaps', () => {
+  // Cascades score ~50-85 a swap, so the old 60/120/180 targets ended
+  // almost immediately. Hint play across seeds must take a real number
+  // of swaps (medians), without grinding on for ever (max).
+  assert.deepEqual(
+    [MATCH3.gentle.target, MATCH3.easy.target, MATCH3.challenge.target],
+    [500, 750, 800],
+  );
+  for (const [age, lo, hi] of [[2, 5, 10], [4, 9, 15], [8, 12, 20]]) {
+    const moves = [];
+    for (let seed = 1; seed <= 40; seed++) {
+      const game = createMatch3({ age, seed });
+      let n = 0;
+      while (!game.state.over && n < 100) {
+        const hint = game.hint();
+        assert.ok(hint, 'board should never be stuck');
+        game.swap(hint[0], hint[1]);
+        n += 1;
+      }
+      assert.equal(game.state.over, true);
+      moves.push(n);
+    }
+    moves.sort((a, b) => a - b);
+    const median = moves[moves.length >> 1];
+    assert.ok(median >= lo && median <= hi,
+      `age ${age}: median ${median} swaps (want ${lo}-${hi}), range ${moves[0]}-${moves.at(-1)}`);
+    assert.ok(moves.at(-1) <= 30, `age ${age}: longest game ${moves.at(-1)} swaps is not a grind`);
+  }
 });
 
 test('fishing: cast, wait for the bite, reel in for a catch', () => {

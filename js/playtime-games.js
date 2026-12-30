@@ -443,9 +443,13 @@ export function createMaze(opts) {
 // ------------------------------------------------------------- match-3
 export const MATCH3 = {
   icons: ['🍓', '🍋', '🍇', '🫐', '🍊', '🍏'],
-  gentle: { cols: 4, rows: 5, kinds: 4, target: 60 },
-  easy: { cols: 6, rows: 6, kinds: 5, target: 120 },
-  challenge: { cols: 7, rows: 7, kinds: 6, target: 180 },
+  // Targets sized from simulated hint play: cascades score ~50-85 a
+  // swap on average, so the old 60/120/180 finished in 2-4 swaps —
+  // over before it started. These last a proper game (medians about
+  // 7 / 12 / 16 swaps; a lucky cascade can still end one sooner).
+  gentle: { cols: 4, rows: 5, kinds: 4, target: 500 },
+  easy: { cols: 6, rows: 6, kinds: 5, target: 750 },
+  challenge: { cols: 7, rows: 7, kinds: 6, target: 800 },
 };
 
 // Indices (row-major) that form a line of 3+ of a kind, sorted.

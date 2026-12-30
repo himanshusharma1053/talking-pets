@@ -86,12 +86,18 @@ export function createSafeStorage(getReal, onFallback = (error) => console.warn(
       // pending save lands (and real values become visible) on the next
       // read, not only on the next write.
       if (broken) recover();
-      // A value saved after storage broke lives only in memory and wins.
+      // A value saved after storage broke lives only in memory and wins
+      // (a pending tombstone likewise hides the stale real copy).
       if (pending.has(key)) return pending.get(key);
-      if (!broken) {
+      // Every other key is read from the real storage even while writes
+      // are broken: a full disk / refused probe must not hide values
+      // that were saved before it broke (settings, outfits, best
+      // scores all vanished for the visit). Only a read that itself
+      // throws falls back to "not there".
+      if (real) {
         try { return real.getItem(key); } catch (error) { fallBack(error); }
       }
-      return pending.get(key) ?? null;
+      return null;
     },
     setItem(key, value) {
       if (recover()) {

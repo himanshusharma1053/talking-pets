@@ -182,10 +182,37 @@ const arc = (u) => Math.sin(clamp01(u) * Math.PI);
 const fade = (t, duration) => clamp01(1 - (Number(t) || 0) / duration).toFixed(2);
 const easeOut = (u) => 1 - (1 - clamp01(u)) ** 2;
 
+// Swing geometry, shared by the pet pose and the seat rig so they can
+// never disagree. At the top of a full swing (angle 1.0) the old
+// translate (sin(angle) * 30% of stage width) plus the full-size pet
+// pushed the pet off the side of a narrow phone. Now the angle is
+// clamped, the tilt is gentler, the pet rides the seat slightly
+// smaller, and the translate is clamped so the pet's box (its own
+// aspect, widest 0.73 by default; CSS height min(86%, stageH-68,
+// 90cqw/aspect)) stays inside the stage with margin for the idle
+// look sway.
+export function swingGeometry(angle, stageW = 390, stageH = 520, aspect = 0.73) {
+  const a = clamp(Number(angle) || 0, -1, 1);
+  const boxAspect = Number(aspect) > 0 ? clamp(aspect, 0.3, 0.73) : 0.73;
+  const scale = 0.78;
+  const petH = Math.min(stageH * 0.86, Math.max(0, stageH - 68), stageW * 0.90 / 0.64);
+  const petHalfW = petH * boxAspect / 2 * scale;
+  const maxGx = Math.max(0, stageW / 2 - petHalfW - 12);
+  const gx = clamp(Math.sin(a) * stageW * 0.3, -maxGx, maxGx);
+  const rigH = stageH * 0.93;
+  const rise = rigH - Math.sqrt(Math.max(0, rigH * rigH - gx * gx));
+  // Seat spans the (scaled) pet, and its ends stay in frame at the top.
+  const seatW = Math.round(Math.min(
+    petH * boxAspect * scale * 1.08,
+    Math.max(0, stageW - 2 * Math.abs(gx) - 8),
+  ));
+  return { gx, rot: a * 18, scale, rigH, rise, seatW };
+}
+
 // Where the pet itself goes for a game state: pixel offset from home, extra
 // rotation/scale, opacity and stacking. Every field games.js puts in state
 // (plus app.js's fx) is rendered here or in heroProps below.
-export function heroGamePose(game, time = 0, stageW = 390, stageH = 520) {
+export function heroGamePose(game, time = 0, stageW = 390, stageH = 520, aspect) {
   const pose = { gx: 0, gy: 0, rot: 0, sx: 1, sy: 1, opacity: 1, z: '', shadow: 1 };
   if (!game?.kind) return pose;
   const unitX = stageW * WORLD.xPer / 100;
@@ -228,13 +255,14 @@ export function heroGamePose(game, time = 0, stageW = 390, stageH = 520) {
       // Pendulum from game.angle: the pet stands on the seat, so it
       // translates along the seat's arc (same rig length heroProps draws)
       // and tilts with the swing. The -3% puts its feet on the seat bar
-      // (seat at 93% of stage height, feet normally at ~96%).
-      const angle = game.angle || 0;
-      const rigH = stageH * 0.93;
-      pose.gx = Math.sin(angle) * stageW * 0.3;
-      const rise = rigH - Math.sqrt(Math.max(0, rigH * rigH - pose.gx * pose.gx));
-      pose.gy = -rise - stageH * 0.03;
-      pose.rot = angle * 24;
+      // (seat at 93% of stage height, feet normally at ~96%). Geometry
+      // is clamped (swingGeometry) so the pet stays in frame at the
+      // top of the swing on a narrow phone.
+      const swing = swingGeometry(game.angle, stageW, stageH, aspect);
+      pose.gx = swing.gx;
+      pose.gy = -swing.rise - stageH * 0.03;
+      pose.rot = swing.rot;
+      pose.sx = pose.sy = swing.scale;
       break;
     }
     case 'boxing': {
@@ -288,7 +316,7 @@ export function heroGamePose(game, time = 0, stageW = 390, stageH = 520) {
 // width alone made hide trees sideways giants and the bath tub, football
 // and swing bell dwarf the (short) stage. Portrait is unchanged (the width
 // is the smaller side there). fx is app.js's transient effect ({kind, t}).
-export function heroProps(game, time = 0, stageW = 390, stageH = 520) {
+export function heroProps(game, time = 0, stageW = 390, stageH = 520, aspect) {
   if (!game?.kind) return '';
   const fx = game.fx;
   const px = (pct) => Math.round(Math.min(stageW, stageH) * pct / 100);
@@ -311,16 +339,15 @@ export function heroProps(game, time = 0, stageW = 390, stageH = 520) {
       return html;
     }
     case 'swing': {
-      // Rig rotates so its seat stays under the pet (same gx as the pose).
-      // Seat width follows the pet's box (~0.56*stageH wide), capped so the
-      // ropes stay on stage; the seat bar sits at the pet's feet (93%).
-      const rigH = stageH * 0.93;
-      const seatW = Math.round(Math.min(stageW * 0.72, stageH * 0.58));
+      // Rig rotates so its seat stays under the pet (same clamped gx as
+      // the pose, via swingGeometry). Seat width spans the scaled pet
+      // with its ends in frame; the seat bar sits at the pet's feet (93%).
+      const { gx, rigH, seatW } = swingGeometry(game.angle, stageW, stageH, aspect);
       // Negated: CSS rotate() is clockwise, so a positive angle would swing
       // the seat (origin at its top centre) to the LEFT while the pet's gx
       // moves right — the pet floated beside its own seat. With -theta the
       // seat's centre lands exactly under the pet: rigH*sin(theta) = gx.
-      const theta = -Math.asin(clamp(Math.sin(game.angle || 0) * stageW * 0.3 / rigH, -1, 1)) * 180 / Math.PI;
+      const theta = -Math.asin(clamp(gx / rigH, -1, 1)) * 180 / Math.PI;
       let html = `<div class="hero-swing-rig" style="height:${Math.round(rigH)}px;width:${seatW}px;transform:translateX(-50%) rotate(${theta.toFixed(2)}deg)"></div>`;
       html += wprop('🔔', 2.05, 7.1, 11, fx?.kind === 'bell' ? `transform:translate(-50%,-50%) rotate(${(Math.sin(fx.t * 40) * 25 * clamp01(1 - fx.t / 0.6)).toFixed(1)}deg)` : '');
       if (fx?.kind === 'star' || fx?.kind === 'bell') html += wprop('⭐', 1.4, 4.6 + fx.t * 2, 12, `opacity:${fade(fx.t, 0.6)}`);
@@ -564,7 +591,7 @@ export function createHeroPetView(container, pet) {
     const p = heroPose({state,detail,t,time,mouth:mouthSmooth,look,reduced});
     const stageW = root.clientWidth || container.clientWidth || 390;
     const stageH = root.clientHeight || container.clientHeight || 520;
-    const gp = heroGamePose(game, time, stageW, stageH);
+    const gp = heroGamePose(game, time, stageW, stageH, HERO_ASPECT[pet.id]);
     petEl.style.transform=`translate(calc(-50% + ${p.x+gp.gx}px), ${p.y+gp.gy}px) rotate(${p.rot+gp.rot}deg) scale(${p.sx*gp.sx},${p.sy*gp.sy})`;
     petEl.style.opacity = String(gp.opacity);
     petEl.style.zIndex = gp.z;
@@ -577,7 +604,7 @@ export function createHeroPetView(container, pet) {
     shadow.style.opacity = String((0.42-Math.min(0.2,Math.abs(p.y+gp.gy)/500)) * gp.shadow);
     root.style.setProperty('--hero-look-x', String(look.x));
     if (outfit.eyes) placeOutfit(); // keep glasses sized to the pet on resize
-    const props = heroProps(game, time, stageW, stageH);
+    const props = heroProps(game, time, stageW, stageH, HERO_ASPECT[pet.id]);
     if (props!==propsKey) { propsKey=props; propsEl.innerHTML=props; }
     raf=requestAnimationFrame(frame);
   }

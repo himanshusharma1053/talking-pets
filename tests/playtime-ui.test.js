@@ -74,3 +74,34 @@ test('drawn pet matches the chosen pet; rival never matches it', () => {
   assert.equal(petInfoFor({}).emoji, '🐶');
   assert.equal(petInfoFor({}).name, 'your pet');
 });
+
+// ---------- Sideways / small-portrait layout (Builder A, 30 Dec 2026) ----------
+
+import { PLAYTIME_UI_CSS, tileFontSize } from '../js/playtime-ui.js';
+
+test('Treat Match emoji scales with the stage, capped on big screens', () => {
+  assert.equal(tileFontSize(6), 'min(2.42rem, 12.0cqw)');
+  assert.equal(tileFontSize(4), 'min(2.60rem, 18.0cqw)');
+  assert.equal(tileFontSize(7), 'min(2.07rem, 10.3cqw)');
+  // At the 306px landscape stage a 6-wide tile is 51px; 12cqw = 37px
+  // emoji fits inside it (the old fixed 2.42rem overflowed ~32px tiles).
+  assert.ok(306 * 0.12 < 306 / 6);
+  assert.match(PLAYTIME_UI_CSS, /\.play-stage\{[^}]*container-type:inline-size/);
+});
+
+test('landscape: controls beside the stage, stage sized by height', () => {
+  assert.match(PLAYTIME_UI_CSS, /grid-template-columns:minmax\(280px,350px\) minmax\(0,1fr\)/);
+  assert.match(PLAYTIME_UI_CSS, /\.play-game-view>\.play-stage\{grid-column:2;grid-row:1\/-1/);
+  // ~408x306 stage at 390px tall; Treat Match 306 square (~51px tiles).
+  assert.match(PLAYTIME_UI_CSS, /\.play-stage\{width:min\(100%,calc\(\(100dvh - 84px\)\*4\/3\)\)/);
+  assert.match(PLAYTIME_UI_CSS, /\.play-stage--match3\{width:min\(100%,calc\(100dvh - 84px\)\)\}/);
+  assert.doesNotMatch(PLAYTIME_UI_CSS, /100dvh - 196px/);
+});
+
+test('small portrait: stage capped by the controls the game has', () => {
+  assert.match(PLAYTIME_UI_CSS, /:has\(\.play-slider\) \.play-stage\{width:min\(100%,calc\(\(100dvh - 360px\)\*4\/3\)\)\}/);
+  assert.match(PLAYTIME_UI_CSS, /:has\(\.play-dpad\) \.play-stage/);
+  // -360: the old -340 cap put Finish at bottom 650 in a 640 viewport.
+  assert.match(PLAYTIME_UI_CSS, /\.play-stage--match3\{width:min\(100%,calc\(100dvh - 360px\)\)/);
+  assert.match(PLAYTIME_UI_CSS, /\.play-menu\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+});

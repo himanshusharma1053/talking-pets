@@ -200,3 +200,26 @@ test('writeSettings reports a refused save instead of swallowing it', () => {
   }
   assert.equal(warnings.length, 1);
 });
+
+test('safe storage: broken writes still read pre-existing non-pending keys', () => {
+  // Disk full from the start: every write/probe throws, reads work.
+  // Values saved before it broke must stay visible; only pending
+  // writes/tombstones shadow the real copy.
+  const data = new Map([['settings', 'kept'], ['outfit', 'crown'], ['gone', 'stale']]);
+  const real = {
+    getItem: (k) => data.get(k) ?? null,
+    setItem() { throw new Error('full'); },
+    removeItem() { throw new Error('full'); },
+  };
+  let reports = 0;
+  const safe = createSafeStorage(() => real, () => { reports += 1; });
+  assert.equal(safe.getItem('settings'), 'kept', 'non-pending key reads through broken storage');
+  assert.equal(safe.getItem('missing'), null);
+  safe.setItem('settings', 'new'); // pending: shadows the real copy
+  assert.equal(safe.getItem('settings'), 'new');
+  assert.equal(safe.getItem('outfit'), 'crown', 'other keys still read from real storage');
+  safe.removeItem('gone'); // tombstone: stale real copy must not win
+  assert.equal(safe.getItem('gone'), null);
+  assert.equal(data.get('gone'), 'stale', 'removal not yet flushed');
+  assert.equal(reports, 1, 'fallback reported exactly once');
+});
