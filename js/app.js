@@ -11,6 +11,8 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples } from './voice.js';
 import { createPetView, renderThumbnails } from './pet3d.js';
+import { createHeroPetView, isHeroPet, HERO_ASSETS } from './hero-pet.js';
+import { createFeaturesUI } from './features-ui.js';
 import { canSpeak, sayWithDucking, hush, isSpeaking, setSpeech } from './speech.js';
 import { readSettings, writeSettings, gateQuestion, parseSavedPaint } from './settings.js';
 
@@ -265,7 +267,9 @@ let lastWholeSecond = null; // for the final-seconds tick in a game
 let lastStreak = 0;
 let recoveries = []; // times the error boundary had to step in
 let stateWatchdog = null; // no animation state may outstay its welcome
-let lookTimer = null; // head/eyes drift back to centre when left alone
+let lookTimer = null;
+let features = null;
+let featuresBusy = false; // song/replay playing: mic stays shut // head/eyes drift back to centre when left alone
 
 const COUNT_STEP = 0.45; // seconds each of 3, 2, 1, Go! is on screen
 const COUNT_WORDS = ['Go!', '1', '2', '3'];
@@ -285,13 +289,15 @@ const CARD_COLORS = {
 
 let thumbnails = {};
 try {
-  thumbnails = renderThumbnails(PETS);
+  thumbnails = renderThumbnails(PETS.filter((p) => !isHeroPet(p)));
 } catch {
   // No 3D on this device: the cards fall back to emoji.
 }
 
 $('pet-grid').innerHTML = PETS.map((p) => {
-  const picture = thumbnails[p.id]
+  const picture = isHeroPet(p)
+    ? `<img class="hero-thumb" src="${HERO_ASSETS[p.id].idle}" alt="${p.kind}" width="240" height="300">`
+    : thumbnails[p.id]
     ? `<img src="${thumbnails[p.id]}" alt="${p.kind}" width="240" height="300">`
     : `<span class="pet-emoji">${p.emoji}</span>`;
   return `
@@ -331,6 +337,7 @@ $('change-pet').addEventListener('click', () => {
   delete stage.dataset.combo;
   delete stage.dataset.hint;
   attempt(() => voice?.setEnabled(false));
+  featuresBusy = false; attempt(() => features?.stopAll()); attempt(() => features?.clearLastPhrase());
   attempt(() => view?.dispose());
   view = null;
   choosing = false;
@@ -375,7 +382,7 @@ function choosePet(id) {
   picker.hidden = true;
   stage.hidden = false;
   try {
-    view = createPetView(holder, pet);
+    view = isHeroPet(pet) ? createHeroPetView(holder, pet) : createPetView(holder, pet);
   } catch {
     view = emojiView();
   }
@@ -384,6 +391,18 @@ function choosePet(id) {
   attempt(() => view.setOutfit(outfit));
   attempt(() => view.setPaint(savedPaint(pet.id)));
   attempt(() => view.setTicker(tick));
+  if (!features) {
+    features = createFeaturesUI({ document, storage, pet, greet: false, ctx: () => ctx, output: () => output,
+      sounds: () => sounds, view: () => view, sayLine,
+      onAction: (e) => {
+        if (e.type === 'song-start' || e.type === 'replay') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); if (e.type === 'song-start') { attempt(() => view?.setState('acting', 'dance')); burst('stars'); } }
+        else if (e.type === 'song-end' || e.type === 'song-stop' || e.type === 'replay-end') { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
+        else if (e.type === 'prompt' || e.type === 'present' || e.type === 'greeting') { attempt(() => voice?.setEnabled(false)); openMic(); }
+        else if (e.type === 'song' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); features?.sing(e.songId); });
+        else if (e.type === 'present' || e.type === 'quest-complete') { throwConfetti(24); burst('hearts'); }
+      } });
+    features.mount($('features-bar'));
+  } else features.setPet(pet);
   const greeting = firstRun
     ? [`Hi! I am ${pet.name}! Talk to me, or tap my tummy!`]
     : GREETINGS.hello;
@@ -462,7 +481,7 @@ function showMicPrimer() {
   if (span) {
     span.textContent =
       '🎤 Grown-ups: your pet repeats what it hears, in a silly voice. ' +
-      'Sound is kept for a few seconds, played back once and thrown away — nothing is saved or sent.';
+      'Sound stays in memory briefly for silly-voice replays, then is forgotten — nothing is saved or sent.';
   }
   $('mic-retry').textContent = 'Allow microphone';
   if (!$('mic-skip')) {
@@ -533,7 +552,7 @@ function openMic() {
   clearInterval(micTimer);
   if (document.hidden || stage.hidden) {
     attempt(() => voice?.setEnabled(false));
-  } else if (!micOpen(state)) {
+  } else if (featuresBusy || !micOpen(state)) {
     voice?.setEnabled(false);
   } else if (isSpeaking()) {
     voice?.setEnabled(false);
@@ -553,6 +572,11 @@ function dispatch(event, payload, line) {
   if (!to) return;
   // A real interaction (not the pet finishing something) resets boredom.
   if (['heard', 'tap', 'act', 'play', 'sleep'].includes(event)) noteActivity();
+  if (['tap', 'act', 'play'].includes(event)) attempt(() => features?.stopSong());
+  if (event === 'tap') attempt(() => features?.record('poke'));
+  if (event === 'act') attempt(() => features?.record(payload));
+  if (event === 'play') attempt(() => features?.record(payload));
+  if (event === 'sleep') attempt(() => features?.record('sleep'));
   if (event === 'play') buzz([10, 30, 10]);
   if (event === 'sleep') payload = to === 'sleeping' ? GREETINGS.sleep : GREETINGS.wake;
   if (event === 'tap' && from === 'sleeping') payload = GREETINGS.wake;
@@ -569,6 +593,7 @@ function quiet() {
   attempt(() => playback?.stop());
   playback = null;
   attempt(() => sounds?.stopAll());
+  if (featuresBusy) { featuresBusy = false; attempt(() => features?.stopAll()); }
   attempt(() => sounds?.setDucked(false));
   attempt(() => hush());
   game = null;
@@ -628,7 +653,7 @@ function scheduleIdle(delay = 26000) {
 
 function idleNudge() {
   if (state !== 'idle' || stage.hidden || document.hidden) return;
-  if (!$('gate').hidden || !$('parents').hidden || !$('results').hidden || isSpeaking() || micNotice.classList.contains('mic-primer')) {
+  if (featuresBusy || !$('gate').hidden || !$('parents').hidden || !$('results').hidden || isSpeaking() || micNotice.classList.contains('mic-primer')) {
     scheduleIdle(8000); // busy: ask again in a bit, do not barge in
     return;
   }
@@ -671,15 +696,17 @@ function enter(to, payload, line) {
   let lines = null;
   switch (to) {
     case 'talking':
+      attempt(() => features?.setLastPhrase(payload));
+      attempt(() => features?.record('talk'));
       playback = attempt(() =>
-        playSamples(ctx, payload, pet.pitch, { onLevel: (level) => attempt(() => view.setMouth(level)), onDone: () => { attempt(() => sounds?.setDucked(false)); finish(); }, output }),
+        playSamples(ctx, payload, pet.pitch, { effect: features?.getState().effectId, onLevel: (level) => attempt(() => view.setMouth(level)), onDone: () => { attempt(() => sounds?.setDucked(false)); finish(); }, output }),
       ) ?? null;
       if (!playback) timer = setTimeout(finish, 300); // playback failed: never ducked, do not get stuck
       else {
         attempt(() => sounds?.setDucked(true));
         // Real analyser amplitude drives the mouth (onLevel above); this
         // watchdog only fires if the player's onDone somehow never arrives.
-        const seconds = (payload?.length ?? 0) / (ctx?.sampleRate || 48000) / (pet.pitch || 1);
+        const seconds = playback.durationSeconds ?? ((payload?.length ?? 0) / (ctx?.sampleRate || 48000) / (pet.pitch || 1));
         stateWatchdog = setTimeout(() => { attempt(() => sounds?.setDucked(false)); finish(); }, Math.min(20000, Math.max(1500, seconds * 1000 + 1500)));
       }
       break;
@@ -1389,6 +1416,7 @@ document.addEventListener('visibilitychange', () => {
       else quiet();
     }
     clearInterval(micTimer);
+    featuresBusy = false; attempt(() => features?.stopAll()); attempt(() => features?.clearLastPhrase());
     attempt(() => voice?.setEnabled(false));
     attempt(() => ctx?.suspend());
   } else if (!stage.hidden) {
@@ -1515,6 +1543,7 @@ function applySettings() {
   writeSettings(storage, settings);
   attempt(() => setSpeech({ enabled: settings.speech, volume: settings.volume }));
   if (output) output.gain.value = settings.volume;
+  if (!settings.mic) attempt(() => features?.clearLastPhrase());
   if (!settings.mic && voice) {
     attempt(() => voice.stop());
     voice = null;

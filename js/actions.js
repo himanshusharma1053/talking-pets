@@ -208,3 +208,134 @@ export function mouthShape(open, out = {}) {
   out.jaw = o * 0.075;
   return out;
 }
+
+// ---------- Moods, micro-surprises, particles, scene (pure) ----------
+// A mood is a slow layer under the action pose: brow height/tilt, ear droop,
+// eyelid heaviness, resting mouth, cheek lift, head tilt/pitch, tail wag and
+// eye size. Values are small on purpose — natural, not cartoon. `asym` lifts
+// one brow/cheek more than the other so expressions never look stamped on.
+export const MOODS = {
+  neutral:   { brow: 0,     browTilt: 0,     earDroop: 0.08, lid: 0.06, mouth: 0.04, cheek: 1,    headTilt: 0,     headPitch: 0,     wag: 1,    eyeSize: 1,    asym: 0.15 },
+  happy:     { brow: 0.5,   browTilt: -0.25, earDroop: 0,    lid: 0.22, mouth: 0.3,  cheek: 1.16, headTilt: 0.05,  headPitch: -0.03, wag: 1.9,  eyeSize: 1.03, asym: 0.3 },
+  excited:   { brow: 0.9,   browTilt: -0.35, earDroop: 0,    lid: 0,    mouth: 0.55, cheek: 1.22, headTilt: 0.08,  headPitch: -0.06, wag: 3.2,  eyeSize: 1.12, asym: 0.45 },
+  curious:   { brow: 0.65,  browTilt: 0.1,   earDroop: 0.02, lid: 0.02, mouth: 0.14, cheek: 1.04, headTilt: 0.16,  headPitch: -0.04, wag: 1.3,  eyeSize: 1.08, asym: 0.85 },
+  proud:     { brow: 0.25,  browTilt: -0.1,  earDroop: 0,    lid: 0.18, mouth: 0.22, cheek: 1.1,  headTilt: -0.04, headPitch: -0.1,  wag: 1.5,  eyeSize: 1,    asym: 0.35 },
+  shy:       { brow: 0.55,  browTilt: 0.45,  earDroop: 0.45, lid: 0.35, mouth: 0.1,  cheek: 1.18, headTilt: 0.12,  headPitch: 0.12,  wag: 0.55, eyeSize: 1.05, asym: 0.4 },
+  sleepy:    { brow: -0.15, browTilt: 0.15,  earDroop: 0.55, lid: 0.62, mouth: 0.12, cheek: 1.02, headTilt: 0.09,  headPitch: 0.16,  wag: 0.25, eyeSize: 0.96, asym: 0.2 },
+  sad:       { brow: 0.35,  browTilt: 0.8,   earDroop: 0.85, lid: 0.42, mouth: 0.02, cheek: 0.94, headTilt: -0.06, headPitch: 0.2,   wag: 0.12, eyeSize: 0.97, asym: 0.25 },
+  grumpy:    { brow: -0.7,  browTilt: -0.85, earDroop: 0.35, lid: 0.3,  mouth: 0.03, cheek: 0.97, headTilt: -0.03, headPitch: 0.08,  wag: 0.35, eyeSize: 0.98, asym: 0.55 },
+  surprised: { brow: 1,     browTilt: -0.2,  earDroop: 0,    lid: 0,    mouth: 0.6,  cheek: 1.06, headTilt: 0,     headPitch: -0.08, wag: 1.6,  eyeSize: 1.18, asym: 0.3 },
+  love:      { brow: 0.45,  browTilt: 0.3,   earDroop: 0.18, lid: 0.48, mouth: 0.34, cheek: 1.24, headTilt: 0.13,  headPitch: 0.02,  wag: 2.1,  eyeSize: 1.04, asym: 0.35 },
+};
+export const MOOD_KEYS = Object.keys(MOODS.neutral);
+export function moodPose(mood, out = {}) {
+  const pose = MOODS[mood] ?? MOODS.neutral;
+  for (const key of MOOD_KEYS) out[key] = pose[key];
+  return out;
+}
+
+// Idle micro-surprises. Durations in seconds; surprisePose returns additive
+// offsets (never absolute pose) so it layers over mood + idle.
+export const SURPRISES = { peekaboo: 1.6, sneeze: 1.15, hiccup: 1.2, yawn: 1.9 };
+export function surprisePose(kind, age, out = {}) {
+  out.armCover = 0; out.headPitch = 0; out.headTilt = 0; out.squash = 0;
+  out.mouth = 0; out.lid = 0; out.brow = 0; out.y = 0; out.eyeSize = 0;
+  const duration = SURPRISES[kind];
+  if (!duration || !(age >= 0) || age >= duration) return out;
+  const p = age / duration;
+  if (kind === 'peekaboo') { // paws cover the eyes, then — boo — they fly open
+    const cover = p < 0.42 ? envelope(p / 0.42, 0.55, 0.05) : Math.max(0, 1 - (p - 0.42) / 0.14);
+    const boo = p >= 0.42 ? envelope((p - 0.42) / 0.58, 0.18, 0.55) : 0;
+    out.armCover = cover;
+    out.lid = cover * 0.9;
+    out.brow = boo * 0.9;
+    out.eyeSize = boo * 0.16;
+    out.mouth = boo * 0.55;
+    out.y = boo * 0.12;
+    out.headTilt = Math.sin(p * Math.PI) * 0.08;
+  } else if (kind === 'sneeze') { // long inhale (anticipation), sharp sneeze, settle
+    if (p < 0.48) {
+      const k = envelope(p / 0.48, 0.7, 0.02);
+      out.headPitch = -0.24 * k; out.squash = -0.035 * k; out.lid = 0.75 * k; out.brow = 0.4 * k; out.mouth = 0.18 * k;
+    } else {
+      const k = Math.exp(-(p - 0.48) * 7);
+      out.headPitch = 0.34 * k; out.squash = 0.07 * k; out.lid = k; out.mouth = 0.75 * k; out.y = 0.05 * k;
+    }
+  } else if (kind === 'hiccup') { // two small involuntary hops
+    for (const at of [0.18, 0.58]) {
+      const k = Math.exp(-Math.abs(p - at) * 16);
+      out.y += 0.09 * k; out.squash += 0.05 * k; out.mouth = Math.max(out.mouth, 0.4 * k);
+      out.brow = Math.max(out.brow, 0.55 * k); out.eyeSize = Math.max(out.eyeSize, 0.1 * k);
+    }
+    out.headPitch = -0.05 * envelope(p, 0.2, 0.3);
+  } else if (kind === 'yawn') { // slow wide mouth, heavy lids, one paw rises
+    const k = envelope(p, 0.38, 0.38);
+    out.mouth = 0.92 * k; out.lid = 0.8 * k; out.headPitch = -0.13 * k;
+    out.armCover = 0.45 * k; out.squash = -0.03 * k; out.brow = -0.25 * k;
+  }
+  return out;
+}
+
+// One confetti/heart particle, analytically (no stored velocity): seeded
+// launch, drag, gravity, flutter. age in seconds; writes into `out`.
+export function particlePose(seed, index, age, out = {}) {
+  const life = 1.15 + seededUnit(seed, index, 1) * 0.85;
+  const p = age / life;
+  out.life = life; out.p = p;
+  if (!(age >= 0) || p >= 1) { out.opacity = 0; out.scale = 0; out.x = out.y = out.z = 0; out.rotX = out.rotY = out.rotZ = 0; return out; }
+  const angle = seededUnit(seed, index, 2) * Math.PI * 2;
+  const speed = 0.9 + seededUnit(seed, index, 3) * 1.9;
+  const drag = 1 - Math.exp(-age * 1.7); // horizontal travel eases out
+  out.x = Math.cos(angle) * speed * drag * 0.85 + Math.sin(age * (3 + seededUnit(seed, index, 6) * 4) + index) * 0.09 * p;
+  out.z = 0.55 + Math.sin(angle) * speed * drag * 0.45;
+  out.y = 2.9 + (2.1 + seededUnit(seed, index, 4) * 1.9) * age - 2.35 * age * age;
+  if (out.y < 0.06) out.y = 0.06; // settles on the floor/rug, then fades
+  const spin = (seededUnit(seed, index, 5) - 0.5) * 11;
+  out.rotX = age * spin; out.rotY = age * spin * 0.7 + index; out.rotZ = age * spin * 0.45;
+  out.scale = (0.09 + seededUnit(seed, index, 7) * 0.09) * Math.min(1, p * 7);
+  out.opacity = envelope(p, 0.06, 0.32);
+  return out;
+}
+
+// Scene variants the 3D room knows how to dress, and the light each wants.
+export const ROOM_SCENES = {
+  room: { variant: 'room', lighting: 'day' },
+  park: { variant: 'park', lighting: 'day' },
+  pitch: { variant: 'park', lighting: 'day' },
+  bath: { variant: 'bath', lighting: 'day' },
+  night: { variant: 'room', lighting: 'night' },
+  gym: { variant: 'room', lighting: 'day' },
+  show: { variant: 'room', lighting: 'evening' },
+};
+export function roomScene(scene) {
+  return ROOM_SCENES[scene] ?? ROOM_SCENES.room;
+}
+
+// Lighting rigs per time of day, with a seasonal tint hook. Colours are hex
+// strings; intensities are for the three.js rig in pet3d.js.
+export const SCENE_LIGHTING = {
+  day:     { key: '#fff1dc', keyIntensity: 2.7, rim: '#bcd9ff', rimIntensity: 1.7, fillIntensity: 0.5,  hemiIntensity: 0.5,  envIntensity: 0.62, exposure: 1.04, fog: '#dfe9e4', lampIntensity: 0,   shaft: 0.16 },
+  evening: { key: '#ffb37a', keyIntensity: 1.9, rim: '#8fb0e8', rimIntensity: 1.1, fillIntensity: 0.34, hemiIntensity: 0.34, envIntensity: 0.42, exposure: 1.0,  fog: '#e8c9ae', lampIntensity: 14,  shaft: 0.2 },
+  night:   { key: '#93a8d8', keyIntensity: 0.75, rim: '#6f87c4', rimIntensity: 0.9, fillIntensity: 0.16, hemiIntensity: 0.2,  envIntensity: 0.26, exposure: 0.96, fog: '#2c3350', lampIntensity: 20,  shaft: 0.04 },
+};
+export const SEASON_TINTS = {
+  spring: { key: '#fff6e2', fog: '#e2efe2', exposure: 1.02 },
+  summer: { key: '#fff3d4', fog: '#e6f0e0', exposure: 1.06 },
+  autumn: { key: '#ffd9a8', fog: '#ecd9bd', exposure: 1.0 },
+  winter: { key: '#e8eefc', fog: '#dbe4ef', exposure: 0.98 },
+};
+export function sceneLighting(mode, season, out = {}) {
+  Object.assign(out, SCENE_LIGHTING[mode] ?? SCENE_LIGHTING.day);
+  const tint = SEASON_TINTS[season];
+  if (tint && mode !== 'night') { out.key = tint.key; out.fog = tint.fog; out.exposure = tint.exposure; }
+  return out;
+}
+
+// Adaptive resolution with hysteresis: step down fast when frames run long,
+// step back up only after sustained headroom (caller counts good windows).
+export function adaptiveDpr(current, avgFrameMs, { min = 0.85, max = 2 } = {}) {
+  if (!Number.isFinite(current) || !Number.isFinite(avgFrameMs)) return Math.min(max, Math.max(min, current || 1));
+  if (avgFrameMs > 21) return Math.max(min, current - 0.25);
+  if (avgFrameMs < 13) return Math.min(max, current + 0.25);
+  return current;
+}

@@ -1,10 +1,14 @@
-// Microphone capture and pitched playback.
+// Microphone capture and pitched playback, with optional voice effects
+// (see effects.js for the presets).
 //
-// Privacy: microphone audio is processed entirely on this device. It is
-// held in memory only long enough to be repeated back, and is never
-// recorded to storage or sent over the network.
+// Privacy: microphone audio is processed entirely on this device. The most
+// recent phrase is held in memory only, so it can be replayed with a
+// different effect; it is overwritten by the next phrase, can be dropped
+// at any time with clearLastPhrase(), and is never recorded to storage or
+// sent over the network.
 
 import { VoiceDetector, rms, joinChunks, conditionSamples, smoothLevel } from './vad.js';
+import { effectChainPlan, playbackRateFor, softClipCurve, waveshapeCurve } from './effects.js';
 
 const PREROLL_MS = 300; // audio kept from just before speech was detected
 const TAIL_MS = 150; // silence left on the end of a recording
@@ -236,34 +240,278 @@ export async function createVoice(ctx, { onStart, onEnd, onDiscard, onError } = 
   };
 }
 
+// --- The last phrase, kept for replay -------------------------------------
+//
+// One phrase only, in memory only: playSamples remembers a copy of what it
+// played (unless told not to), the next phrase replaces it, and
+// clearLastPhrase drops it. The samples themselves are never handed back
+// out; replayLastPhrase is the only way to hear them again.
+
+const MAX_RETAINED_SECONDS = 30; // far beyond the 10s recording cap; bounds memory
+let lastPhrase = null; // { samples, sampleRate, rate } or null
+
+export function hasLastPhrase() {
+  return lastPhrase !== null;
+}
+
+// Shape of the retained phrase for UI state and watchdogs, or null. The
+// duration is the recording's own length, before any pitch/effect rate.
+export function lastPhraseInfo() {
+  if (!lastPhrase) return null;
+  return {
+    sampleCount: lastPhrase.samples.length,
+    sampleRate: lastPhrase.sampleRate,
+    durationSeconds: lastPhrase.samples.length / lastPhrase.sampleRate,
+  };
+}
+
+// Forget the retained phrase immediately. Call this when the grown-up
+// turns the mic off, closes the gate, or anywhere else "stop listening"
+// should also mean "stop remembering".
+export function clearLastPhrase() {
+  lastPhrase = null;
+}
+
+function retainPhrase(samples, sampleRate, rate) {
+  if (!samples?.length || !(sampleRate > 0)) return;
+  // Copy, so the caller reusing or mutating its buffer cannot corrupt the
+  // replay, and cap the length so a stray huge buffer cannot sit in memory.
+  const maxSamples = Math.floor(MAX_RETAINED_SECONDS * sampleRate);
+  let copy = Float32Array.from(samples);
+  if (copy.length > maxSamples) copy = copy.slice(0, maxSamples);
+  if (!copy.length) return;
+  lastPhrase = { samples: copy, sampleRate, rate: Number.isFinite(rate) ? rate : 1 };
+}
+
+// --- Effect graph ----------------------------------------------------------
+//
+// source -> fade -> [filters -> ring-mod -> waveshape -> delay -> gain]
+//        -> compressor -> limiter -> analyser -> output
+//
+// The fade sits before the effects so an echo tail can ring out after the
+// recording ends; the analyser sits after the limiter so the mouth follows
+// what is actually heard, tail included. With no effect the graph is the
+// original source -> fade -> compressor -> analyser -> output, unchanged.
+
+function buildEffectStages(ctx, preset, input, track, oscillators) {
+  const nyquistLimit = ctx.sampleRate > 0 ? ctx.sampleRate * 0.45 : 12000;
+  let current = input;
+
+  for (const filter of preset.filters) {
+    const node = track(ctx.createBiquadFilter());
+    node.type = filter.type;
+    node.frequency.value = Math.min(filter.frequency, nyquistLimit);
+    node.q.value = filter.q;
+    node.gain.value = filter.gainDb;
+    current.connect(node);
+    current = node;
+  }
+
+  if (preset.ringMod) {
+    // Classic ring modulation: the wet path's gain is driven by a sine
+    // carrier, multiplying the voice by it. Dry voice is mixed back in so
+    // the words stay followable.
+    const { frequencyHz, mix } = preset.ringMod;
+    const dry = track(ctx.createGain());
+    dry.gain.value = 1 - mix;
+    const wet = track(ctx.createGain());
+    wet.gain.value = 0;
+    const carrier = track(ctx.createOscillator());
+    carrier.type = 'sine';
+    carrier.frequency.value = frequencyHz;
+    const carrierGain = track(ctx.createGain());
+    carrierGain.gain.value = mix;
+    carrier.connect(carrierGain);
+    carrierGain.connect(wet.gain);
+    oscillators.push(carrier);
+    const merge = track(ctx.createGain());
+    current.connect(dry).connect(merge);
+    current.connect(wet).connect(merge);
+    current = merge;
+  }
+
+  if (preset.waveshape) {
+    const shaper = track(ctx.createWaveShaper());
+    shaper.curve = waveshapeCurve(preset.waveshape.amount);
+    shaper.oversample = '2x'; // keep the added harmonics from aliasing harshly
+    current.connect(shaper);
+    current = shaper;
+  }
+
+  if (preset.delay) {
+    const delay = preset.delay;
+    const dry = track(ctx.createGain());
+    dry.gain.value = delay.dryGain;
+    const delayNode = track(ctx.createDelay(1));
+    delayNode.delayTime.value = delay.timeSeconds;
+    const feedback = track(ctx.createGain());
+    feedback.gain.value = delay.feedback;
+    const wet = track(ctx.createGain());
+    wet.gain.value = delay.wetGain;
+    const merge = track(ctx.createGain());
+
+    current.connect(dry).connect(merge);
+    current.connect(delayNode);
+    if (delay.filterFrequency) {
+      // Darken each repeat as it recirculates, like sound losing its
+      // brightness bouncing around a cave. The first repeat stays bright.
+      const darken = track(ctx.createBiquadFilter());
+      darken.type = 'lowpass';
+      darken.frequency.value = Math.min(delay.filterFrequency, nyquistLimit);
+      darken.q.value = 0.5;
+      delayNode.connect(darken).connect(feedback).connect(delayNode);
+    } else {
+      delayNode.connect(feedback).connect(delayNode);
+    }
+    delayNode.connect(wet).connect(merge);
+
+    if (delay.lfoRateHz > 0 && delay.lfoDepthSeconds > 0) {
+      // Slow wobble of the delay time: the underwater chorus.
+      const lfo = track(ctx.createOscillator());
+      lfo.type = 'sine';
+      lfo.frequency.value = delay.lfoRateHz;
+      const lfoGain = track(ctx.createGain());
+      lfoGain.gain.value = delay.lfoDepthSeconds;
+      lfo.connect(lfoGain);
+      lfoGain.connect(delayNode.delayTime);
+      oscillators.push(lfo);
+    }
+    current = merge;
+  }
+
+  const makeup = track(ctx.createGain());
+  makeup.gain.value = preset.gain;
+  current.connect(makeup);
+  return makeup;
+}
+
 // Play recorded samples faster or slower, which also raises or lowers the
 // pitch. Simple resampling is deliberate: at the pets' gentle rates
 // (roughly 0.9-1.5x) it is the clearest, lowest-latency option and gives
 // each pet its character; time-stretch pitch shifting would add artefacts
 // and smear consonants young children are still learning to hear.
-// onLevel is called with the smoothed loudness (0..1) to drive the mouth.
-export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.destination } = {}) {
-  const safeRate = Number.isFinite(rate) ? Math.min(2, Math.max(0.5, rate)) : 1;
-  const conditioned = conditionSamples(samples ?? new Float32Array(0), ctx.sampleRate);
-  const buffer = ctx.createBuffer(1, Math.max(1, conditioned.length), ctx.sampleRate);
+//
+// Options:
+//   effect     effect id ('squeak', 'giant', 'robot', 'cave-echo',
+//              'underwater', 'whisper'), a preset object, or null/'none'
+//              for the pet's usual voice. Unknown values fall back to
+//              Normal; see effects.js.
+//   onLevel    called with the smoothed loudness (0..1) to drive the mouth
+//   onDone     called when playback (including any echo tail) finishes;
+//              not called if stop() interrupts
+//   output     node to play into (the app's volume/ducking chain)
+//   sampleRate rate the samples were recorded at, if not ctx.sampleRate
+//   remember   keep these samples as the replayable last phrase (default)
+//
+// Returns { stop, effect, rate, durationSeconds } where durationSeconds
+// covers the recording at the effective rate plus any effect tail, so
+// callers can size watchdogs from it. Ducking stays the caller's job,
+// exactly as before: duck before playSamples, unduck in onDone.
+export function playSamples(ctx, samples, rate, {
+  onLevel,
+  onDone,
+  output = ctx.destination,
+  effect = null,
+  sampleRate = ctx.sampleRate,
+  remember = true,
+} = {}) {
+  const plan = effectChainPlan(effect);
+  const preset = plan.preset;
+  const safeRate = playbackRateFor(rate, preset);
+  const sourceRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : ctx.sampleRate;
+  const conditioned = conditionSamples(samples ?? new Float32Array(0), sourceRate);
+  // Buffer at the recording's own rate: WebAudio resamples to the context
+  // rate, so pitch and duration survive a sample-rate change between
+  // recording and replay.
+  const buffer = ctx.createBuffer(1, Math.max(1, conditioned.length), sourceRate);
   if (conditioned.length) buffer.copyToChannel(conditioned, 0);
+  if (remember) retainPhrase(samples, sourceRate, rate);
 
-  const source = ctx.createBufferSource();
+  const nodes = [];
+  const track = (node) => {
+    nodes.push(node);
+    return node;
+  };
+  let oscillators = [];
+
+  const source = track(ctx.createBufferSource());
   source.buffer = buffer;
   source.playbackRate.value = safeRate;
 
-  // A short fade in/out on top of the sample fades, then a gentle compressor
-  // so excited shouts and quiet whispers come back at a similar volume.
-  const fade = ctx.createGain();
-  const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -18;
-  compressor.knee.value = 24;
-  compressor.ratio.value = 4;
-  compressor.attack.value = 0.004;
-  compressor.release.value = 0.18;
-  const analyser = ctx.createAnalyser();
+  // A short fade in/out on top of the sample fades, then compression so
+  // excited shouts and quiet whispers come back at a similar volume. With
+  // an effect the compressor firms up and a soft-clip limiter follows it:
+  // filters, echo repeats and makeup gain can stack peaks well past full
+  // scale, and the limiter ceiling guarantees none of them clip.
+  const fade = track(ctx.createGain());
+  const compressor = track(ctx.createDynamicsCompressor());
+  const effected = preset.id !== 'none';
+  compressor.threshold.value = effected ? -15 : -18;
+  compressor.knee.value = effected ? 18 : 24;
+  compressor.ratio.value = effected ? 6 : 4;
+  compressor.attack.value = effected ? 0.003 : 0.004;
+  compressor.release.value = effected ? 0.15 : 0.18;
+  const analyser = track(ctx.createAnalyser());
   analyser.fftSize = 512;
-  source.connect(fade).connect(compressor).connect(analyser).connect(output);
+
+  source.connect(fade);
+  let tailSeconds = 0;
+  let levelGain = 1;
+  const wirePlain = () => {
+    fade.connect(compressor);
+    compressor.connect(analyser);
+    analyser.connect(output);
+  };
+  if (!effected) {
+    wirePlain();
+  } else {
+    const effectNodes = [];
+    const effectOscillators = [];
+    try {
+      const effectOut = buildEffectStages(
+        ctx,
+        preset,
+        fade,
+        (node) => {
+          effectNodes.push(node);
+          return node;
+        },
+        effectOscillators,
+      );
+      const limiter = ctx.createWaveShaper();
+      effectNodes.push(limiter);
+      limiter.curve = softClipCurve();
+      limiter.oversample = '2x';
+      effectOut.connect(compressor);
+      compressor.connect(limiter);
+      limiter.connect(analyser);
+      analyser.connect(output);
+      nodes.push(...effectNodes);
+      oscillators = effectOscillators;
+      tailSeconds = plan.tailSeconds;
+      levelGain = preset.levelGain;
+    } catch {
+      // An old WebView missing a node type must not lose the phrase:
+      // drop the half-built effect graph and play the pet's usual voice.
+      for (const node of effectNodes) {
+        try {
+          node.disconnect();
+        } catch {
+          // already disconnected
+        }
+      }
+      fade.disconnect();
+      compressor.disconnect();
+      analyser.disconnect();
+      // Restore the plain compressor settings to match the plain graph.
+      compressor.threshold.value = -18;
+      compressor.knee.value = 24;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.18;
+      wirePlain();
+    }
+  }
 
   const now = ctx.currentTime;
   const duration = buffer.duration / safeRate;
@@ -275,11 +523,14 @@ export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.
   fade.gain.linearRampToValueAtTime(0, now + duration);
 
   const wave = new Float32Array(analyser.fftSize);
+  const requestFrame = globalThis.requestAnimationFrame?.bind(globalThis);
+  const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis);
   let level = 0;
   let lastFrameAt = performance.now();
   let lastSent = -1;
   let finished = false;
-  let frame = requestAnimationFrame(function tick() {
+  let frame = null;
+  const tick = () => {
     if (finished) return;
     analyser.getFloatTimeDomainData(wave);
     // The newest samples sit at the end of the analyser window; measuring
@@ -289,7 +540,9 @@ export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.
     for (let i = 0; i < recent.length; i++) peak = Math.max(peak, Math.abs(recent[i]));
     // Blend RMS (body of the sound) with peak (plosives like "p" and "t"),
     // with a small dead-zone so room hiss does not make the mouth tremble.
-    const raw = Math.max(0, rms(recent) * 3.2 + peak * 0.55 - 0.04);
+    // levelGain compensates for effects that are deliberately quiet or
+    // muffled, so the mouth still tracks the words.
+    const raw = Math.max(0, (rms(recent) * 3.2 + peak * 0.55 - 0.04) * levelGain);
     const nowMs = performance.now();
     level = smoothLevel(level, Math.min(1, raw), nowMs - lastFrameAt);
     lastFrameAt = nowMs;
@@ -297,24 +550,54 @@ export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.
       lastSent = level;
       onLevel?.(level);
     }
-    frame = requestAnimationFrame(tick);
-  });
+    frame = requestFrame ? requestFrame(tick) : null;
+  };
+  frame = requestFrame ? requestFrame(tick) : null;
 
+  let tailTimer = null;
   const cleanUp = () => {
     if (finished) return;
     finished = true;
-    cancelAnimationFrame(frame);
+    if (tailTimer !== null) clearTimeout(tailTimer);
+    if (frame !== null) cancelFrame?.(frame);
     source.onended = null;
-    source.disconnect();
-    fade.disconnect();
-    compressor.disconnect();
-    analyser.disconnect();
+    for (const oscillator of oscillators) {
+      try {
+        oscillator.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    for (const node of nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
     onLevel?.(0);
   };
-  source.onended = () => {
+  const finish = () => {
+    if (finished) return;
     cleanUp();
     onDone?.();
   };
+  source.onended = () => {
+    // The recording has ended but an echo may still be ringing; playback
+    // (ducking, mouth, mic reopening) is only done once the tail is.
+    if (tailSeconds > 0.02 && !finished) {
+      tailTimer = setTimeout(finish, tailSeconds * 1000);
+    } else {
+      finish();
+    }
+  };
+  for (const oscillator of oscillators) {
+    try {
+      oscillator.start(now);
+    } catch {
+      // A carrier that will not start must not lose the phrase.
+    }
+  }
   source.start();
 
   return {
@@ -329,5 +612,34 @@ export function playSamples(ctx, samples, rate, { onLevel, onDone, output = ctx.
         // already stopped
       }
     },
+    effect: preset.id,
+    rate: safeRate,
+    durationSeconds: duration + tailSeconds,
   };
+}
+
+// Replay the retained phrase, usually with a different effect:
+//   replayLastPhrase(ctx, { effect: 'robot', onLevel, onDone, output })
+// `rate` defaults to the rate the phrase was first played at (the pet's
+// pitch then); pass the current pet's pitch if the pet has changed since.
+// Returns the same handle as playSamples, or null when there is nothing
+// to replay yet. Ducking and mic handling stay with the caller, as with
+// playSamples.
+export function replayLastPhrase(ctx, {
+  rate,
+  effect = null,
+  onLevel,
+  onDone,
+  output,
+  remember = true,
+} = {}) {
+  if (!lastPhrase) return null;
+  return playSamples(ctx, lastPhrase.samples, rate ?? lastPhrase.rate, {
+    onLevel,
+    onDone,
+    output,
+    effect,
+    sampleRate: lastPhrase.sampleRate,
+    remember,
+  });
 }

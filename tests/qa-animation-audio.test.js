@@ -170,3 +170,118 @@ test('qa: ducking only when speech starts (no speechSynthesis in Node/Android We
   assert.equal(sayWithDucking('', null, sounds), false);
   assert.deepEqual(calls, []);
 });
+
+// --- Slice D: moods, surprises, particles, scene/lighting, adaptive DPR ---
+import {
+  MOODS, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose,
+  roomScene, sceneLighting, adaptiveDpr,
+} from '../js/actions.js';
+
+test('qa: every mood is complete, bounded and distinct', () => {
+  const seen = new Set();
+  for (const [name, mood] of Object.entries(MOODS)) {
+    assert.deepEqual(Object.keys(mood).sort(), [...MOOD_KEYS].sort(), name);
+    for (const value of Object.values(mood)) assert.ok(Number.isFinite(value), name);
+    assert.ok(mood.lid >= 0 && mood.lid <= 1 && mood.earDroop >= 0 && mood.earDroop <= 1, name);
+    assert.ok(mood.mouth >= 0 && mood.mouth <= 1 && mood.wag > 0, name);
+    seen.add(JSON.stringify(mood));
+  }
+  assert.equal(seen.size, Object.keys(MOODS).length);
+  // Direction sanity: sad droops more than happy; excited wags fastest.
+  assert.ok(MOODS.sad.earDroop > MOODS.happy.earDroop);
+  assert.ok(MOODS.sleepy.lid > MOODS.neutral.lid);
+  assert.ok(MOODS.excited.wag > MOODS.happy.wag);
+  assert.ok(MOODS.grumpy.brow < 0 && MOODS.surprised.brow > 0);
+});
+
+test('qa: moodPose copies into out and unknown moods fall back to neutral', () => {
+  const out = {};
+  assert.equal(moodPose('curious', out), out);
+  assert.equal(out.brow, MOODS.curious.brow);
+  assert.deepEqual(moodPose('nope'), { ...MOODS.neutral });
+  assert.deepEqual(moodPose(undefined), { ...MOODS.neutral });
+});
+
+test('qa: surprisePose is zero outside its window and bounded inside', () => {
+  for (const [kind, duration] of Object.entries(SURPRISES)) {
+    for (const age of [-1, duration, duration + 5, NaN]) {
+      const pose = surprisePose(kind, age);
+      assert.ok(Object.values(pose).every((v) => v === 0), `${kind}@${age}`);
+    }
+    for (let age = 0; age < duration; age += 0.02) {
+      const pose = surprisePose(kind, age);
+      for (const value of Object.values(pose)) assert.ok(Number.isFinite(value) && Math.abs(value) <= 1, `${kind}@${age}`);
+    }
+  }
+  assert.deepEqual(surprisePose('nope', 0.1), surprisePose('yawn', 99));
+});
+
+test('qa: surprises have their signature shapes', () => {
+  // Peekaboo covers first, then reveals with raised brows.
+  assert.ok(surprisePose('peekaboo', 0.5).armCover > 0.7);
+  assert.ok(surprisePose('peekaboo', 1.0).brow > 0.3);
+  assert.equal(surprisePose('peekaboo', 1.0).armCover, 0);
+  // Sneeze: head back in anticipation, forward on the sneeze.
+  assert.ok(surprisePose('sneeze', 0.45).headPitch < 0);
+  assert.ok(surprisePose('sneeze', 0.62).headPitch > 0);
+  // Yawn opens wide with heavy lids mid-way.
+  const yawn = surprisePose('yawn', 0.95);
+  assert.ok(yawn.mouth > 0.7 && yawn.lid > 0.6);
+  // Hiccup hops.
+  assert.ok(surprisePose('hiccup', 0.22).y > 0.05);
+});
+
+test('qa: particlePose launches, falls, lands and fades deterministically', () => {
+  assert.deepEqual(particlePose(5, 3, 0.4), particlePose(5, 3, 0.4));
+  const out = {};
+  assert.equal(particlePose(5, 3, 0.4, out), out); // reuses scratch, no alloc contract
+  for (let i = 0; i < 40; i++) {
+    let peak = 0;
+    for (let age = 0; age < 2.2; age += 0.05) {
+      const pose = particlePose(9, i, age);
+      assert.ok(Number.isFinite(pose.x + pose.y + pose.z), `i=${i} age=${age}`);
+      if (pose.p < 1) assert.ok(pose.y >= 0.06 - 1e-9, 'never below the floor');
+      assert.ok(pose.opacity >= 0 && pose.opacity <= 1);
+      peak = Math.max(peak, pose.y);
+    }
+    assert.ok(peak > 3.2, 'launches above the pet');
+    assert.equal(particlePose(9, i, 5).opacity, 0);
+    assert.equal(particlePose(9, i, -1).opacity, 0);
+  }
+});
+
+test('qa: roomScene maps game scenes onto room variants', () => {
+  assert.equal(roomScene('room').variant, 'room');
+  assert.equal(roomScene('park').variant, 'park');
+  assert.equal(roomScene('pitch').variant, 'park');
+  assert.equal(roomScene('bath').variant, 'bath');
+  assert.deepEqual(roomScene('night'), { variant: 'room', lighting: 'night' });
+  assert.equal(roomScene('show').lighting, 'evening');
+  assert.equal(roomScene('unknown').variant, 'room');
+  assert.equal(roomScene(undefined).variant, 'room');
+});
+
+test('qa: sceneLighting dims through the day and seasons tint only daylight', () => {
+  const day = sceneLighting('day');
+  const evening = sceneLighting('evening');
+  const night = sceneLighting('night');
+  assert.ok(day.keyIntensity > evening.keyIntensity && evening.keyIntensity > night.keyIntensity);
+  assert.equal(day.lampIntensity, 0);
+  assert.ok(night.lampIntensity > evening.lampIntensity);
+  assert.deepEqual(sceneLighting('bogus'), day);
+  const autumn = sceneLighting('day', 'autumn');
+  assert.notEqual(autumn.key, day.key);
+  assert.equal(sceneLighting('night', 'autumn').key, night.key); // no tint at night
+  const out = {};
+  assert.equal(sceneLighting('day', null, out), out);
+});
+
+test('qa: adaptiveDpr steps down fast, up slowly, and stays in bounds', () => {
+  assert.equal(adaptiveDpr(2, 25), 1.75);
+  assert.equal(adaptiveDpr(0.9, 40), 0.85); // floor
+  assert.equal(adaptiveDpr(1, 10), 1.25);
+  assert.equal(adaptiveDpr(2, 8), 2); // ceiling
+  assert.equal(adaptiveDpr(1.5, 16), 1.5); // hysteresis band: hold
+  assert.equal(adaptiveDpr(1.5, 21), 1.5);
+  assert.ok(Number.isFinite(adaptiveDpr(NaN, NaN)));
+});

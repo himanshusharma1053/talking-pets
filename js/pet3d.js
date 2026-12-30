@@ -2,7 +2,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { ACTIONS, CUES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape } from './actions.js';
+import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose, roomScene, sceneLighting, adaptiveDpr } from './actions.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -15,24 +15,28 @@ const arc = (p) => (p <= 0 || p >= 1 ? 0 : 4 * p * (1 - p)); // 0 → 1 → 0, f
 // and settle, which is what makes the pet feel soft instead of mechanical.
 const FOLLOW = [40, 1]; // keeps up closely with no bounce, for things driven by exact paths
 const SPRINGS = {
-  headRx: [22, 0.5],
-  headRy: [22, 0.5],
-  headRz: [22, 0.5],
-  armL: [20, 0.5],
-  armR: [20, 0.5],
-  armLx: [26, 0.6],
-  armRx: [26, 0.6],
-  squash: [24, 0.35],
-  rz: [16, 0.5],
-  eyeSize: [24, 0.5],
-  cheek: [22, 0.45],
+  headRx: [20, 0.72],
+  headRy: [20, 0.72],
+  headRz: [20, 0.72],
+  armL: [18, 0.7],
+  armR: [18, 0.7],
+  armLx: [24, 0.75],
+  armRx: [24, 0.75],
+  squash: [22, 0.58],
+  rz: [15, 0.7],
+  eyeSize: [22, 0.7],
+  cheek: [20, 0.62],
   eyes: [50, 1],
-  mouth: [45, 0.85],
-  pupilX: [30, 0.8],
-  pupilY: [30, 0.8],
-  headY: [18, 0.45], // gentle bobbing, trails the body a little
+  mouth: [42, 0.9],
+  pupilX: [30, 0.85],
+  pupilY: [30, 0.85],
+  headY: [17, 0.62], // gentle bobbing, trails the body a little
   wag: [8, 1],
-  ears: [13, 0.25], // floppy
+  ears: [12, 0.48], // floppy, but settles like real ears
+  brow: [18, 0.7],
+  browTilt: [18, 0.7],
+  lid: [30, 0.9],
+  earDroop: [10, 0.65],
 };
 const limit = (value, most) => Math.max(-most, Math.min(most, value));
 
@@ -119,18 +123,19 @@ let furTexture = null;
 function getFurTexture() {
   if (furTexture) return furTexture;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
+  canvas.width = canvas.height = 512;
   const g = canvas.getContext('2d');
-  g.fillStyle = '#f4f1ec';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 5200; i++) {
-    const x = seededUnit(7, i, 1) * 256;
-    const y = seededUnit(7, i, 2) * 256;
-    const len = 5 + seededUnit(7, i, 3) * 9;
-    const lean = (seededUnit(7, i, 4) - 0.5) * 3;
-    const shade = 205 + Math.floor(seededUnit(7, i, 5) * 50);
-    g.strokeStyle = `rgba(${shade},${shade - 4},${shade - 10},${0.16 + seededUnit(7, i, 6) * 0.3})`;
-    g.lineWidth = seededUnit(7, i, 7) < 0.12 ? 1.6 : 0.8;
+  g.fillStyle = '#efe9e0';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 15000; i++) {
+    const clump = Math.floor(i / 26); // strands grow in clumps, leaning together
+    const x = (seededUnit(11, clump, 1) * 0.92 + seededUnit(7, i, 1) * 0.08) * 512;
+    const y = (seededUnit(11, clump, 2) * 0.92 + seededUnit(7, i, 2) * 0.08) * 512;
+    const len = 9 + seededUnit(7, i, 3) * 17;
+    const lean = (seededUnit(11, clump, 3) - 0.5) * 7 + (seededUnit(7, i, 4) - 0.5) * 2.5;
+    const shade = 178 + Math.floor(seededUnit(7, i, 5) * 74); // darker roots…
+    g.strokeStyle = `rgba(${shade},${shade - 6},${shade - 16},${0.14 + seededUnit(7, i, 6) * 0.3})`;
+    g.lineWidth = seededUnit(7, i, 7) < 0.1 ? 2 : 1;
     g.beginPath();
     g.moveTo(x, y);
     g.quadraticCurveTo(x + lean, y + len * 0.55, x + lean * 1.6, y + len);
@@ -138,10 +143,42 @@ function getFurTexture() {
   }
   furTexture = new THREE.CanvasTexture(canvas);
   furTexture.wrapS = furTexture.wrapT = THREE.RepeatWrapping;
-  furTexture.repeat.set(3, 3);
-  furTexture.anisotropy = 4;
+  furTexture.repeat.set(2.4, 2.4);
+  furTexture.anisotropy = 8;
   furTexture.colorSpace = THREE.SRGBColorSpace;
   return furTexture;
+}
+
+// Procedural iris: radial fibres, a dark limbal ring and a darker collar
+// around the pupil. One small canvas per pet colour.
+function irisTexture(color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d');
+  const base = new THREE.Color(color);
+  const dark = `#${base.clone().multiplyScalar(0.42).getHexString()}`;
+  const light = `#${base.clone().lerp(new THREE.Color('#ffffff'), 0.5).getHexString()}`;
+  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  grad.addColorStop(0, dark);
+  grad.addColorStop(0.45, `#${base.getHexString()}`);
+  grad.addColorStop(0.85, light);
+  grad.addColorStop(1, dark); // limbal ring
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 260; i++) {
+    const a = seededUnit(23, i, 1) * Math.PI * 2;
+    const r0 = 14 + seededUnit(23, i, 2) * 18;
+    const r1 = 48 + seededUnit(23, i, 3) * 14;
+    g.strokeStyle = i % 3 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.26)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(a) * r0, 64 + Math.sin(a) * r0);
+    g.lineTo(64 + Math.cos(a + (seededUnit(23, i, 4) - 0.5) * 0.14) * r1, 64 + Math.sin(a) * r1);
+    g.stroke();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 function buildPet(pet) {
@@ -151,10 +188,11 @@ function buildPet(pet) {
   // so the extra shading cost is per-pixel, not per-mesh setup.
   const furMap = getFurTexture();
   const plush = (color, softness = 0.6) => new THREE.MeshPhysicalMaterial({
-    color, map: furMap, bumpMap: furMap, bumpScale: 0.18,
-    roughness: 0.82, sheen: softness, sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.55),
-    envMapIntensity: 0.55,
+    color, map: furMap, bumpMap: furMap, bumpScale: 0.07,
+    roughness: 0.92, sheen: softness, sheenRoughness: 0.42,
+    // Warm sheen toward white fakes light scattering through guard hairs.
+    sheenColor: new THREE.Color(color).lerp(new THREE.Color('#fff2df'), 0.62),
+    specularIntensity: 0.32, envMapIntensity: 0.42,
   });
   const glossy = (color) => new THREE.MeshPhysicalMaterial({
     color, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.1,
@@ -169,7 +207,7 @@ function buildPet(pet) {
     inner: plush(c.inner, 0.35),
     nose: glossy(c.nose),
     eye: glossy('#ffffff'),
-    iris: glossy(c.iris),
+    iris: new THREE.MeshPhysicalMaterial({ map: irisTexture(c.iris), roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.18, envMapIntensity: 0.9 }),
     pupil: glossy('#120c0a'),
     mouth: matte('#5a1a26'),
     tongue: new THREE.MeshPhysicalMaterial({ color: '#ff7d95', roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.3 }),
@@ -263,8 +301,8 @@ function buildPet(pet) {
   const profile = new THREE.SplineCurve(outline.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(52);
   for (const point of profile) point.x = Math.max(0.01, point.x);
   add(torso, new THREE.Mesh(new THREE.LatheGeometry(profile, 52), M.fur)).scale.z = 0.92; // narrow shoulders, round tummy
-  blob(torso, M.belly, 0.62, [0, 1.02, 0.36], [1.08, 1.2, 0.74]); // tummy patch
-  blob(torso, M.belly, 0.44, [0, 1.62, 0.4], [1.05, 0.95, 0.66]); // chest, layered over the tummy
+  const bellyPatch = blob(torso, M.belly, 0.62, [0, 1.02, 0.36], [1.08, 1.2, 0.74]); // tummy patch
+  const chestPatch = blob(torso, M.belly, 0.44, [0, 1.62, 0.4], [1.05, 0.95, 0.66]); // chest, layered over the tummy
   sides((s) => {
     blob(torso, M.fur, 0.4, [s * 0.62, 0.55, 0.18], [0.78, 1.05, 0.95]); // chunky thighs
     blob(torso, M.fur, 0.3, [s * 0.68, 1.62, 0.02], [0.7, 0.9, 0.8]); // shoulder mounds
@@ -292,7 +330,7 @@ function buildPet(pet) {
 
   // ----- Head -----
   const head = group(root, [0, 2.0, 0], 'head');
-  head.scale.setScalar(1.15); // a big head reads as young and friendly
+  head.scale.setScalar(1.03); // young, but nearer natural proportions than chibi
   const ears = []; // the ones loose enough to flop about
   const whiskers = [];
   blob(head, M.fur, 0.95, [0, 0.8, 0], [1.08, 0.95, 0.95]); // skull
@@ -414,7 +452,7 @@ function buildPet(pet) {
     }
     blob(head, M.line, 0.016, [0, 0.58, 0.72 + 0.3 * big], [0.7, 2.4, 0.5]); // philtrum line
   }
-  const cheeks = sides((s) => blob(head, flat('#ff8fa0', 0.34), 0.16, [s * 0.72, 0.5, 0.66], [1, 0.78, 0.32], [0, s * 0.65, 0]));
+  const cheeks = sides((s) => blob(head, flat('#e88a94', 0.2), 0.145, [s * 0.72, 0.5, 0.66], [1, 0.78, 0.32], [0, s * 0.65, 0]));
 
   if (pet.id === 'cat' || pet.id === 'bunny') {
     const whisker = new THREE.CylinderGeometry(0.007, 0.004, 0.68, 6);
@@ -431,30 +469,50 @@ function buildPet(pet) {
 
   const eyeZ = pet.id === 'monkey' || pet.id === 'penguin' ? 0.84 : 0.74; // sit on top of the face patch
   const pupils = [];
+  const lids = []; // upper eyelid shells, driven by blink + mood in pose()
+  const corneaMat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff', transparent: true, opacity: 0.13, roughness: 0.03,
+    clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.6, depthWrite: false,
+  });
   const eyes = sides((s) => {
     const eye = group(head, [s * 0.4, 0.98, eyeZ]);
-    blob(eye, M.eye, 0.29, [0, 0, 0], [1, 1.16, 0.52]); // big glossy eye white
-    const pupil = group(eye, [0, 0, 0.1]);
-    blob(pupil, M.iris, 0.2, [0, 0, 0], [1, 1.08, 0.42]);
-    blob(pupil, M.irisLight, 0.15, [0, -0.07, 0.028], [1, 0.82, 0.4]); // lighter lower iris
-    blob(pupil, M.pupil, 0.115, [0, 0.01, 0.045], [1, 1.08, 0.42]);
-    blob(pupil, flat('#ffffff'), 0.062, [0.07, 0.09, 0.09]); // key highlight
-    blob(pupil, flat('#ffffff', 0.9), 0.03, [-0.06, -0.07, 0.09]); // bounce highlight
-    const lid = add(eye, new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.028, 10, 32, Math.PI * 0.95), M.line), [0, 0.03, 0.1], [0, 0, Math.PI * 0.03]);
-    lid.castShadow = false; // upper lid line
+    blob(eye, M.eye, 0.255, [0, 0, 0], [1, 1.08, 0.5]); // eye white, nearer natural size
+    const pupil = group(eye, [0, 0, 0.09]);
+    blob(pupil, M.iris, 0.175, [0, 0, 0], [1, 1.05, 0.4]);
+    blob(pupil, M.pupil, 0.098, [0, 0.008, 0.04], [1, 1.05, 0.4]);
+    blob(pupil, flat('#ffffff'), 0.045, [0.055, 0.075, 0.082]); // key highlight
+    blob(pupil, flat('#ffffff', 0.85), 0.022, [-0.05, -0.06, 0.082]); // bounce highlight
+    // Cornea dome over the iris: one glossy bulge the key light can catch.
+    const cornea = blob(eye, corneaMat, 0.19, [0, 0.01, 0.07], [1, 1.05, 0.55]);
+    cornea.castShadow = false;
+    // Upper eyelid: a fur shell that slides down over the eye. Resting it
+    // covers just the top sliver, like a real lid; pose() lowers it.
+    const lidShell = blob(eye, M.fur, 0.27, [0, 0.26, 0.045], [1.02, 0.62, 0.52]);
+    lidShell.castShadow = false;
+    lidShell.userData.restY = 0.26;
+    lids.push(lidShell);
+    const lidLine = add(eye, new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.02, 10, 32, Math.PI * 0.95), M.line), [0, 0.02, 0.1], [0, 0, Math.PI * 0.03]);
+    lidLine.castShadow = false; // upper lid line
     for (let i = 0; i < 3; i++) { // lashes sweeping outwards
-      const lash = cone(eye, M.line, 0.022, 0.17 - i * 0.025,
-        [s * (0.2 + i * 0.055), 0.24 - i * 0.045, 0.1], [0, 0, -s * (0.85 + i * 0.38)]);
+      const lash = cone(eye, M.line, 0.018, 0.13 - i * 0.02,
+        [s * (0.18 + i * 0.045), 0.21 - i * 0.04, 0.1], [0, 0, -s * (0.85 + i * 0.38)]);
       lash.castShadow = false;
     }
     pupils.push(pupil);
     return eye;
   });
 
-  // Eyebrows, except where they would vanish into dark fur.
-  if (pet.id !== 'panda' && pet.id !== 'penguin') {
-    sides((s) => blob(head, M.dark, 0.045, [s * 0.42, 1.4, 0.63], [3.6, 1, 1], [-0.6, 0, -s * 0.2]));
-  }
+  // Eyebrows (refs exposed for mood/expression). Where dark brows would
+  // vanish into dark fur, a fur-toned ridge still reads by shadow/motion.
+  const brows = sides((s) => {
+    const brow = blob(head, pet.id === 'panda' || pet.id === 'penguin' ? M.fur : M.dark,
+      0.042, [s * 0.42, 1.36, 0.64], [3.4, 0.95, 0.95], [-0.55, 0, -s * 0.16]);
+    brow.castShadow = false;
+    brow.userData.rest = brow.position.clone();
+    brow.userData.restRz = brow.rotation.z;
+    brow.userData.side = s;
+    return brow;
+  });
 
   const mouthZ = hasBeak ? 0.86 : 0.7 + 0.27 * big;
   const mouth = group(head, [0, 0.4, mouthZ]);
@@ -763,6 +821,25 @@ function buildPet(pet) {
   P.bell = textSprite('🔔');
   P.confetti = [textSprite('🎉'), textSprite('🎊')];
 
+  // 3D confetti: one InstancedMesh, preallocated, fluttered analytically in
+  // pose() (particlePose) — zero allocation per burst or frame.
+  P.confettiCount = 72;
+  P.confettiMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 0.62),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, side: THREE.DoubleSide }),
+    P.confettiCount,
+  );
+  P.confettiMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  P.confettiMesh.frustumCulled = false;
+  P.confettiMesh.castShadow = false;
+  {
+    const palette = ['#ff5d7a', '#ffb84d', '#ffd93d', '#6bcb77', '#4d96ff', '#b28dff', '#ff8ad4'];
+    const tint = new THREE.Color();
+    for (let i = 0; i < P.confettiCount; i++) P.confettiMesh.setColorAt(i, tint.set(palette[i % palette.length]));
+    if (P.confettiMesh.instanceColor) P.confettiMesh.instanceColor.needsUpdate = true;
+  }
+  P.confettiMesh.visible = false;
+
   P.trampoline = group(props);
   add(P.trampoline, new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.1, 40), matte('#3a86ff')), [0, 0.3, 0]).receiveShadow = true;
   add(P.trampoline, new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.1, 10, 40), M.line), [0, 0.3, 0], [Math.PI / 2, 0, 0]);
@@ -786,7 +863,7 @@ function buildPet(pet) {
   });
   P.yuck = textSprite('🤢');
 
-  props.add(...P.puffs, ...P.shower, P.cloud, P.pie, ...P.notes, ...P.zzz, ball, ...P.bubbles, ...P.falling, P.yuck, P.pow, P.sparkle, P.star, P.bell, ...P.confetti, ...P.burst);
+  props.add(...P.puffs, ...P.shower, P.cloud, P.pie, ...P.notes, ...P.zzz, ball, ...P.bubbles, ...P.falling, P.yuck, P.pow, P.sparkle, P.star, P.bell, ...P.confetti, ...P.burst, P.confettiMesh);
 
   // Split the fur into separately paintable regions (head, ears, tummy, arms…):
   // each part of the body gets its own copy of each colour it uses.
@@ -803,11 +880,18 @@ function buildPet(pet) {
     });
   }
 
-  for (const ear of ears) ear.userData.rest = ear.rotation.z;
+  ears.forEach((ear, i) => {
+    ear.userData.rest = ear.rotation.z;
+    ear.userData.side = i === 0 ? -1 : 1;
+    // Hanging ears (dog) droop further outward; upright ears fold outward.
+    ear.userData.droopSign = pet.id === 'dog' ? ear.userData.side : -ear.userData.side;
+  });
+  bellyPatch.userData.rest = bellyPatch.scale.clone();
+  chestPatch.userData.rest = chestPatch.scale.clone();
   for (const cheek of cheeks) { cheek.userData.rest = cheek.scale.clone(); cheek.userData.restY = cheek.position.y; }
 
   return {
-    root, props, head, torso, armL, armR, tail, eyes, pupils, mouth, smile, tongue, teeth, noseMesh, whiskers,
+    root, props, head, torso, armL, armR, tail, eyes, pupils, lids, brows, bellyPatch, chestPatch, mouth, smile, tongue, teeth, noseMesh, whiskers,
     cream, wardrobe, bath, P, ears, cheeks, paintable, meal, crumbs, glass, milk, moustache,
     bathEntries: Object.entries(bath), // precomputed: no Object.entries per frame
     hideable: [...props.children, ...stars, ...gloves, ...crumbs, ...washing, cream, meal, glass, moustache],
@@ -822,6 +906,22 @@ function pose(m, v, dt, snap) {
   // Reduced motion keeps the pet alive (breathing, blinking) but turns
   // decorative amplitude right down; exact game paths are never scaled.
   const motion = v.reducedMotion ? 0.22 : 1;
+
+  // Mood layer: blend slowly toward the requested mood (~1s), so expression
+  // changes melt rather than snap. Scratch objects are reused (no alloc).
+  if (!v.moodCur) { v.moodCur = moodPose(v.mood); v.moodTarget = moodPose(v.mood); }
+  moodPose(v.mood, v.moodTarget);
+  for (const key of MOOD_KEYS) v.moodCur[key] = smoothLevel(v.moodCur[key], v.moodTarget[key], dt, 2.6, 2.6);
+  const mood = v.moodCur;
+  // Idle micro-surprises: rare, only when truly idle, never reduced-motion.
+  if (v.autoSurprise && !v.reducedMotion && v.state === 'idle' && time >= v.nextSurpriseAt) {
+    const kinds = Object.keys(SURPRISES);
+    v.surpriseKind = kinds[Math.floor(Math.random() * kinds.length)];
+    v.surpriseAt = time;
+    v.nextSurpriseAt = time + 20 + Math.random() * 16;
+  }
+  const surprise = surprisePose(v.surpriseKind, time - v.surpriseAt, v.surpriseScratch ?? (v.surpriseScratch = {}));
+  const surpriseOn = v.surpriseKind && time - v.surpriseAt < (SURPRISES[v.surpriseKind] ?? 0);
 
   // Mouth and gaze chase their targets with fast attack / slow release,
   // so neither chatters nor lags behind the pointer.
@@ -867,10 +967,14 @@ function pose(m, v, dt, snap) {
   T.armLx = 0; // arms swinging forwards, for punches
   T.armRx = 0;
   T.eyes = 1 - (1 - CLOSED) * blink;
-  T.eyeSize = 1 + breath * 0.008;
-  T.cheek = 1;
-  T.mouth = 0;
-  T.wag = calm ? 0.85 + 0.35 * Math.sin(time * 0.37) : 1; // tail enthusiasm comes and goes
+  T.eyeSize = mood.eyeSize * (1 + breath * 0.006);
+  T.cheek = mood.cheek;
+  T.mouth = mood.mouth * 0.55; // resting mouth from mood; lip-sync adds on top
+  T.wag = (calm ? 0.85 + 0.35 * Math.sin(time * 0.37) : 1) * mood.wag; // tail enthusiasm comes and goes
+  T.brow = mood.brow;
+  T.browTilt = mood.browTilt;
+  T.lid = mood.lid;
+  T.earDroop = mood.earDroop;
   T.pupilX = look.x * 0.055 + (calm ? v.glance.x : 0);
   T.pupilY = look.y * 0.04 + (calm ? v.glance.y : 0);
   // Loose ears swing the opposite way to whatever the head just did,
@@ -1589,16 +1693,45 @@ function pose(m, v, dt, snap) {
     }
   }
 
+  // Layer mood under/over the action: full weight when idle/talking/listening,
+  // a whisper during actions/games, none while asleep (sleep pose wins).
+  const moodWeight = sleeping ? 0 : calm || v.state === 'talking' || v.state === 'listening' ? 1 : v.state === 'playing' ? 0.25 : 0.4;
+  if (moodWeight > 0) {
+    T.headRz += mood.headTilt * moodWeight;
+    T.headRx += mood.headPitch * moodWeight;
+    if (calm) T.mouth = Math.max(T.mouth, mood.mouth * 0.55);
+  }
+  if (sleeping) { T.lid = 1; T.earDroop = Math.max(T.earDroop, 0.6); T.brow = -0.1; }
+  // Micro-surprise offsets (peekaboo/sneeze/hiccup/yawn), motion-scaled.
+  if (surpriseOn && !sleeping) {
+    const k = 0.3 + 0.7 * motion;
+    T.headRx += surprise.headPitch * k;
+    T.headRz += surprise.headTilt * k;
+    T.squash += surprise.squash * k;
+    T.y += surprise.y * k;
+    T.mouth = Math.max(T.mouth, surprise.mouth);
+    T.lid = Math.max(T.lid, surprise.lid);
+    T.brow += surprise.brow;
+    T.eyeSize += surprise.eyeSize;
+    if (surprise.armCover > 0.02) { // paws up to the face (peekaboo / yawn)
+      const c = surprise.armCover;
+      T.armL = T.armL * (1 - c) + -2.55 * c;
+      T.armR = T.armR * (1 - c) + 2.55 * c;
+      T.armLx = T.armLx * (1 - c) + -0.85 * c;
+      T.armRx = T.armRx * (1 - c) + -0.85 * c;
+    }
+  }
+
   // Pop-in when a pet appears (switching pets rebuilds the view): a small
   // anticipation dip, then an overshoot settle with a happy hop.
   if (v.intro < 1) {
     v.intro = Math.min(1, v.intro + dt / (v.reducedMotion ? 0.3 : 0.6));
     const p = v.intro;
-    const scale = v.reducedMotion ? 0.96 + 0.04 * easeInOut(p) : 0.55 + 0.45 * easeOutBack(p, 2.2);
+    const scale = v.reducedMotion ? 0.97 + 0.03 * easeInOut(p) : 0.82 + 0.18 * easeOutBack(p, 1.15);
     T.size *= scale;
-    T.y += Math.sin(p * Math.PI) * 0.35 * motion;
-    T.ry += (1 - easeOutBack(p, 1.2)) * -0.7 * motion;
-    T.squash += (p < 0.2 ? Math.sin((p / 0.2) * Math.PI) * 0.1 : 0) * motion;
+    T.y += Math.sin(p * Math.PI) * 0.16 * motion;
+    T.ry += (1 - easeOutBack(p, 0.9)) * -0.35 * motion;
+    T.squash += (p < 0.2 ? Math.sin((p / 0.2) * Math.PI) * 0.05 : 0) * motion;
   }
 
   // Heart/star burst (pooled sprites, deterministic scatter, no allocation).
@@ -1622,6 +1755,29 @@ function pose(m, v, dt, snap) {
     }
   }
 
+  // 3D confetti (pooled InstancedMesh, analytic flutter, no allocation).
+  const confettiAge = time - v.confettiAt;
+  if (confettiAge >= 0 && confettiAge < 2.1 && P.confettiMesh) {
+    P.confettiMesh.visible = true;
+    const count = v.reducedMotion ? 24 : P.confettiCount;
+    const dummy = v.confettiDummy ?? (v.confettiDummy = new THREE.Object3D());
+    const scratch = v.particleScratch ?? (v.particleScratch = {});
+    for (let i = 0; i < P.confettiCount; i++) {
+      if (i < count) {
+        particlePose(v.burstSeed, i, confettiAge, scratch);
+        dummy.position.set(T.x + scratch.x * (0.35 + 0.65 * motion), T.y + scratch.y, scratch.z);
+        dummy.rotation.set(scratch.rotX, scratch.rotY, scratch.rotZ);
+        dummy.scale.setScalar(Math.max(0.0001, scratch.scale * scratch.opacity));
+      } else {
+        dummy.position.set(0, -10, 0);
+        dummy.scale.setScalar(0.0001);
+      }
+      dummy.updateMatrix();
+      P.confettiMesh.setMatrixAt(i, dummy.matrix);
+    }
+    P.confettiMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Spoken-line / replay lip-sync shows in every pose except sleep and
   // eating/drinking, where the pose mouth wins.
   if (v.state !== 'sleeping' && v.state !== 'feed' && v.state !== 'milk') {
@@ -1637,31 +1793,65 @@ function pose(m, v, dt, snap) {
   const slide = S.x.v;
   if (v.airborne && S.y.x < 0.03 && rise < -1.5) S.squash.v += Math.min(4, -rise * 0.6);
   v.airborne = S.y.x > 0.05;
-  const squash = S.squash.x - Math.min(0.14, Math.abs(rise) * 0.03);
+  // Squash-stretch, toned right down: flesh gives a little, it does not deform.
+  const squash = (S.squash.x - Math.min(0.1, Math.abs(rise) * 0.02)) * 0.55;
   const armLift = limit(-rise * 0.05, 0.4);
 
   m.root.position.set(S.x.x, S.y.x, S.z.x);
   m.root.rotation.set(S.rx.x, S.ry.x, S.rz.x);
-  m.root.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5).multiplyScalar(S.size.x);
+  m.root.scale.set(1 + squash * 0.38, 1 - squash, 1 + squash * 0.38).multiplyScalar(S.size.x);
   m.head.position.y = 2.0 + S.headY.x;
   m.head.rotation.set(S.headRx.x + limit(rise * 0.03, 0.15), S.headRy.x, S.headRz.x - limit(slide * 0.05, 0.2));
   m.armL.rotation.set(S.armLx.x, 0, S.armL.x - armLift);
   m.armR.rotation.set(S.armRx.x, 0, S.armR.x + armLift);
   v.wagPhase += dt * 6 * S.wag.x;
-  m.tail.rotation.set(limit(-rise * 0.06, 0.5), Math.sin(v.wagPhase) * 0.13, Math.cos(v.wagPhase) * 0.15 - limit(slide * 0.06, 0.3)); // elliptical wag
+  // Tail lag: the wag chases its phase with a time constant, so the tail
+  // trails turns/hops instead of moving rigidly with the body. (The tail is
+  // one tube mesh, so true per-segment lag would need a rebuilt rig; this
+  // two-axis lag + sway is the honest approximation.)
+  v.tailLag = smoothLevel(v.tailLag ?? 0, Math.sin(v.wagPhase), dt, 7, 7);
+  v.tailLagZ = smoothLevel(v.tailLagZ ?? 0, Math.cos(v.wagPhase), dt, 5.5, 5.5);
+  m.tail.rotation.set(limit(-rise * 0.05, 0.4), v.tailLag * 0.14, v.tailLagZ * 0.15 - limit(slide * 0.05, 0.25));
+  m.tail.position.x = limit(-slide * 0.04, 0.12);
   // Ears flop in two axes, lagging head velocity; one ear twitches alone.
   for (let i = 0; i < m.ears.length; i++) {
     const ear = m.ears[i];
-    ear.rotation.z = ear.userData.rest + S.ears.x + (i === 0 ? v.twitch : v.twitch * 0.25);
-    ear.rotation.x = limit(S.headRx.v * 0.045 + rise * 0.05, 0.45);
+    ear.rotation.z = ear.userData.rest + S.ears.x
+      + ear.userData.droopSign * S.earDroop.x * 0.42 // mood droop, outward
+      + Math.sin(time * 1.7 + i * 0.9) * 0.018 * motion // per-ear phase, never in sync
+      + (i === 0 ? v.twitch : v.twitch * 0.25);
+    ear.rotation.x = limit(S.headRx.v * 0.04 + rise * 0.045, 0.4);
   }
-  for (const eye of m.eyes) eye.scale.set(S.eyeSize.x, S.eyes.x * S.eyeSize.x, 1);
+  // Brows: height + tilt from mood/action, asymmetric (one brow leads).
+  for (const brow of m.brows) {
+    const side = brow.userData.side;
+    const lead = side < 0 ? 1 : 1 - mood.asym * 0.55;
+    brow.position.y = brow.userData.rest.y + S.brow.x * 0.075 * lead;
+    brow.position.x = brow.userData.rest.x + side * S.browTilt.x * 0.018;
+    brow.rotation.z = brow.userData.restRz - side * S.browTilt.x * 0.34 * lead;
+  }
+  // Eyelids: blink (T.eyes) plus mood lid heaviness slide the shell down;
+  // the eye itself squashes less than before, so blinks read as lids.
+  const lidClose = clamp01(Math.max(1 - S.eyes.x, S.lid.x * 0.85));
+  for (let i = 0; i < m.eyes.length; i++) {
+    const eye = m.eyes[i];
+    eye.scale.set(S.eyeSize.x, (1 - lidClose * 0.82) * S.eyeSize.x, 1);
+    const lid = m.lids[i];
+    if (lid) lid.position.y = lid.userData.restY - lidClose * 0.36;
+  }
   for (const pupil of m.pupils) pupil.position.set(S.pupilX.x, S.pupilY.x, 0.1);
   // Cheeks lag behind vertical motion and lift when the mouth opens wide.
   const cheekLag = limit(-rise * 0.02 - S.headY.v * 0.03, 0.06);
-  for (const cheek of m.cheeks) {
-    cheek.scale.copy(cheek.userData.rest).multiplyScalar(S.cheek.x);
-    cheek.position.y = cheek.userData.restY + cheekLag + Math.max(0, S.mouth.x) * 0.02;
+  m.cheeks.forEach((cheek, i) => {
+    // One cheek lifts a touch more — asymmetric smile, not a stamp.
+    cheek.scale.copy(cheek.userData.rest).multiplyScalar(S.cheek.x * (i === 0 ? 1 : 1 - mood.asym * 0.07));
+    cheek.position.y = cheek.userData.restY + cheekLag + Math.max(0, S.mouth.x) * 0.018 * (i === 0 ? 1 : 0.82);
+  });
+  // Breathing belly: chest rises on the inhale, tummy follows a beat later.
+  if (m.bellyPatch) {
+    const inhale = Math.max(-1, Math.min(1, breath * 0.7));
+    m.bellyPatch.scale.copy(m.bellyPatch.userData.rest).multiplyScalar(1 + inhale * 0.016 * (sleeping ? 1.6 : 1));
+    m.chestPatch.scale.copy(m.chestPatch.userData.rest).multiplyScalar(1 + inhale * 0.022 * (sleeping ? 1.6 : 1));
   }
   // Belly jiggle: the torso keeps wobbling a beat after the body settles.
   const jiggle = limit(S.squash.v * 0.012, 0.05);
@@ -1675,7 +1865,7 @@ function pose(m, v, dt, snap) {
   m.mouth.visible = open > 0.08;
   m.smile.visible = !m.mouth.visible;
   const shape = mouthShape(open, v.mouthShape ?? (v.mouthShape = {})); // reused scratch, no per-frame allocation
-  m.mouth.scale.set(shape.wide, shape.tall, 1);
+  m.mouth.scale.set(shape.wide * 0.94, shape.tall * 0.96, 1);
   m.mouth.position.y = 0.4 - shape.jaw;
   m.tongue.visible = open > 0.22;
   for (const tooth of m.teeth) tooth.visible = open > 0.3;
@@ -1723,54 +1913,524 @@ function studioLight(renderer) {
   return light;
 }
 
-function createScene(pet, light) {
+
+// ---------- The room: a realistic-ish 3D backdrop behind the pet ----------
+// Procedural canvas textures only (wood, wallpaper, rug, grass, tile),
+// shared materials/geometries, static meshes (matrixAutoUpdate off), no
+// per-frame allocation. Props sit at the edges so the pet stays readable
+// and its framing/poke zones are untouched. Variants: room / park / bath,
+// with pitch/gym/show/night mapped onto them (see ROOM_SCENES in actions.js).
+function canvasTexture(width, height, draw, repeatX = 1, repeatY = 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  draw(canvas.getContext('2d'), width, height);
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.anisotropy = 8;
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+function roomTextures() {
+  const wood = canvasTexture(512, 512, (g, w, h) => {
+    const rows = 6;
+    for (let r = 0; r < rows; r++) {
+      const y = (r * h) / rows;
+      const tone = 0.9 + seededUnit(31, r, 1) * 0.22;
+      g.fillStyle = `rgb(${Math.floor(168 * tone)},${Math.floor(118 * tone)},${Math.floor(74 * tone)})`;
+      g.fillRect(0, y, w, h / rows);
+      for (let i = 0; i < 46; i++) { // grain
+        const gy = y + seededUnit(31, r * 60 + i, 2) * (h / rows);
+        g.strokeStyle = `rgba(90,55,28,${0.08 + seededUnit(31, i, 3) * 0.16})`;
+        g.lineWidth = 1 + seededUnit(31, i, 4) * 1.6;
+        g.beginPath(); g.moveTo(0, gy);
+        g.bezierCurveTo(w * 0.3, gy + (seededUnit(31, i, 5) - 0.5) * 7, w * 0.7, gy + (seededUnit(31, i, 6) - 0.5) * 7, w, gy);
+        g.stroke();
+      }
+      const joint = seededUnit(31, r, 7) * w; // plank end joint, staggered
+      g.fillStyle = 'rgba(70,42,20,0.55)';
+      g.fillRect(joint, y, 2.5, h / rows);
+      g.fillRect(0, y, w, 2.5); // gap between planks
+      if (seededUnit(31, r, 8) < 0.7) { // a knot
+        const kx = seededUnit(31, r, 9) * w; const ky = y + h / rows / 2;
+        g.strokeStyle = 'rgba(80,48,24,0.5)';
+        for (let ring = 2; ring < 9; ring += 2.4) { g.beginPath(); g.ellipse(kx, ky, ring * 1.5, ring, 0, 0, Math.PI * 2); g.stroke(); }
+      }
+    }
+  }, 6, 11);
+  const wallpaper = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#e9e2d2'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) { g.fillStyle = 'rgba(196,178,148,0.20)'; g.fillRect(x, 0, 13, h); }
+    g.fillStyle = 'rgba(168,150,118,0.30)';
+    for (let y = 16; y < h; y += 42) for (let x = 16; x < w; x += 32) {
+      g.beginPath(); g.arc(x + ((y / 42) % 2) * 16, y, 2.1, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 900; i++) { // paper grain
+      g.fillStyle = `rgba(120,105,80,${seededUnit(37, i, 1) * 0.05})`;
+      g.fillRect(seededUnit(37, i, 2) * w, seededUnit(37, i, 3) * h, 1.6, 1.6);
+    }
+  }, 10, 4);
+  const rug = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#a8564e'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#e4c9a2'; g.lineWidth = 7; g.strokeRect(15, 15, w - 30, h - 30);
+    g.strokeStyle = 'rgba(228,201,162,0.55)'; g.lineWidth = 3; g.strokeRect(34, 34, w - 68, h - 68);
+    g.fillStyle = 'rgba(228,201,162,0.5)';
+    for (let y = 56; y < h - 40; y += 36) for (let x = 56; x < w - 40; x += 36) {
+      g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-6, -6, 12, 12); g.restore();
+    }
+    for (let i = 0; i < 2600; i++) { // pile
+      g.fillStyle = `rgba(${seededUnit(41, i, 1) < 0.5 ? '60,28,24' : '255,220,190'},${0.05 + seededUnit(41, i, 2) * 0.08})`;
+      g.fillRect(seededUnit(41, i, 3) * w, seededUnit(41, i, 4) * h, 2, 2);
+    }
+  });
+  const fabric = canvasTexture(128, 128, (g, w, h) => {
+    g.fillStyle = '#f2efe9'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < w; i += 3) {
+      g.fillStyle = 'rgba(90,85,75,0.10)'; g.fillRect(i, 0, 1, h); g.fillRect(0, i, w, 1);
+    }
+  }, 3, 3);
+  const grass = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#5d9c4a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5200; i++) {
+      const x = seededUnit(43, i, 1) * w; const y = seededUnit(43, i, 2) * h;
+      g.strokeStyle = `rgba(${40 + seededUnit(43, i, 3) * 50},${110 + seededUnit(43, i, 4) * 70},45,0.65)`;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (seededUnit(43, i, 5) - 0.5) * 4, y - 4 - seededUnit(43, i, 6) * 6); g.stroke();
+    }
+  }, 10, 7);
+  const sky = canvasTexture(512, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#7db8e8'); grad.addColorStop(0.62, '#c4e2f2'); grad.addColorStop(1, '#e8f2e2');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.88)';
+    for (const [cx, cy, r] of [[90, 52, 30], [130, 44, 24], [330, 66, 36], [382, 56, 26], [470, 40, 20]]) {
+      g.beginPath(); g.ellipse(cx, cy, r * 1.7, r * 0.55, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#7fae6d'; // distant hills
+    g.beginPath(); g.moveTo(0, h);
+    g.quadraticCurveTo(w * 0.25, h * 0.72, w * 0.52, h * 0.88);
+    g.quadraticCurveTo(w * 0.78, h * 0.74, w, h * 0.9);
+    g.lineTo(w, h); g.fill();
+  });
+  const tile = canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#cfe4e6'; g.fillRect(0, 0, w, h);
+    const cell = 64;
+    for (let y = 0; y < h; y += cell) for (let x = 0; x < w; x += cell) {
+      const tone = 0.94 + seededUnit(47, x + y, 1) * 0.1;
+      g.fillStyle = `rgb(${Math.floor(196 * tone)},${Math.floor(226 * tone)},${Math.floor(230 * tone)})`;
+      g.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(x + 5, y + 5, cell - 10, 9); // glaze sheen
+    }
+  }, 14, 7);
+  sky.repeat.set(1, 0.6); // keep clouds/hills in the visible slice of wall
+  sky.offset.set(0, 0.04);
+  return { wood, wallpaper, rug, fabric, grass, sky, tile };
+}
+
+// Repaint the window pane for day / evening / night (+ seasonal sky tint).
+function paintWindowPane(pane, mode, season) {
+  const g = pane.canvas.getContext('2d');
+  const { width: w, height: h } = pane.canvas;
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  if (mode === 'night') { grad.addColorStop(0, '#101a38'); grad.addColorStop(1, '#2c3a63'); }
+  else if (mode === 'evening') { grad.addColorStop(0, '#5d6fae'); grad.addColorStop(0.55, '#e08a5a'); grad.addColorStop(1, '#f7c98b'); }
+  else if (season === 'winter') { grad.addColorStop(0, '#a9c4e2'); grad.addColorStop(1, '#eef3f8'); }
+  else if (season === 'autumn') { grad.addColorStop(0, '#8fb6d9'); grad.addColorStop(1, '#f2ddba'); }
+  else { grad.addColorStop(0, '#79b4e6'); grad.addColorStop(0.6, '#c8e6f4'); grad.addColorStop(1, '#eef6e4'); }
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  if (mode === 'night') {
+    g.fillStyle = '#f4ecd2';
+    g.beginPath(); g.arc(w * 0.72, h * 0.26, 17, 0, Math.PI * 2); g.fill(); // moon
+    g.fillStyle = '#22315c';
+    g.beginPath(); g.arc(w * 0.72 + 11, h * 0.26 - 5, 14, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = `rgba(255,255,255,${0.35 + seededUnit(53, i, 1) * 0.65})`;
+      g.fillRect(seededUnit(53, i, 2) * w, seededUnit(53, i, 3) * h * 0.8, 2, 2);
+    }
+  } else {
+    g.fillStyle = mode === 'evening' ? 'rgba(255,170,90,0.95)' : 'rgba(255,244,190,0.95)';
+    g.beginPath(); g.arc(w * (mode === 'evening' ? 0.68 : 0.76), h * (mode === 'evening' ? 0.66 : 0.24), 21, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    for (const [cx, cy, r] of [[58, 52, 24], [92, 44, 18], [178, 84, 27], [214, 76, 19]]) {
+      g.beginPath(); g.ellipse(cx, cy, r * 1.7, r * 0.52, 0, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.fillStyle = mode === 'night' ? '#1d2a24' : season === 'autumn' ? '#8a6a3d' : '#6f9e5f';
+  g.beginPath(); g.moveTo(0, h); // hill / garden silhouette along the sill
+  g.quadraticCurveTo(w * 0.35, h * 0.8, w * 0.65, h * 0.9);
+  g.quadraticCurveTo(w * 0.85, h * 0.83, w, h * 0.92);
+  g.lineTo(w, h); g.fill();
+  pane.texture.needsUpdate = true;
+}
+
+function buildRoom() {
+  const tex = roomTextures();
+  const room = new THREE.Group();
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const ballGeo = new THREE.SphereGeometry(1, 22, 16);
+  const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 20);
+  const std = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.88, envMapIntensity: 0.35, ...opts });
+  const M = {
+    floor: std({ map: tex.wood, roughness: 0.62 }),
+    wall: std({ map: tex.wallpaper, roughness: 0.94 }),
+    sideWall: std({ color: '#ddd2bc', roughness: 0.94 }),
+    skirting: std({ color: '#f4efe4', roughness: 0.7 }),
+    rug: std({ map: tex.rug, roughness: 0.98 }),
+    sofa: std({ color: '#7d9184', map: tex.fabric, roughness: 0.96 }),
+    cushionA: std({ color: '#c98a5a', map: tex.fabric, roughness: 0.96 }),
+    cushionB: std({ color: '#a8564e', map: tex.fabric, roughness: 0.96 }),
+    woodDark: std({ color: '#7a5230', roughness: 0.66 }),
+    woodLight: std({ color: '#b5793f', roughness: 0.66 }),
+    leaf: std({ color: '#4c7a44', roughness: 0.92 }),
+    leafLight: std({ color: '#639254', roughness: 0.92 }),
+    trunk: std({ color: '#6b4a2f', roughness: 0.95 }),
+    pot: std({ color: '#b06a4a', roughness: 0.85 }),
+    white: std({ color: '#f6f2e9', roughness: 0.72 }),
+    brass: std({ color: '#c9a24d', roughness: 0.38, metalness: 0.55 }),
+  };
+  const add = (parent, geo, material, pos, scale = [1, 1, 1], rot = [0, 0, 0], shadow = false) => {
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.set(...pos);
+    mesh.scale.set(...scale);
+    mesh.rotation.set(...rot);
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  const box = (parent, material, pos, size, rot, shadow) => add(parent, boxGeo, material, pos, size, rot, shadow);
+  const blob = (parent, material, pos, scale, rot, shadow) => add(parent, ballGeo, material, pos, scale, rot, shadow);
+
+  // Floor + back/side walls. Generous extents so the room fills the frame
+  // at any aspect and at game zoom; fog softens the far edges.
+  const floor = add(room, new THREE.PlaneGeometry(38, 24), M.floor, [0, 0, 3], [1, 1, 1], [-Math.PI / 2, 0, 0]);
+  floor.castShadow = false;
+  const wall = add(room, new THREE.PlaneGeometry(38, 15), M.wall, [0, 5.2, -3.55]);
+  wall.castShadow = false;
+  for (const side of [-1, 1]) {
+    const sideWall = add(room, new THREE.PlaneGeometry(15, 15), M.sideWall,
+      [side * 7.4, 5.2, 1.6], [1, 1, 1], [0, -side * Math.PI / 2.6, 0]);
+    sideWall.castShadow = false;
+  }
+  // Skirting board + a soft AO strip where wall meets floor.
+  const skirting = box(room, M.skirting, [0, 0.17, -3.5], [16, 0.34, 0.07]);
+  const fadeTex = canvasTexture(128, 128, (g, w, h) => {
+    const grad = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+  });
+  const aoStrip = add(room, new THREE.PlaneGeometry(16, 1.1),
+    new THREE.MeshBasicMaterial({ color: '#3a2a1c', alphaMap: fadeTex, transparent: true, opacity: 0.34, depthWrite: false }),
+    [0, 0.4, -3.52]);
+  aoStrip.receiveShadow = false;
+
+  // Rug under the pet (grounds the feet with the contact shadow).
+  const rug = add(room, new THREE.CircleGeometry(1, 40), M.rug, [0, 0.012, 0.35], [2.75, 1.85, 1], [-Math.PI / 2, 0, 0]);
+  rug.castShadow = false;
+  // Pitch line, only for the pitch variant.
+  const pitchLine = box(room, M.white, [0, 0.02, 0.35], [7, 0.015, 0.14]);
+  pitchLine.visible = false;
+
+  const indoor = new THREE.Group(); room.add(indoor);
+  const outdoor = new THREE.Group(); room.add(outdoor);
+  const bathOnly = new THREE.Group(); room.add(bathOnly);
+
+  // Window (left): frame, muntins, sill, curtains, repaintable pane.
+  const paneCanvas = document.createElement('canvas');
+  paneCanvas.width = 256; paneCanvas.height = 320;
+  const paneTexture = new THREE.CanvasTexture(paneCanvas);
+  paneTexture.colorSpace = THREE.SRGBColorSpace;
+  const pane = { canvas: paneCanvas, texture: paneTexture };
+  paintWindowPane(pane, 'day', null);
+  const win = new THREE.Group();
+  win.position.set(-2.2, 3.75, -3.48);
+  indoor.add(win);
+  const paneMesh = add(win, new THREE.PlaneGeometry(1.9, 2.5),
+    new THREE.MeshBasicMaterial({ map: paneTexture, toneMapped: false }), [0, 0, 0.01]);
+  paneMesh.receiveShadow = false;
+  box(win, M.white, [0, 1.32, 0.05], [2.14, 0.14, 0.1]);
+  box(win, M.white, [0, -1.32, 0.09], [2.3, 0.13, 0.22]); // sill
+  for (const side of [-1, 1]) box(win, M.white, [side * 1.02, 0, 0.05], [0.14, 2.78, 0.1]);
+  box(win, M.white, [0, 0, 0.04], [0.07, 2.5, 0.06]); // muntins
+  box(win, M.white, [0, 0.42, 0.04], [1.9, 0.07, 0.06]);
+  box(win, M.white, [0, -0.42, 0.04], [1.9, 0.07, 0.06]);
+  const curtainMat = std({ color: '#b7c4b2', map: tex.fabric, roughness: 0.97 });
+  for (const side of [-1, 1]) {
+    blob(win, curtainMat, [side * 1.28, 0.1, 0.14], [0.3, 1.55, 0.16]);
+    blob(win, curtainMat, [side * 1.22, -1.28, 0.14], [0.34, 0.24, 0.17]);
+  }
+  add(win, cylGeo, M.brass, [0, 1.52, 0.16], [0.035, 3.1, 0.035], [0, 0, Math.PI / 2]); // curtain rod
+
+  // Daylight shaft from the window toward the rug (additive, very soft).
+  const shaft = add(room, new THREE.PlaneGeometry(2.0, 5.4),
+    new THREE.MeshBasicMaterial({ color: '#ffe9bf', alphaMap: fadeTex, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+    [-1.45, 2.0, -1.7], [1, 1, 1], [0.62, 0.18, 0.5]);
+  shaft.receiveShadow = false;
+  shaft.renderOrder = 2;
+
+  // Sofa (right, low, behind the pet's shoulder line).
+  const sofa = new THREE.Group();
+  sofa.position.set(2.62, 0, -2.72);
+  sofa.rotation.y = -0.14;
+  indoor.add(sofa);
+  box(sofa, M.sofa, [0, 0.42, 0], [2.7, 0.72, 1.05], [0, 0, 0], true);
+  blob(sofa, M.sofa, [0, 1.02, -0.42], [1.38, 0.52, 0.3], [0, 0, 0], true); // back
+  for (const side of [-1, 1]) {
+    blob(sofa, M.sofa, [side * 1.32, 0.78, 0], [0.3, 0.52, 0.56], [0, 0, 0], true); // arms
+    blob(sofa, side < 0 ? M.cushionA : M.cushionB, [side * 0.62, 0.86, 0.18], [0.52, 0.42, 0.2], [-0.18, side * 0.12, side * 0.08]);
+    blob(sofa, M.sofa, [side * 0.64, 0.68, 0.3], [0.62, 0.24, 0.46]); // seat cushions
+    add(sofa, cylGeo, M.woodDark, [side * 1.18, 0.07, 0.38], [0.055, 0.15, 0.055]);
+  }
+
+  // Floor lamp (right edge) — the evening/night practical light.
+  const lamp = new THREE.Group();
+  lamp.position.set(3.72, 0, -2.5);
+  indoor.add(lamp);
+  add(lamp, cylGeo, M.brass, [0, 0.04, 0], [0.3, 0.07, 0.3]);
+  add(lamp, cylGeo, M.brass, [0, 1.25, 0], [0.035, 2.5, 0.035]);
+  const shadeMat = std({ color: '#f3e2c2', roughness: 0.9, emissive: '#ffb45e', emissiveIntensity: 0 });
+  add(lamp, new THREE.CylinderGeometry(0.34, 0.46, 0.62, 24, 1, true),
+    shadeMat, [0, 2.72, 0]).material.side = THREE.DoubleSide;
+  const lampLight = new THREE.PointLight('#ffb45e', 0, 11, 1.8);
+  lampLight.position.set(3.72, 2.65, -2.2);
+  room.add(lampLight);
+
+  // Plant (far left) with layered leaves.
+  const plant = new THREE.Group();
+  plant.position.set(-3.35, 0, -2.35);
+  indoor.add(plant);
+  add(plant, new THREE.CylinderGeometry(0.42, 0.32, 0.72, 20), M.pot, [0, 0.36, 0], [1, 1, 1], [0, 0, 0], true);
+  add(plant, cylGeo, M.trunk, [0, 1.05, 0], [0.05, 0.85, 0.05]);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    blob(plant, i % 2 ? M.leaf : M.leafLight,
+      [Math.cos(a) * 0.42, 1.62 + (i % 3) * 0.24, Math.sin(a) * 0.42],
+      [0.2, 0.52, 0.2], [Math.sin(a) * 0.55, 0, Math.cos(a) * 0.55], true);
+  }
+  blob(plant, M.leafLight, [0, 2.05, 0], [0.34, 0.44, 0.34]);
+
+  // Picture frames (right wall, clear of the pet's head) with simple art.
+  const art = (x, y, w, h, hue) => {
+    const frame = new THREE.Group();
+    frame.position.set(x, y, -3.5);
+    indoor.add(frame);
+    box(frame, M.woodDark, [0, 0, 0.02], [w + 0.12, h + 0.12, 0.06]);
+    const picture = canvasTexture(128, 128, (g) => {
+      g.fillStyle = hue; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = 'rgba(255,248,230,0.9)';
+      g.beginPath(); g.arc(88, 38, 17, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(70,105,70,0.85)';
+      g.beginPath(); g.moveTo(0, 128); g.quadraticCurveTo(40, 72, 78, 104);
+      g.quadraticCurveTo(104, 84, 128, 108); g.lineTo(128, 128); g.fill();
+    });
+    add(frame, new THREE.PlaneGeometry(w, h), std({ map: picture, roughness: 0.6 }), [0, 0, 0.06]);
+  };
+  art(1.92, 4.62, 1.0, 0.8, '#b9d4e4');
+  art(3.18, 4.3, 0.7, 0.9, '#e8d9b8');
+
+  // Toy shelf (right, above sofa) with books, a ball and blocks.
+  const shelf = new THREE.Group();
+  shelf.position.set(2.58, 2.52, -3.32);
+  indoor.add(shelf);
+  box(shelf, M.woodLight, [0, 0, 0], [2.3, 0.09, 0.42], [0, 0, 0], true);
+  const bookColors = ['#b5524a', '#4d7a96', '#7a9a52', '#c9a24d', '#7a5a96'];
+  bookColors.forEach((color, i) => {
+    box(shelf, std({ color, roughness: 0.8 }), [-0.88 + i * 0.17, 0.3, 0], [0.13, 0.52 - (i % 2) * 0.07, 0.3], [0, 0, i === 4 ? -0.16 : 0]);
+  });
+  blob(shelf, std({ color: '#c94f4f', roughness: 0.45 }), [0.28, 0.27, 0], [0.23, 0.23, 0.23]);
+  box(shelf, std({ color: '#4d96ff', roughness: 0.7 }), [0.78, 0.2, 0], [0.32, 0.32, 0.32], [0, 0.4, 0]);
+  box(shelf, std({ color: '#ffd93d', roughness: 0.7 }), [0.8, 0.52, 0], [0.27, 0.27, 0.27], [0, -0.25, 0.1]);
+
+  // Floor toys at the edges (never in the pet's footprint).
+  const toyBall = blob(indoor, std({ color: '#d95f4b', roughness: 0.42 }), [-1.78, 0.3, -0.85], [0.3, 0.3, 0.3], [0, 0, 0], true);
+  add(indoor, new THREE.TorusGeometry(0.3, 0.045, 10, 28), M.white, [-1.78, 0.3, -0.85], [1, 1, 1], [0.5, 0.3, 0]);
+  blob(indoor, M.cushionB, [-2.05, 0.2, 0.55], [0.55, 0.22, 0.5], [0, 0.4, 0], true); // floor cushion
+  void toyBall;
+
+  // Park variant: trees, bushes, fence, flowers.
+  for (const side of [-1, 1]) {
+    const tree = new THREE.Group();
+    tree.position.set(side * 3.25, 0, -2.9);
+    outdoor.add(tree);
+    add(tree, cylGeo, M.trunk, [0, 1.5, 0], [0.24, 3.1, 0.24], [0, 0, side * 0.05], true);
+    blob(tree, M.leaf, [0, 3.9, 0], [1.45, 1.25, 1.25], [0, 0, 0], true);
+    blob(tree, M.leafLight, [side * -0.8, 3.2, 0.3], [0.95, 0.8, 0.85], [0, 0, 0], true);
+    blob(tree, M.leaf, [side * 0.75, 4.45, -0.2], [0.9, 0.75, 0.8]);
+    blob(outdoor, M.leaf, [side * 2.2, 0.5, -3.05], [0.85, 0.55, 0.6], [0, 0, 0], true); // bush
+    blob(outdoor, M.leafLight, [side * 1.85, 0.38, -2.8], [0.55, 0.4, 0.45]);
+  }
+  for (let i = 0; i < 13; i++) { // picket fence along the back
+    box(outdoor, M.white, [-4.8 + i * 0.8, 0.62, -3.42], [0.34, 1.24, 0.07], [0, 0, 0], false);
+  }
+  box(outdoor, M.white, [0, 0.82, -3.46], [10.4, 0.12, 0.05]);
+  const flowerColors = ['#e86a92', '#ffd93d', '#ffffff', '#b28dff'];
+  for (let i = 0; i < 26; i++) {
+    const fx = (seededUnit(59, i, 1) - 0.5) * 9;
+    if (Math.abs(fx) < 2.1) continue; // keep the pet's patch clear
+    const fz = -2.9 + seededUnit(59, i, 2) * 3.4;
+    add(outdoor, cylGeo, M.leaf, [fx, 0.14, fz], [0.018, 0.28, 0.018]);
+    blob(outdoor, std({ color: flowerColors[i % 4], roughness: 0.7 }), [fx, 0.32, fz], [0.075, 0.075, 0.075]);
+  }
+
+  // Bath variant: towel rail + rubber duck + a few still bubbles.
+  box(bathOnly, M.brass, [2.5, 3.1, -3.42], [1.7, 0.06, 0.06]);
+  blob(bathOnly, std({ color: '#8fc3d9', map: tex.fabric, roughness: 0.97 }), [2.2, 2.55, -3.38], [0.42, 0.62, 0.09]);
+  blob(bathOnly, std({ color: '#f2e6cf', map: tex.fabric, roughness: 0.97 }), [2.92, 2.62, -3.38], [0.36, 0.55, 0.09]);
+  const duck = new THREE.Group();
+  duck.position.set(-1.85, 0.16, -0.7);
+  bathOnly.add(duck);
+  const duckMat = std({ color: '#ffd93d', roughness: 0.5 });
+  blob(duck, duckMat, [0, 0, 0], [0.3, 0.24, 0.26], [0, 0, 0], true);
+  blob(duck, duckMat, [0.16, 0.24, 0], [0.17, 0.17, 0.17]);
+  blob(duck, std({ color: '#f28c28', roughness: 0.55 }), [0.33, 0.2, 0], [0.12, 0.06, 0.09]);
+  const bubbleMat = new THREE.MeshPhysicalMaterial({ color: '#dff2ff', transparent: true, opacity: 0.32, roughness: 0.05, clearcoat: 1, depthWrite: false });
+  for (let i = 0; i < 10; i++) {
+    const bx = (seededUnit(61, i, 1) - 0.5) * 7;
+    if (Math.abs(bx) < 1.7) continue;
+    const bubble = blob(bathOnly, bubbleMat, [bx, 1.4 + seededUnit(61, i, 2) * 2.6, -2.2 + seededUnit(61, i, 3)],
+      [0.14, 0.14, 0.14].map((r) => r * (0.7 + seededUnit(61, i, 4))));
+    bubble.castShadow = false;
+    bubble.receiveShadow = false;
+  }
+  outdoor.visible = false;
+  bathOnly.visible = false;
+
+  // Static scene: freeze matrices (the room group itself still parallaxes).
+  room.traverse((item) => { item.updateMatrix(); item.matrixAutoUpdate = false; });
+  room.matrixAutoUpdate = true;
+  lampLight.matrixAutoUpdate = true;
+
+  return {
+    group: room, floor, wall, rug, skirting, aoStrip, indoor, outdoor, bathOnly,
+    pitchLine, pane, shaft, shadeMat, lampLight, tex,
+    mats: M,
+  };
+}
+
+// Dress the room for a scene name and light it for a time of day / season.
+function applyRoom(room, sceneName, mode, season, rig) {
+  const { variant } = roomScene(sceneName);
+  const indoorish = variant !== 'park';
+  room.indoor.visible = indoorish;
+  room.outdoor.visible = variant === 'park';
+  room.bathOnly.visible = variant === 'bath';
+  room.skirting.visible = indoorish;
+  room.aoStrip.visible = indoorish;
+  room.rug.visible = variant === 'room';
+  room.pitchLine.visible = sceneName === 'pitch';
+  room.floor.material.map = variant === 'park' ? room.tex.grass : variant === 'bath' ? room.tex.tile : room.tex.wood;
+  room.floor.material.needsUpdate = true;
+  room.wall.material.map = variant === 'park' ? room.tex.sky : variant === 'bath' ? room.tex.tile : room.tex.wallpaper;
+  room.wall.material.needsUpdate = true;
+  room.wall.material.color.set(sceneName === 'gym' ? '#cfd4ee' : sceneName === 'show' ? '#8a5a63' : '#ffffff');
+  room.shaft.visible = indoorish && variant !== 'bath';
+
+  const light = sceneLighting(mode, season, rig.scratch);
+  rig.key.color.set(light.key);
+  rig.key.intensity = light.keyIntensity;
+  // Key light comes from the window side, lower and warmer in the evening.
+  rig.key.position.set(mode === 'evening' ? -6.5 : -4.6, mode === 'night' ? 6.5 : 8.2, 5.2);
+  rig.rim.color.set(light.rim);
+  rig.rim.intensity = light.rimIntensity;
+  rig.fill.intensity = light.fillIntensity;
+  rig.hemi.intensity = light.hemiIntensity;
+  rig.scene.environmentIntensity = light.envIntensity;
+  rig.scene.fog.color.set(light.fog);
+  rig.scene.background.set(light.fog);
+  rig.renderer.toneMappingExposure = light.exposure;
+  room.lampLight.intensity = indoorish ? light.lampIntensity : 0;
+  room.shadeMat.emissiveIntensity = indoorish && light.lampIntensity > 0 ? 0.85 : 0;
+  room.shaft.material.opacity = light.shaft;
+  room.shaft.material.color.set(mode === 'evening' ? '#ffb37a' : '#ffe9bf');
+  paintWindowPane(room.pane, mode, season);
+}
+
+
+function createScene(pet, light, renderer = null) {
   const scene = new THREE.Scene();
   scene.environment = light;
-  scene.environmentIntensity = 0.72;
+  scene.environmentIntensity = 0.62;
+  const withRoom = Boolean(renderer); // thumbnails stay transparent, no room
 
-  // Three-point studio rig: warm key (the only shadow caster), cool rim
-  // from behind for a fur edge-light, soft frontal fill, and a hemisphere
-  // wash so shadowed fur keeps colour instead of going grey.
-  const key = new THREE.DirectionalLight('#fff0da', 2.6);
-  key.position.set(3.2, 8.5, 5.5);
+  // Natural rig: key from the window side (only shadow caster), cool rim
+  // from behind for a fur edge-light, soft frontal fill, hemisphere wash.
+  const key = new THREE.DirectionalLight('#fff1dc', 2.7);
+  key.position.set(-4.6, 8.2, 5.2);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024); // startup/low-end perf; contact shadow carries softness
-  Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
-  key.shadow.radius = 7;
+  key.shadow.mapSize.set(1024, 1024); // shadow budget adapts with frame rate
+  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -4, near: 1, far: 32 });
+  key.shadow.radius = 6;
   key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
+  key.shadow.normalBias = 0.025;
   scene.add(key);
+  scene.add(key.target);
+  key.target.position.set(0.4, 1.2, -0.6); // shadows fall away from the window
 
-  const rim = new THREE.DirectionalLight('#bcd9ff', 2.1);
-  rim.position.set(-4.5, 5, -5.5);
+  const rim = new THREE.DirectionalLight('#bcd9ff', 1.7);
+  rim.position.set(4.5, 5.5, -5.5);
   scene.add(rim);
 
-  const fill = new THREE.DirectionalLight('#ffe9f2', 0.55);
-  fill.position.set(-3.5, 2.5, 6);
+  const fill = new THREE.DirectionalLight('#ffe9f2', 0.5);
+  fill.position.set(3.5, 2.5, 6);
   scene.add(fill);
 
-  scene.add(new THREE.HemisphereLight('#fff6e8', '#8a6a52', 0.5));
+  const hemi = new THREE.HemisphereLight('#fff6e8', '#7a5c42', 0.5);
+  scene.add(hemi);
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.17 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
+  let room = null;
+  let rig = null;
+  if (withRoom) {
+    scene.fog = new THREE.Fog('#dfe9e4', 17, 36); // depth falloff, hides room edges
+    scene.background = new THREE.Color('#dfe9e4'); // snapshot composites the room
+    room = buildRoom();
+    scene.add(room.group);
+    rig = { scene, renderer, key, rim, fill, hemi, scratch: {} };
+    applyRoom(room, 'room', 'day', null, rig);
+  } else {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.17 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+  }
   const shadow = contactShadow();
-  scene.add(floor, shadow);
+  scene.add(shadow);
 
   const model = buildPet(pet);
   scene.add(model.root, model.props);
 
+  // Gentle vignette (colour grading): darkens only the far corners.
+  let vignette = null;
+  if (withRoom) {
+    const map = canvasTexture(256, 256, (g, w, h) => {
+      const grad = g.createRadialGradient(w / 2, h / 2, w * 0.34, w / 2, h / 2, w * 0.72);
+      grad.addColorStop(0, 'rgba(24,16,10,0)');
+      grad.addColorStop(1, 'rgba(24,16,10,0.34)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+    });
+    vignette = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.86),
+      new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, depthTest: false, opacity: 0.6 }));
+    vignette.position.set(0, 0, -1.5);
+    vignette.renderOrder = 999;
+  }
+
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-  return { scene, camera, model, shadow };
+  if (vignette) { camera.add(vignette); scene.add(camera); }
+  return { scene, camera, model, shadow, room, rig, key };
 }
 
 // Pull the camera back far enough to fit the pet, ears and all, at any screen shape.
 // `far` (0 to 1) pulls back further still, for games that need more room.
-function frame(camera, aspect, far = 0) {
+// driftX/driftY/fov add the subtle living-camera move (0/0/30 = locked off).
+function frame(camera, aspect, far = 0, driftX = 0, driftY = 0, fov = 30) {
   const distance = 11.2 * Math.max(1, 0.62 / aspect) * (1 + far * 0.7);
   camera.aspect = aspect;
-  camera.position.set(0, 3.1 + far, distance);
-  camera.lookAt(0, 2.45 + far * 1.3, 0);
+  camera.fov = fov;
+  camera.position.set(driftX, 3.1 + far + driftY, distance);
+  camera.lookAt(driftX * 0.55, 2.45 + far * 1.3 + driftY * 0.55, 0);
   camera.updateProjectionMatrix();
 }
 
@@ -1790,7 +2450,11 @@ const newViewState = () => ({
   blinkAt: 2.5, glance: { x: 0, y: 0 }, glanceUntil: 1.5,
   intro: 1, // 1 = settled; live views start at 0 for the pop-in (thumbnails stay settled)
   seed: 2.3, reducedMotion: false,
-  burstAt: -10, burstSeed: 1, burstKind: 0,
+  burstAt: -10, burstSeed: 1, burstKind: 0, confettiAt: -10,
+  mood: 'neutral', moodCur: null, moodTarget: null,
+  surpriseKind: null, surpriseAt: -10, surpriseScratch: null, autoSurprise: true, nextSurpriseAt: 16,
+  roomScene: 'room', roomExplicit: false, lighting: 'day', season: null, lightingExplicit: false, lightingBeforeSleep: null,
+  camPunchAt: -10, tailLag: 0, tailLagZ: 0,
 });
 
 function disposeScene(scene) {
@@ -1827,7 +2491,7 @@ export function createPetView(container, pet) {
   let sharpness = Math.min(window.devicePixelRatio, 2);
   renderer.setPixelRatio(sharpness);
   const light = studioLight(renderer);
-  const { scene, camera, model, shadow } = createScene(pet, light);
+  const { scene, camera, model, shadow, room, rig, key } = createScene(pet, light, renderer);
   const canvas = renderer.domElement;
   container.replaceChildren(canvas);
 
@@ -1841,12 +2505,15 @@ export function createPetView(container, pet) {
   motionQuery?.addEventListener?.('change', onMotionChange);
   const raycaster = new THREE.Raycaster();
 
-  // kind: 0 = mixed stars/hearts/sparkles, 1 = hearts first, 2 = sparkles first.
+  // kind: 0 = mixed (+3D confetti), 1 = hearts first, 2 = sparkles first.
   function startBurst(kind = 0, delay = 0) {
     v.burstKind = kind;
     v.burstSeed = (v.burstSeed * 31 + 17) % 100000;
     v.burstAt = v.time + delay;
+    if (kind !== 1) v.confettiAt = v.time + delay;
   }
+  function refreshRoom() { applyRoom(room, v.roomScene, v.lighting, v.season, rig); }
+  function punch() { if (!v.reducedMotion) v.camPunchAt = v.time; }
   const painted = {};
 
   let ticker = null;
@@ -1870,8 +2537,19 @@ export function createPetView(container, pet) {
     if (far !== v.far) {
       const next = v.far + (far - v.far) * (1 - Math.exp(-dt * 4));
       v.far = Math.abs(far - next) < 0.002 ? far : next;
-      frame(camera, camera.aspect, v.far);
     }
+    // Living camera: slow drift + look parallax + a small FOV punch on big
+    // reactions. All off under reduced motion; framing otherwise unchanged.
+    const drift = v.reducedMotion ? 0 : 1;
+    const punchAge = v.time - v.camPunchAt;
+    const punchK = drift && punchAge >= 0 && punchAge < 0.55 ? Math.sin((punchAge / 0.55) * Math.PI) : 0;
+    frame(camera, camera.aspect, v.far,
+      (Math.sin(v.time * 0.23) * 0.07 + v.lookSmooth.x * 0.16) * drift,
+      (Math.cos(v.time * 0.19) * 0.045 + v.lookSmooth.y * 0.08) * drift,
+      30 - punchK * 2.1);
+    // Room parallaxes against the look direction (depth cue, tiny).
+    room.group.position.x = -v.lookSmooth.x * 0.14 * drift;
+    room.group.position.y = -v.lookSmooth.y * 0.07 * drift;
     renderer.render(scene, camera);
   }
 
@@ -1887,22 +2565,47 @@ export function createPetView(container, pet) {
   resize();
   step(0, true);
 
-  // Smooth motion matters more than sharp edges: if frames are taking too long,
-  // draw at a lower resolution. Checked once a second; it never goes back up.
+  // Adaptive quality for a steady 60fps: resolution steps down quickly when
+  // frames run long and back up only after sustained headroom; the shadow
+  // map follows the same budget (1024 -> 512 -> off, contact shadow remains).
+  const maxSharpness = sharpness;
+  let shadowTier = 2;
+  function setShadowTier(tier) {
+    if (tier === shadowTier) return;
+    shadowTier = tier;
+    key.castShadow = tier > 0;
+    const size = tier === 2 ? 1024 : 512;
+    if (key.shadow.mapSize.x !== size) {
+      key.shadow.mapSize.set(size, size);
+      if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; }
+    }
+  }
   let last = performance.now();
   let frames = 0;
   let since = last;
+  let goodWindows = 0;
   renderer.setAnimationLoop((now) => {
     // The first frame's clock can read earlier than the moment the view was
     // made. Time must never run backwards: the springs would fly apart.
     step(Math.max(0, Math.min(0.05, (now - last) / 1000)));
     last = now;
-    if (++frames === 60) {
+    if (++frames === 90) {
       const average = (now - since) / frames;
-      if (average > 22 && sharpness > 1) {
-        sharpness = Math.max(1, sharpness - 0.25);
+      const next = adaptiveDpr(sharpness, average, { min: 0.85, max: maxSharpness });
+      if (next < sharpness) { // struggling: drop resolution + shadow budget
+        sharpness = next;
         renderer.setPixelRatio(sharpness);
+        setShadowTier(sharpness <= 0.9 ? 0 : 1);
+        goodWindows = 0;
         resize();
+      } else if (next > sharpness && ++goodWindows >= 3) { // sustained headroom
+        sharpness = next;
+        renderer.setPixelRatio(sharpness);
+        setShadowTier(sharpness >= 1.5 ? 2 : 1);
+        goodWindows = 0;
+        resize();
+      } else if (average >= 13) {
+        goodWindows = 0;
       }
       frames = 0;
       since = now;
@@ -1914,6 +2617,22 @@ export function createPetView(container, pet) {
     setState(state, detail = null) {
       const waking = v.state === 'sleeping' && state === 'idle';
       Object.assign(v, { state, detail, t: 0 });
+      // Scene/lighting follow the activity unless the integrator pinned them
+      // with setRoom()/setSceneLighting() (explicit always wins).
+      if (!v.roomExplicit) {
+        const wanted = state === 'playing' ? (SCENES[detail] ?? 'room') : state === 'sleeping' ? 'night' : 'room';
+        if (wanted !== v.roomScene) { v.roomScene = wanted; if (!v.lightingExplicit) v.lighting = roomScene(wanted).lighting; refreshRoom(); }
+      }
+      if (state === 'sleeping' && !v.lightingExplicit && v.lighting !== 'night') {
+        v.lightingBeforeSleep = v.lighting;
+        v.lighting = 'night';
+        refreshRoom();
+      } else if (waking && !v.lightingExplicit && v.lightingBeforeSleep) {
+        v.lighting = v.lightingBeforeSleep;
+        v.lightingBeforeSleep = null;
+        refreshRoom();
+      }
+      if (detail === 'tail' || detail === 'dizzy' || detail === 'cheer') punch();
       // Celebrations that go with the moment (pooled, reduced-motion aware).
       if (waking) startBurst(2);
       else if (state === 'reacting' && detail === 'belly') startBurst(1);
@@ -1931,10 +2650,63 @@ export function createPetView(container, pet) {
     setMouth(level) {
       v.mouth = clampUnit(level);
     },
-    // A burst of hearts/stars around the pet. kind: 'hearts' (heart-led) | 'stars'/'mixed'.
+    // A burst around the pet. kind: 'hearts' | 'stars' | 'confetti' | 'mixed'.
     burst(kind = 'mixed') {
-      startBurst(kind === 'hearts' ? 1 : kind === 'stars' ? 0 : 0);
+      startBurst(kind === 'hearts' ? 1 : 0);
+      if (kind === 'confetti' || kind === 'mixed') punch();
       step(0);
+    },
+    // Slow expression layer under the action pose. Moods: neutral, happy,
+    // excited, curious, proud, shy, sleepy, sad, grumpy, surprised, love.
+    // Unknown names fall back to neutral. Blends over ~1s.
+    setMood(mood) {
+      v.mood = mood;
+      step(0);
+    },
+    // One idle micro-surprise: 'peekaboo' | 'sneeze' | 'hiccup' | 'yawn'.
+    // Pass null to cancel; { auto: false } also stops the idle auto-surprises
+    // (they otherwise fire rarely while idle, never under reduced motion).
+    setSurprise(kind, options = {}) {
+      if (options && options.auto !== undefined) v.autoSurprise = Boolean(options.auto);
+      v.surpriseKind = SURPRISES[kind] ? kind : null;
+      v.surpriseAt = v.time;
+      v.nextSurpriseAt = v.time + 20 + Math.random() * 16;
+      if (kind === 'peekaboo' || kind === 'sneeze') punch();
+      step(0);
+    },
+    // Dress the 3D room: 'room' | 'park' | 'bath' | 'night' | 'pitch' |
+    // 'gym' | 'show'. Pins the scene (auto scene-following stops) and, unless
+    // lighting was pinned separately, applies the scene's default lighting.
+    // Pass null to hand control back to automatic scene-following.
+    setRoom(scene) {
+      if (scene === null || scene === undefined) { v.roomExplicit = false; return; }
+      v.roomExplicit = true;
+      v.roomScene = scene;
+      if (!v.lightingExplicit) v.lighting = roomScene(scene).lighting;
+      refreshRoom();
+      step(0);
+    },
+    // Time-of-day lighting: 'day' | 'evening' | 'night', with an optional
+    // seasonal tint ('spring' | 'summer' | 'autumn' | 'winter' | null).
+    // Pins lighting; pass null mode to unpin (season still applies).
+    setSceneLighting(mode, season) {
+      if (season !== undefined) v.season = season;
+      if (mode === null || mode === undefined) { v.lightingExplicit = false; }
+      else { v.lightingExplicit = true; v.lighting = mode; }
+      refreshRoom();
+      step(0);
+    },
+    // Seasonal tint hook on its own: 'spring'|'summer'|'autumn'|'winter'|null.
+    setSeason(season) {
+      v.season = season ?? null;
+      refreshRoom();
+      step(0);
+    },
+    // Photo booth: render one frame (room included) and return a PNG data URL.
+    // Rendered and read in the same task, so no preserveDrawingBuffer cost.
+    snapshot() {
+      step(0);
+      return canvas.toDataURL('image/png');
     },
     // Replay the pop-in (e.g. if a caller ever reuses one view per pet).
     popIn() {
