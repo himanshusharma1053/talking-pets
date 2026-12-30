@@ -1734,6 +1734,23 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
 @media (prefers-reduced-motion:reduce){.features-bar.is-open{animation:none}}
 /* Bedtime overlay lives inside the bar: never let stage state hide it. */
 .stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-bedtime:not([hidden])){display:block}
+/* Captions are live output too: Toddler/Calm promise words on screen,
+   so a visible caption exempts the bar from the playing/sleeping hide
+   exactly like bedtime above (captions off = caption stays [hidden],
+   so the bar stays hidden). Only the caption — and bedtime, if it is
+   also up — may show: an open sheet must not cover the game or the
+   nap, so its chrome and menu stay hidden until the state ends. */
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])){
+  display:block;top:auto;height:auto;max-height:none;overflow:visible;
+  padding:0;background:transparent;border:0;box-shadow:none;
+  pointer-events:none;animation:none;transform:none;
+}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-ui>*:not(.features-caption):not(.features-bedtime),
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-sheet-close{display:none}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-caption{
+  display:block;position:fixed;left:12px;right:12px;top:calc(var(--safe-top,0px) + 62px);
+  max-width:536px;margin-inline:auto;pointer-events:none;
+}
 /* Pet fills the arena; landscape header floats over the sky instead of
    taking a row of the short screen. */
 .hero-pet{height:94%;bottom:2%}
@@ -1880,4 +1897,105 @@ body.a11y-big-buttons .games .label { font-size: 0.8rem; }
 @media (max-width: 560px) {
   /* Game buttons are ~49px wide here; big labels must not collide. */
   body.a11y-big-buttons .games .label { font-size: 0.6rem; }
+}
+
+/* ---------- QA board/playtime sheet fit (30 Dec 2026) ----------
+   Small portrait + sideways phones: a board/playtime game must fit the
+   sheet without hunting through songs/quests first. Close gets its own
+   row (it used to float beside/over the first heading), the sheet goes
+   near-full-height in portrait and full-height in landscape (the old
+   64dvh :has() cap outranked the landscape 100dvh rule), and every
+   other sheet section hides while a game panel is open — captions and
+   the bedtime overlay are live output, so they stay. */
+.features-sheet-close{
+  display:block;float:none;clear:both;width:fit-content;
+  margin:0 0 8px auto;
+}
+/* Song lines: nothing empty taking space, and sticky only while a song
+   is actually playing — a stale status must not pin itself over games. */
+.features-karaoke:empty,.features-status:empty{display:none}
+.features-bar.is-open .features-karaoke,
+.features-bar.is-open .features-status{position:static;box-shadow:none}
+.features-bar.is-open:has(.features-song.is-singing) .features-karaoke{
+  position:sticky;top:56px;z-index:2;background:#fff8eb;
+  padding:8px 10px;border-radius:14px;box-shadow:0 2px 8px rgb(47 36 64/.12);
+}
+.features-bar.is-open:has(.features-song.is-singing) .features-status{
+  position:sticky;bottom:0;z-index:2;background:#fff8eb;
+  padding:8px 10px;border-radius:14px;box-shadow:0 -2px 8px rgb(47 36 64/.12);
+}
+.features-bar.is-open:has(.features-board:not([hidden])),
+.features-bar.is-open:has(.features-playtime:not([hidden])){
+  max-height:min(94dvh,760px);
+}
+.features-bar.is-open:has(.features-board:not([hidden])) .features-ui>*:not(.features-board):not(.features-caption):not(.features-bedtime),
+.features-bar.is-open:has(.features-playtime:not([hidden])) .features-ui>*:not(.features-playtime):not(.features-caption):not(.features-bedtime){
+  display:none;
+}
+.features-board,.features-playtime{padding:4px}
+@media (max-width:420px){
+  .features-bar.is-open{padding:8px 10px calc(10px + var(--safe-bottom,0px))}
+  .features-board,.features-playtime{padding:2px}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .features-bar.is-open:has(.features-board:not([hidden])),
+  .features-bar.is-open:has(.features-playtime:not([hidden])){
+    height:100dvh;max-height:100dvh;
+  }
+  .features-sheet-close{margin-bottom:4px}
+}
+
+/* ---------- QA P2/P3 fixes (30 Dec 2026) ----------
+   Photo booth scrolls into view on open (features-ui.js); caption no
+   longer overlaps the hint pill / enlarged back button; the sheet
+   Close sits in an opaque sticky header band instead of floating
+   over chips like "My day" when the sheet is scrolled. */
+
+/* Sticky header band: full-bleed over the sheet padding, opaque, so
+   content slides cleanly underneath. Hidden whenever the sheet is
+   closed or only live output (caption/bedtime) may show. */
+.features-sheet-head{
+  position:sticky;top:-13px;z-index:3; /* cover sheet border+padding: no peek strip above */
+  display:flex;justify-content:flex-end;
+  margin:-10px -14px 8px;padding:10px 14px 8px;
+  background:#fff8eb;
+}
+.features-sheet-head .features-sheet-close{margin:0}
+.features-bar:not(.is-open) .features-sheet-head{display:none}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-sheet-head{display:none}
+/* Anchored panels (photo booth, board, playtime, karaoke) land below
+   the sticky header, not underneath it. */
+.features-bar.is-open{scroll-padding-top:74px}
+.features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:74px}
+@media (max-width:420px){
+  .features-sheet-head{top:-11px;margin:-8px -10px 6px;padding:8px 10px 6px}
+  .features-bar.is-open{scroll-padding-top:70px}
+  .features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:70px}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .features-sheet-head{
+    top:-10px;
+    margin:-10px calc(-14px - var(--safe-right,0px)) 4px -14px;
+    padding:10px calc(14px + var(--safe-right,0px)) 4px 14px;
+  }
+  .features-bar.is-open{scroll-padding-top:70px}
+  .features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:70px}
+}
+
+/* Captions are the pet's words on screen: while one is showing, the
+   "Poke me! Talk to me!" hint pill underneath it would be half-
+   covered, so the caption replaces the hint. */
+.stage:has(.features-caption:not([hidden])) .stage-hint{visibility:hidden}
+/* Toddler/Big buttons: the back chip grows to 72px (bottom ~86px in
+   portrait), so the fixed caption drops below it; karaoke drops
+   below the caption in turn. Landscape keeps the compact offsets
+   (top bar floats, hint sits bottom-left, already clear). */
+@media (orientation:portrait){
+  body.a11y-big-buttons .features-bar:not(.is-open) .features-caption,
+  body.a11y-big-buttons .stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-caption{
+    top:calc(var(--safe-top,0px) + 86px);
+  }
+  body.a11y-big-buttons .features-bar:not(.is-open):has(.features-song.is-singing) .features-karaoke{
+    top:calc(var(--safe-top,0px) + 142px);
+  }
 }

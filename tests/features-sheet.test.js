@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setSheetOpen, isSheetOpen } from '../js/features-sheet.js';
+import { setSheetOpen, isSheetOpen, initFeaturesSheet, FEATURES_SHEET_EVENT } from '../js/features-sheet.js';
 
 const read = (path) => readFileSync(path, 'utf8');
 
@@ -62,6 +62,10 @@ test('sheet: live output survives the closed sheet (caption, karaoke, bedtime)',
   assert.match(sheet, /:has\(\.features-song\.is-singing\) \.features-karaoke/);
   // Stage state must not hide the bedtime overlay inside the bar.
   assert.match(sheet, /\.features-bar:has\(\.features-bedtime:not\(\[hidden\]\)\)\{display:block\}/);
+  // Nor a visible caption during playing/sleeping (Toddler/Calm words
+  // on screen), and only the caption shows — no sheet over the game.
+  assert.match(sheet, /\[data-state="playing"\],\[data-state="sleeping"\]\) \.features-bar:has\(\.features-caption:not\(\[hidden\]\)\)\{[^}]*display:block/);
+  assert.match(sheet, /\.features-bar:has\(\.features-caption:not\(\[hidden\]\)\) \.features-ui>\*:not\(\.features-caption\):not\(\.features-bedtime\)/);
   // Closed bar carries no transform (would trap the fixed bedtime overlay).
   const closed = sheet.match(/\.features-bar\{([^}]*)\}/)[1];
   assert.doesNotMatch(closed, /transform/);
@@ -135,4 +139,112 @@ test('qa30: grown-ups dialogs move and return focus', () => {
   assert.match(app, /function restoreDialogFocus/);
   assert.ok((app.match(/restoreDialogFocus\(\)/g) ?? []).length >= 4,
     'close, share, parents-close and Escape all return focus');
+});
+
+
+// ---------- Builder A regressions (closing / bedtime / photo wiring) ----------
+
+function sheetElement() {
+  const node = stub();
+  node.children = [];
+  node.listeners = new Map();
+  node.dispatched = [];
+  node.dataset = {};
+  node.prepend = (child) => node.children.unshift(child);
+  node.append = (...kids) => node.children.push(...kids);
+  node.addEventListener = (type, fn) => node.listeners.set(type, fn);
+  node.dispatchEvent = (event) => { node.dispatched.push(event); return true; };
+  node.click = () => node.listeners.get('click')?.();
+  return node;
+}
+
+test('closing: sheet announces close so panels close and the mic reopens', () => {
+  const bar = sheetElement();
+  const toggle = sheetElement();
+  const stage = sheetElement();
+  const docListeners = new Map();
+  const doc = {
+    getElementById: (id) => ({ 'features-bar': bar, 'features-toggle': toggle, stage })[id] ?? null,
+    createElement: () => sheetElement(),
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+  };
+  const sheet = initFeaturesSheet(doc);
+  assert.ok(sheet, 'sheet initialised');
+  toggle.click(); // open More fun
+  assert.equal(isSheetOpen(bar), true);
+  sheet.close.click(); // ✖ Close inside the sheet
+  assert.equal(isSheetOpen(bar), false);
+  assert.deepEqual(
+    bar.dispatched.map((event) => [event.type, event.detail.open, event.bubbles]),
+    [[FEATURES_SHEET_EVENT, true, true], [FEATURES_SHEET_EVENT, false, true]],
+    'open and close transitions announced (bubbling to document)',
+  );
+  // Escape closes and announces too; a redundant close stays silent.
+  toggle.click();
+  docListeners.get('keydown')({ key: 'Escape' });
+  assert.equal(isSheetOpen(bar), false);
+  const announced = bar.dispatched.length;
+  sheet.set(false);
+  assert.equal(bar.dispatched.length, announced, 'no transition, no announcement');
+});
+
+test('closing/bedtime/photo: app wiring keeps mic, pose and snapshot honest', () => {
+  const app = read('js/app.js');
+  // Sheet close closes panels and reopens the mic.
+  assert.match(app, /addEventListener\('talking-pets:features-sheet'/);
+  assert.match(app, /features\?\.closePanels\(\)\);\s*\n\s*openMic\(\)/);
+  // Panel open while listening clears the listening pose/state.
+  assert.match(app, /'studio-open'\][\s\S]*?if \(state === 'listening'\) dispatch\('speechDiscard'\)/);
+  // Lullaby stop/end, replay end/error/empty during bedtime keep the
+  // mic shut and the sleep pose; openMic itself refuses in bedtime.
+  assert.match(app, /\['song-end', 'song-stop', 'replay-end', 'replay-error', 'replay-empty'\][\s\S]*?if \(inBedtime\(\)\) keepBedtime\(\)/);
+  assert.match(app, /function openMic\(\) \{[\s\S]*?features\?\.getState\(\)\.bedtime[\s\S]*?voice\?\.setEnabled\(false\)/);
+  assert.match(app, /keepBedtime = \(\) => \{[\s\S]*?setState\('sleeping', null\)/);
+  // Backgrounding in bedtime: stopAll but no idle reset / mic reopen.
+  assert.match(app, /Backgrounding during bedtime[\s\S]*?features\?\.stopAll\(\)[\s\S]*?setState\('sleeping', null\)/);
+  // Auto-started lullaby needing audio: dropped if bedtime already
+  // ended while audio started, never sung on the stage / mic reopened.
+  assert.match(app, /if \(e\.quiet && !inBedtime\(\)\) return;/);
+  assert.match(app, /Back from background still in bedtime[\s\S]*?voice\?\.setEnabled\(false\)/);
+  // Voice pick stops current talking before the replay.
+  assert.match(app, /e\.type === 'voice-effect'[\s\S]*?playback\.stop\(\)[\s\S]*?if \(state === 'talking'\) dispatch\('done'\)/);
+  // Photo booth: shipped hero artwork via resolveSnapshot, not the path.
+  assert.match(app, /resolveSnapshot\(\s*\n?\s*attempt\(\(\) => view\?\.snapshot\?\.\(\)\), holder\.querySelector\('\.hero-idle'\)\)/);
+  // Android: no Capacitor filesystem/share plugin in package.json, so
+  // Save/Share are hidden there instead of faking success.
+  const pkg = JSON.parse(read('package.json'));
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  assert.ok(!deps['@capacitor/filesystem'] && !deps['@capacitor/share'],
+    'no save/share plugin ships (hide, do not fake)');
+  assert.match(app, /allowCardSaveShare: !window\.Capacitor\?\.isNativePlatform\?\.\(\)/);
+  // Captions are part of toddler/calm in app state too.
+  assert.match(app, /ageMode === 'toddler' \|\| a11y\.ageMode === 'calm'\) a11y = \{ \.\.\.a11y, captions: true \}/);
+  // Playtime games draw the chosen pet: identity passed at mount and
+  // pushed via setPet if the pet changes under a mounted panel.
+  assert.match(app, /mountPlaytimeUI\(el, \{\s*\n\s*pet: chosenPetInfo\(\),/);
+  assert.match(app, /\{ id: pet\.id, name: pet\.name, kind: pet\.kind, emoji: pet\.emoji \}/);
+  assert.match(app, /playtimeUI\?\.setPet\(chosenPetInfo\(\)\)/);
+});
+
+test('qa P2/P3: sticky Close header band, caption/hint/back, scroll padding', () => {
+  const css = read('styles.css');
+  const block = css.slice(css.indexOf('QA P2/P3 fixes'));
+  assert.ok(block.length > 0, 'QA P2/P3 CSS block exists');
+  // Close lives in an opaque full-width sticky band, hidden when the
+  // sheet is closed or only caption/bedtime may show.
+  assert.match(block, /\.features-sheet-head\{[^}]*position:sticky;top:-13px;z-index:3;[^}]*background:#fff8eb/);
+  assert.match(block, /\.features-bar:not\(\.is-open\) \.features-sheet-head\{display:none\}/);
+  assert.match(block, /\[data-state="playing"\],[^}]*\.features-sheet-head\{display:none\}/);
+  // Anchored panels land below the band.
+  assert.match(block, /\.features-bar\.is-open\{scroll-padding-top:74px\}/);
+  // Caption replaces the hint pill instead of half-covering it.
+  assert.match(block, /\.stage:has\(\.features-caption:not\(\[hidden\]\)\) \.stage-hint\{visibility:hidden\}/);
+  // Big-buttons portrait: caption below the 72px back chip, karaoke
+  // below the caption.
+  assert.match(block, /body\.a11y-big-buttons \.features-bar:not\(\.is-open\) \.features-caption,[\s\S]*?top:calc\(var\(--safe-top,0px\) \+ 86px\)/);
+  assert.match(block, /body\.a11y-big-buttons \.features-bar:not\(\.is-open\):has\(\.features-song\.is-singing\) \.features-karaoke\{\s*top:calc\(var\(--safe-top,0px\) \+ 142px\)/);
+  // Sheet module builds the band around the close button.
+  const sheet = read('js/features-sheet.js');
+  assert.match(sheet, /head\.className = 'features-sheet-head'/);
+  assert.match(sheet, /head\.append\(close\);\s*\n\s*bar\.prepend\(head\);/);
 });

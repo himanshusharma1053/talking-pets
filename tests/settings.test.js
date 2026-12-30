@@ -98,3 +98,105 @@ test('safe storage: healthy storage passes through; breaking later keeps saving'
   safe.removeItem('x');
   assert.equal(safe.getItem('x'), null);
 });
+
+test('safe storage: a failed save is flushed once storage recovers', () => {
+  const data = new Map([['old', 'stale']]);
+  let full = true;
+  const real = {
+    getItem: (k) => data.get(k) ?? null,
+    setItem(k, v) { if (full) throw new Error('full'); data.set(k, String(v)); },
+    removeItem(k) { if (full) throw new Error('full'); data.delete(k); },
+  };
+  let reports = 0;
+  const safe = createSafeStorage(() => real, () => { reports += 1; });
+  safe.setItem('x', '2'); // cannot land yet; kept pending, still readable
+  safe.removeItem('old'); // tombstone: stale real copy must not resurrect
+  assert.equal(safe.getItem('x'), '2');
+  assert.equal(safe.getItem('old'), null);
+  assert.equal(data.get('old'), 'stale', 'not yet flushed');
+  // Storage recovers (quota freed): the next operation flushes pending
+  // writes and the removal, instead of stranding them in memory.
+  full = false;
+  assert.equal(safe.getItem('x'), '2');
+  assert.equal(data.get('x'), '2', 'pending save landed in real storage');
+  assert.equal(data.has('old'), false, 'pending removal landed too');
+  // And saves go straight through again from then on.
+  safe.setItem('y', '3');
+  assert.equal(data.get('y'), '3');
+  assert.equal(reports, 1, 'fallback still reported exactly once');
+});
+
+test('safe storage: blocked-then-unblocked origin recovers and migrates', () => {
+  const data = new Map([['talking-pets:best:simon', '7']]);
+  let blocked = true;
+  const real = {
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+  };
+  const safe = createSafeStorage(
+    () => { if (blocked) throw new Error('blocked'); return real; },
+    () => {},
+  );
+  safe.setItem('k', 'v');
+  blocked = false;
+  assert.equal(safe.getItem('k'), 'v');
+  assert.equal(data.get('k'), 'v', 'save made while blocked landed after recovery');
+  assert.equal(data.get('talking-pets:best:copy-me'), '7', 'legacy best migrated on recovery');
+  assert.equal(data.has('talking-pets:best:simon'), false);
+});
+
+import { migrateLegacyBestScores } from '../js/settings.js';
+test('copy-me best score migrates from the legacy simon id, keeping the higher', () => {
+  const store = (entries) => {
+    const data = new Map(Object.entries(entries));
+    return {
+      data,
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => data.set(k, String(v)),
+      removeItem: (k) => data.delete(k),
+    };
+  };
+  // Legacy only: carried over, legacy key removed.
+  let s = store({ 'talking-pets:best:simon': '12' });
+  migrateLegacyBestScores(s);
+  assert.equal(s.data.get('talking-pets:best:copy-me'), '12');
+  assert.equal(s.data.has('talking-pets:best:simon'), false);
+  // Both: the higher best wins either way round.
+  s = store({ 'talking-pets:best:simon': '5', 'talking-pets:best:copy-me': '9' });
+  migrateLegacyBestScores(s);
+  assert.equal(s.data.get('talking-pets:best:copy-me'), '9');
+  s = store({ 'talking-pets:best:simon': '9', 'talking-pets:best:copy-me': '5' });
+  migrateLegacyBestScores(s);
+  assert.equal(s.data.get('talking-pets:best:copy-me'), '9');
+  // Corrupt legacy never clobbers a real best; nothing to migrate is a no-op.
+  s = store({ 'talking-pets:best:simon': 'banana', 'talking-pets:best:copy-me': '4' });
+  migrateLegacyBestScores(s);
+  assert.equal(s.data.get('talking-pets:best:copy-me'), '4');
+  s = store({});
+  migrateLegacyBestScores(s);
+  assert.equal(s.data.size, 0);
+  // Startup wiring: creating the app storage migrates without app.js help.
+  s = store({ 'talking-pets:best:simon': '3' });
+  const safe = createSafeStorage(() => s, () => {});
+  assert.equal(safe.getItem('talking-pets:best:copy-me'), '3');
+  assert.equal(s.data.has('talking-pets:best:simon'), false);
+  // A failed migration write leaves the legacy score in place to retry.
+  const failing = store({ 'talking-pets:best:simon': '8' });
+  failing.setItem = () => { throw new Error('full'); };
+  assert.throws(() => migrateLegacyBestScores(failing));
+  assert.equal(failing.data.get('talking-pets:best:simon'), '8');
+});
+
+test('writeSettings reports a refused save instead of swallowing it', () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.equal(writeSettings({ setItem() { throw new Error('full'); } }, DEFAULTS), false);
+    assert.equal(writeSettings(memory(), DEFAULTS), true);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warnings.length, 1);
+});

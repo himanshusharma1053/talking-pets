@@ -1,11 +1,14 @@
 // Offline support: use the network when there is one, the saved copy when there isn't.
-// The precache is the picker shell only (scripts, styles, thumbnails,
-// sounds). Heavy per-pet payloads — hero layers/garden and three.js —
-// are runtime-cached by the fetch handler the first time a pet that
-// needs them is actually picked, so a hero-only visit never downloads
-// three.js and nobody downloads every hero to meet one.
+// The precache is the picker shell (scripts, styles, thumbnails, sounds)
+// plus every hero pet's layers and the garden, downloaded in the
+// background at install: a hero picked for the first time while offline
+// must be the real pet, not its picker thumbnail stretched over a missing
+// background. The static first load stays light — hero art is still a
+// lazy dynamic import, it is only the offline copy that is fetched ahead.
+// three.js stays runtime-cached by the fetch handler the first time a 3D
+// pet is actually picked, so a hero-only visit never downloads it.
 
-const CACHE = 'talking-pets-v20';
+const CACHE = 'talking-pets-v21';
 const SHELL = [
   './',
   'index.html',
@@ -62,8 +65,32 @@ const SHELL = [
   'sounds/goal1.wav',
 ];
 
+// Full hero layers + garden (embedded data URLs, one module per pet).
+// Precached best-effort, file by file: if one fetch fails the shell still
+// installs, that pet falls back to its thumbnail offline, and the fetch
+// handler runtime-caches its art on the next online pick.
+const HERO_ART = [
+  'js/hero-art/dog.js',
+  'js/hero-art/cat.js',
+  'js/hero-art/bunny.js',
+  'js/hero-art/panda.js',
+  'js/hero-art/fox.js',
+  'js/hero-art/tangelo.js',
+  'js/hero-art/garden.js',
+];
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil(
+    caches.open(CACHE).then(async (cache) => {
+      await cache.addAll(SHELL);
+      const results = await Promise.allSettled(HERO_ART.map((url) => cache.add(url)));
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          console.warn(`Talking Pets: could not precache ${HERO_ART[i]} for offline use.`, result.reason);
+        }
+      }
+    }),
+  );
   self.skipWaiting();
 });
 

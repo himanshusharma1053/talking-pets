@@ -161,7 +161,16 @@ test('swing follows game.angle: translate along the arc and rotate', () => {
   assert.ok(right.gx > 80 && right.gx < 140 && right.gy < mid.gy - 5 && right.rot > 15, 'swung right and up, still in view');
   assert.ok(left.gx < -80 && left.rot < -15, 'swung left');
   const rig = heroProps({ kind: 'swing', angle: 0.9 }, 0, 390, 520);
-  assert.ok(rig.includes('hero-swing-rig') && Number(rig.match(/rotate\(([\d.]+)deg\)/)[1]) > 10, 'rig rotates with the angle');
+  assert.ok(rig.includes('hero-swing-rig'), 'rig rendered');
+  // Seat under the pet: CSS rotate is clockwise about the rig's top
+  // centre, so swinging right (gx > 0) needs a NEGATIVE rotation, and its
+  // size must put the seat centre at the pet's gx (rigH * sin(theta)).
+  const theta = Number(rig.match(/rotate\(([-\d.]+)deg\)/)[1]);
+  assert.ok(theta < -10, `rig rotation negated so the seat follows the pet, got ${theta}`);
+  const seatX = 520 * 0.93 * Math.sin(-theta * Math.PI / 180);
+  assert.ok(Math.abs(seatX - right.gx) < 1, `seat centre ${seatX.toFixed(1)}px under pet gx ${right.gx.toFixed(1)}px`);
+  const rigLeft = heroProps({ kind: 'swing', angle: -0.9 }, 0, 390, 520);
+  assert.ok(Number(rigLeft.match(/rotate\(([-\d.]+)deg\)/)[1]) > 10, 'swung left, seat follows left');
   assert.ok(heroProps({ kind: 'swing', angle: 0, fx: { kind: 'perfect', t: 0.1 } }, 0, 390, 520).includes('✨'));
 });
 
@@ -202,7 +211,9 @@ test('hero sizing/confetti/landscape CSS invariants (QA P1.4/P2.9)', () => {
   assert.ok(html.indexOf('id="confetti"') < html.indexOf('id="mic-notice"'), 'confetti in arena');
   assert.ok(css.includes('.arena .confetti{inset:0;overflow:hidden'));
   // Landscape: side dock, labels visible, hint clear of the name pill.
-  const land = css.slice(css.lastIndexOf('@media (orientation:landscape) and (max-height:540px)'));
+  // All landscape blocks (there are several; later ones add panel rules
+  // without touching the stage grid), not just the last one.
+  const land = css.slice(css.indexOf('@media (orientation:landscape) and (max-height:540px)'));
   assert.ok(land.includes('grid-template-columns:minmax(0,1fr) 300px'));
   assert.ok(land.includes('.stage .controls .label{display:block'));
   assert.ok(land.includes('hint-life-landscape'));
@@ -316,4 +327,32 @@ test('penalty goal frame is grounded and the keeper stands on its line', () => {
   const keeper = heroGamePose({ kind: 'penalty', shot: null, keeperX: 0 }, 0, 390, 520);
   assert.equal(keeper.sx, 0.5);
   assert.ok(Math.abs(keeper.gy + 520 * 0.07) < 0.01, 'keeper feet on the goal line');
+});
+
+test('landscape props size off min(stage w, h): hide trees, bath, football, swing bell', () => {
+  const fontOf = (html, icon) => Number(html.match(new RegExp(`font-size:(\\d+)px[^>]*>${icon}`))[1]);
+  // 844x390 landscape: sizes follow the 390 height, not the 844 width.
+  const hide = heroProps({ kind: 'hide', phase: 'hidden', spot: 1, peek: 0 }, 0, 844, 390);
+  assert.equal(fontOf(hide, '🌳'), Math.round(390 * 0.46), 'tree sized off the short side');
+  const bush = hide.match(/hero-bush" style="left:[\d.]+%;width:(\d+)px;height:(\d+)px"/);
+  assert.ok(bush, 'bush carries explicit px size');
+  assert.ok(Number(bush[1]) < Number(bush[2]), `bush upright, not sideways (${bush[1]}x${bush[2]})`);
+  const bath = heroProps({ kind: 'bath', tool: 'soap', next: 'soap', time: 1, clean: false,
+    zones: { head: { dirt: 0, foam: 0, wet: 0 }, belly: { dirt: 0, foam: 0, wet: 0 } } }, 0, 844, 390);
+  assert.equal(fontOf(bath, '🛁'), Math.round(390 * 0.72), 'tub sized off the short side');
+  const football = heroProps({ kind: 'penalty', phase: 'ready', shot: null, keeperX: 0 }, 0, 844, 390);
+  assert.equal(fontOf(football, '⚽'), Math.round(390 * 0.10), 'ball sized off the short side');
+  const swing = heroProps({ kind: 'swing', angle: 0 }, 0, 844, 390);
+  assert.equal(fontOf(swing, '🔔'), Math.round(390 * 0.11), 'bell sized off the short side');
+  // Portrait unchanged: the width is already the smaller side.
+  const portrait = heroProps({ kind: 'hide', phase: 'hidden', spot: 1, peek: 0 }, 0, 390, 520);
+  assert.equal(fontOf(portrait, '🌳'), Math.round(390 * 0.46));
+});
+
+test('snapshot returns shipped art (thumbnail, then idle data URL), never the source path', () => {
+  const js = readFileSync(new URL('../js/hero-pet.js', import.meta.url), 'utf8');
+  assert.ok(!js.includes('snapshot(){return a.idle'), 'source .webp path is not shipped');
+  assert.ok(js.includes('let snapshotSrc = thumb'), 'starts on the shipped thumbnail');
+  assert.ok(js.includes('snapshotSrc = art.idle'), 'upgrades to the shipped idle data URL');
+  assert.ok(js.includes('snapshot(){return snapshotSrc;}'));
 });

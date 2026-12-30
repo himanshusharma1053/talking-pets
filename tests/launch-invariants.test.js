@@ -76,11 +76,13 @@ test('launch: the offline cache list names real files and covers every script', 
   for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
     assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
   }
-  // Embedded hero art: thumbs precached with the shell; per-pet layers and
-  // garden are runtime-cached by the fetch handler when first picked.
+  // Embedded hero art: thumbs with the shell, and every per-pet layer
+  // module + garden precached too, so a hero first picked while offline
+  // is the real pet, not thumbnail-only over a missing background.
   assert.ok(shell.includes('js/hero-art/thumbs.js'), 'thumbs module precached');
   for (const file of readdirSync('js/hero-art')) {
     assert.ok(existsSync(`js/hero-art/${file}`), file);
+    assert.ok(shell.includes(`js/hero-art/${file}`), `js/hero-art/${file} precached for offline first pick`);
   }
 });
 
@@ -138,12 +140,17 @@ test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
     `only thumbs embedded up front, got ${artInGraph}`);
   assert.ok(bytes < 1_000_000,
     `first load ${bytes}B (static graph incl. embedded thumbs) exceeds 1MB budget`);
-  // The service worker precaches the shell + thumbs module only; heavy
-  // per-pet art modules are runtime-cached when picked, not up front,
+  // The service worker precaches hero art in the background at install
+  // (offline first pick), but three.js stays runtime-cached per 3D pet
   // and no .webp path is precached (binaries are not in the repo push).
+  // The static graph above is what first paint downloads, and it stays
+  // inside the budget because the art modules are dynamic imports.
   const worker = read('sw.js');
-  assert.doesNotMatch(worker, /'vendor\/|hero-art\/(dog|cat|bunny|panda|fox|tangelo|garden)\.js'|\.webp'/);
+  assert.doesNotMatch(worker, /'vendor\/|\.webp'/);
   assert.match(worker, /js\/hero-art\/thumbs\.js/);
+  for (const pet of ['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo', 'garden']) {
+    assert.match(worker, new RegExp(`js/hero-art/${pet}\\.js`), `${pet} art precached`);
+  }
 });
 
 test('launch: share gate purpose survives a wrong answer', () => {
@@ -174,4 +181,15 @@ test('launch: attempt() reports failures instead of masking them', () => {
 test('launch: sleep button label follows the state, not just the emoji', () => {
   assert.match(page, /id="sleep-label"/);
   assert.match(app, /\$\('sleep-label'\)\.textContent = asleep \? 'Wake' : 'Sleep'/);
+});
+
+test('launch: privacy kept-on-device list names My day, accessibility and photo choices', () => {
+  const privacy = read('privacy.html');
+  const kept = privacy.slice(privacy.indexOf('What is kept on the device'),
+    privacy.indexOf('Photo booth cards'));
+  assert.match(kept, /My day routine progress/);
+  assert.match(kept, /accessibility choices \(age mode, big buttons, high contrast, reduced motion and captions\)/);
+  assert.match(kept, /photo-booth choices: the card frame, background, stickers and card words/);
+  assert.match(kept, /Best scores, outfits and paint colours/);
+  assert.match(kept, /never leave the device|none of it leaves the device/i);
 });

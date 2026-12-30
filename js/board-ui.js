@@ -72,6 +72,34 @@ export function playerLabel(state, player, petName) {
 export function winVerb(label) { return label === 'You' ? 'win' : 'wins'; }
 export function isVerb(label) { return label === 'You' ? 'are' : 'is'; }
 
+// Pair Match faces as shown to the child. The logic deck contains both
+// 🐱 and 😺 — two near-identical cats a child cannot tell apart — so the
+// second cat is drawn as a lion, and every face gets a name label and
+// its own tint on the card, so pairs match by picture AND word.
+const PAIR_FACE_INFO = {
+  '🐱': { icon: '🐱', label: 'Cat', tone: 'cat' },
+  '😺': { icon: '🦁', label: 'Lion', tone: 'lion' },
+  '🐶': { icon: '🐶', label: 'Dog', tone: 'dog' },
+  '🐰': { icon: '🐰', label: 'Bunny', tone: 'bunny' },
+  '🐼': { icon: '🐼', label: 'Panda', tone: 'panda' },
+  '🦊': { icon: '🦊', label: 'Fox', tone: 'fox' },
+  '🐵': { icon: '🐵', label: 'Monkey', tone: 'monkey' },
+  '🐧': { icon: '🐧', label: 'Penguin', tone: 'penguin' },
+  '🦄': { icon: '🦄', label: 'Unicorn', tone: 'unicorn' },
+};
+export function pairFaceInfo(face) {
+  return PAIR_FACE_INFO[face] || { icon: face || '❓', label: 'Friend', tone: 'friend' };
+}
+export function displayFace(face) { return pairFaceInfo(face).icon; }
+
+// A tap zone acts on pointerdown (two children tapping at once must not
+// wait for click, which fires on release and can be lost when the first
+// tap re-renders the zones away). The click that follows that same tap
+// must then be ignored, or it would tap again into the next state.
+export function shouldIgnoreReactionClick(lastPointerTapAt, nowMs) {
+  return Number.isFinite(lastPointerTapAt) && nowMs - lastPointerTapAt < 700;
+}
+
 export function diceFace(value) {
   return ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][value - 1] || '🎲';
 }
@@ -110,6 +138,16 @@ export function specialMarks(gameId) {
     add(PET_RACE.puddles, '💧', 'Muddy puddle');
   }
   return marks;
+}
+
+// Plain-words list of the special squares, shown under the track: the
+// icons inside small squares are not readable enough on their own.
+export function specialLegend(gameId) {
+  const marks = specialMarks(gameId);
+  const parts = Object.entries(marks)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([from, mark]) => `${mark.icon} ${from}→${mark.to}`);
+  return parts.join('  •  ');
 }
 
 export function resultText(state, petName) {
@@ -169,9 +207,9 @@ export function moveMessage(gameId, result, state, petName) {
     if (result.event === 'puddle') return `${base} — splash! Back to ${result.to}. 💧`;
     return result.extraTurn ? `${base} — a six! Roll again!` : `${base}, now on ${result.to}.`;
   }
-  if (result.event === 'match') return `${who} found a pair! ${result.face} Go again!`;
+  if (result.event === 'match') return `${who} found a pair! ${displayFace(result.face)} Go again!`;
   if (result.event === 'miss') return 'Not a match — remember those cards!';
-  if (result.event === 'flip') return `${who} turned over ${result.face}.`;
+  if (result.event === 'flip') return `${who} turned over ${displayFace(result.face)}.`;
   if (result.event === 'picked') return 'Picked! No peeking! 🙈';
   if (result.event === 'reveal') {
     const icons = { rock: '✊ Rock', paper: '✋ Paper', scissors: '✌️ Scissors' };
@@ -259,16 +297,24 @@ const BOARD_CSS = `
 .board-cell-p1{color:#1565c0}
 .board-cell-win{background:#c8e6c9}
 .board-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:440px;margin:12px auto}
-.board-card{aspect-ratio:3/4;min-height:64px;border:3px solid #263238;border-radius:14px;background:#7e57c2;font-size:2rem;cursor:pointer;touch-action:manipulation;color:#fff}
+.board-card{aspect-ratio:3/4;min-height:64px;border:3px solid #263238;border-radius:14px;background:#7e57c2;font-size:2rem;cursor:pointer;touch-action:manipulation;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .board-card-up{background:#fff8e1;color:#263238}
 .board-card-matched{background:#c8e6c9;opacity:.75}
-.board-track{display:grid;gap:4px;margin:12px auto;max-width:520px}
-.board-square{position:relative;aspect-ratio:1;border:2px solid #90a4ae;border-radius:10px;background:#eceff1;font-size:.8rem;padding:2px;overflow:hidden}
-.board-square-alt{background:#fff8e1}
-.board-square-finish{background:#c8e6c9;font-weight:800}
-.board-square-num{display:block;text-align:left;opacity:.7}
-.board-square-mark{font-size:1.05rem}
-.board-token{display:inline-block;min-width:1.5em;padding:1px 4px;margin:1px;border-radius:999px;font-weight:800;color:#fff;background:#c62828}
+.board-card-icon{font-size:2rem;line-height:1.1}
+.board-card-label{font-size:.82rem;font-weight:800;line-height:1.1}
+.board-card-tone-cat{background:#ffe0b2}.board-card-tone-lion{background:#fff9c4}
+.board-card-tone-dog{background:#d7ccc8}.board-card-tone-bunny{background:#f8bbd0}
+.board-card-tone-panda{background:#eceff1}.board-card-tone-fox{background:#ffccbc}
+.board-card-tone-monkey{background:#dcedc8}.board-card-tone-penguin{background:#bbdefb}
+.board-card-tone-unicorn{background:#e1bee7}.board-card-tone-friend{background:#fff8e1}
+.board-card-matched[class*="board-card-tone-"]{background:#c8e6c9}
+.board-track{display:grid;gap:4px;margin:10px auto;max-width:520px}
+.board-square{position:relative;aspect-ratio:1;border:2px solid #607d8b;border-radius:10px;background:#e3f2fd;font-size:.95rem;padding:2px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.board-square-alt{background:#fff3c4}
+.board-square-finish{background:#a5d6a7;font-weight:800}
+.board-square-num{display:block;font-size:1rem;font-weight:800;color:#263238}
+.board-square-mark{font-size:1.35rem;line-height:1.1}
+.board-token{display:inline-block;min-width:1.7em;padding:2px 6px;margin:1px;border:2px solid #fff;border-radius:999px;font-size:.9rem;font-weight:900;color:#fff;background:#c62828}
 .board-token-p1{background:#1565c0}
 .board-dice{font-size:3rem;line-height:1.1}
 .board-four{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-width:420px;margin:12px auto;background:#1565c0;padding:10px;border-radius:18px}
@@ -287,6 +333,41 @@ const BOARD_CSS = `
 .board-tapzone-go{background:#66bb6a;color:#fff}
 .board-tapzone-half{min-height:130px}
 .board-actions{display:flex;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.board-legend{font-size:1rem;font-weight:700;margin:6px 0}
+/* Small / sideways sheet: shrink chrome, and cap board width by the
+   height actually available so the whole board + controls fit without
+   scrolling (landscape sheet is full-height but only ~390px tall). */
+@media (max-width:420px){
+  .board-ui{padding:8px 4px}
+  .board-title{font-size:1.35rem}
+  .board-menu{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+  .board-square-num{font-size:.92rem}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .board-ui{padding:6px 8px}
+  .board-title{font-size:1.2rem;margin:2px 0}
+  .board-subtitle{margin:2px 0 6px}
+  .board-status{font-size:1.05rem;margin:4px 0 2px;min-height:1.3em}
+  .board-message{font-size:.95rem;margin:2px 0 4px;min-height:1.25em}
+  .board-score{margin:0 0 4px}
+  .board-btn{min-height:48px;padding:8px 14px;margin:3px}
+  .board-menu-btn{min-height:76px}
+  .board-menu-icon{font-size:1.7rem}
+  .board-track{max-width:min(520px,calc(100dvh - 215px));margin:6px auto}
+  .board-cards{max-width:min(440px,calc((100dvh - 215px)*0.92));margin:6px auto}
+  .board-grid-ttt{max-width:min(360px,calc(100dvh - 215px));margin:6px auto}
+  .board-four{max-width:min(420px,calc((100dvh - 215px)*0.85));margin:6px auto;padding:6px}
+  .board-cell{min-height:52px;font-size:1.9rem}
+  .board-card{min-height:52px}
+  .board-card-icon{font-size:1.6rem}
+  .board-choice{min-width:88px;min-height:80px;padding:8px}
+  .board-choice-icon{font-size:2rem}
+  .board-tapzone{min-height:104px;font-size:1.4rem}
+  .board-tapzone-half{min-height:76px}
+  .board-dice{font-size:2.1rem}
+  .board-pass{padding:14px;margin:8px auto}
+  .board-actions{margin-top:6px}
+}
 @media (prefers-reduced-motion:reduce){.board-ui{scroll-behavior:auto}}
 `;
 
@@ -311,6 +392,7 @@ export function mountBoardGames(el, options = {}) {
   let aiTimer = null;
   let generation = 0; // invalidates pending AI/tick work on navigation
   let winFired = false;
+  let lastReactionPointerTapAt = null; // suppress the click after pointerdown
   let rafId = null;
   let intervalId = null;
   let lastTickAt = null;
@@ -345,6 +427,13 @@ export function mountBoardGames(el, options = {}) {
   function speak(text) {
     if (!say || !text) return;
     try { say(text); } catch { /* pet voice must never break the game */ }
+  }
+  // The panel lives inside a scrolling sheet: bring the game to the top
+  // of it when it opens/starts instead of leaving it below the fold.
+  function scrollIntoView() {
+    if (typeof root.scrollIntoView === 'function') {
+      root.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
   }
 
   // Rebuild the body, restoring keyboard focus to the same control
@@ -410,6 +499,7 @@ export function mountBoardGames(el, options = {}) {
       : choice.mode === 'solo' ? 'Good luck!' : 'Take turns — pass the device each turn!';
     speak(`Let's play ${def.title}!`);
     render();
+    scrollIntoView();
     startTickLoop();
     scheduleAi();
   }
@@ -684,14 +774,17 @@ export function mountBoardGames(el, options = {}) {
     grid.setAttribute('aria-label', 'Memory cards');
     s.cards.forEach((card, i) => {
       const faceUp = card.up || card.matched;
+      const info = pairFaceInfo(card.face);
       const b = button(
-        `board-card${faceUp ? ' board-card-up' : ''}${card.matched ? ' board-card-matched' : ''}`,
-        faceUp ? card.face : '❓',
+        `board-card${faceUp ? ` board-card-up board-card-tone-${info.tone}` : ''}${card.matched ? ' board-card-matched' : ''}`,
+        '',
         () => humanMove(() => game.flip(i)),
-        card.matched ? `Card ${i + 1}, matched ${card.face}`
-          : faceUp ? `Card ${i + 1}, ${card.face}`
+        card.matched ? `Card ${i + 1}, matched ${info.label}`
+          : faceUp ? `Card ${i + 1}, ${info.label}`
             : `Card ${i + 1}, face down`,
       );
+      b.appendChild(node('span', 'board-card-icon', faceUp ? info.icon : '❓'));
+      if (faceUp) b.appendChild(node('span', 'board-card-label', info.label));
       b.setAttribute('data-board-focus', `card-${i}`);
       b.disabled = faceUp || s.phase !== 'pick' || inputLocked(s);
       grid.appendChild(b);
@@ -740,10 +833,17 @@ export function mountBoardGames(el, options = {}) {
     roll.setAttribute('data-board-focus', 'roll');
     roll.disabled = inputLocked(s);
     body.appendChild(roll);
+    const tokenLegend = s.mode === 'solo'
+      ? 'You are 🔴 P1.'
+      : `🔴 ${s.mode === 'pet' ? 'You (P1)' : `${playerLabel(s, 0, petName)} (P1)`}`
+        + `  •  🔵 ${s.mode === 'pet' ? `${petName} (🐾)` : `${playerLabel(s, 1, petName)} (P2)`}`;
+    body.appendChild(node('p', 'board-legend', tokenLegend));
     if (s.kind === 'pet-race') {
-      body.appendChild(node('p', 'board-legend', 'Roll a 6 to go again! 💨 boosts, 💧 puddles slide you back.'));
+      body.appendChild(node('p', 'board-legend',
+        `Roll a 6 to go again! ${specialLegend(s.kind)}`));
     } else {
-      body.appendChild(node('p', 'board-legend', '🪜 ladders climb up, 🛝 slides slip down.'));
+      body.appendChild(node('p', 'board-legend',
+        `🪜 climb up, 🛝 slide down: ${specialLegend(s.kind)}`));
     }
   }
 
@@ -840,24 +940,37 @@ export function mountBoardGames(el, options = {}) {
     const go = s.phase === 'go';
     const zoneClass = `board-tapzone${go ? ' board-tapzone-go' : ' board-tapzone-wait'}`;
     const zoneText = go ? 'TAP! ⚡' : 'Wait… 👀';
+    // Act on pointerdown, not click: two children tapping at the same
+    // moment (overlapping taps) must both register instantly — click
+    // waits for release, by which time the first tap has re-rendered
+    // and the second zone may be gone. Keyboard/switch users still get
+    // the click path; the click trailing a pointer tap is ignored.
+    const tapZone = (className, text, player, aria) => {
+      const zone = button(className, text, () => {
+        if (shouldIgnoreReactionClick(lastReactionPointerTapAt, Date.now())) return;
+        humanMove(() => game.tap(player));
+      }, aria);
+      zone.addEventListener('pointerdown', (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        lastReactionPointerTapAt = Date.now();
+        humanMove(() => game.tap(player));
+      });
+      zone.setAttribute('data-board-focus', `tap-${player}`);
+      body.appendChild(zone);
+    };
     if (s.mode === '2p') {
       for (const p of [0, 1]) {
-        const zone = button(`${zoneClass} board-tapzone-half`,
-          `${playerLabel(s, p, petName)} — ${zoneText}`,
-          () => humanMove(() => game.tap(p)),
+        tapZone(`${zoneClass} board-tapzone-half`,
+          `${playerLabel(s, p, petName)} — ${zoneText}`, p,
           `${playerLabel(s, p, petName)} tap zone`);
-        zone.setAttribute('data-board-focus', `tap-${p}`);
-        body.appendChild(zone);
       }
     } else {
-      const zone = button(zoneClass, zoneText,
-        () => humanMove(() => game.tap(0)), 'Tap zone');
-      zone.setAttribute('data-board-focus', 'tap-0');
-      body.appendChild(zone);
+      tapZone(zoneClass, zoneText, 0, 'Tap zone');
     }
   }
 
   render();
+  scrollIntoView();
 
   return {
     root,

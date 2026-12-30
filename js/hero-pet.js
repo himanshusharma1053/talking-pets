@@ -283,12 +283,15 @@ export function heroGamePose(game, time = 0, stageW = 390, stageH = 520) {
 }
 
 // The props layer for a game state, as HTML. Positions are stage % from the
-// shared world mapping; sizes are px from the stage width so they scale with
-// the stage. fx is app.js's transient effect ({kind, t, ...}).
+// shared world mapping; sizes are px from the SMALLER stage dimension so
+// they scale with the stage without blowing up in landscape, where the
+// width alone made hide trees sideways giants and the bath tub, football
+// and swing bell dwarf the (short) stage. Portrait is unchanged (the width
+// is the smaller side there). fx is app.js's transient effect ({kind, t}).
 export function heroProps(game, time = 0, stageW = 390, stageH = 520) {
   if (!game?.kind) return '';
   const fx = game.fx;
-  const px = (pct) => Math.round(stageW * pct / 100);
+  const px = (pct) => Math.round(Math.min(stageW, stageH) * pct / 100);
   const prop = (icon, left, top, sizePct, extra = '') =>
     `<span class="hero-prop" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%;font-size:${px(sizePct)}px;${extra}">${icon}</span>`;
   const wprop = (icon, x, y, sizePct, extra = '') => {
@@ -313,7 +316,11 @@ export function heroProps(game, time = 0, stageW = 390, stageH = 520) {
       // ropes stay on stage; the seat bar sits at the pet's feet (93%).
       const rigH = stageH * 0.93;
       const seatW = Math.round(Math.min(stageW * 0.72, stageH * 0.58));
-      const theta = Math.asin(clamp(Math.sin(game.angle || 0) * stageW * 0.3 / rigH, -1, 1)) * 180 / Math.PI;
+      // Negated: CSS rotate() is clockwise, so a positive angle would swing
+      // the seat (origin at its top centre) to the LEFT while the pet's gx
+      // moves right — the pet floated beside its own seat. With -theta the
+      // seat's centre lands exactly under the pet: rigH*sin(theta) = gx.
+      const theta = -Math.asin(clamp(Math.sin(game.angle || 0) * stageW * 0.3 / rigH, -1, 1)) * 180 / Math.PI;
       let html = `<div class="hero-swing-rig" style="height:${Math.round(rigH)}px;width:${seatW}px;transform:translateX(-50%) rotate(${theta.toFixed(2)}deg)"></div>`;
       html += wprop('🔔', 2.05, 7.1, 11, fx?.kind === 'bell' ? `transform:translate(-50%,-50%) rotate(${(Math.sin(fx.t * 40) * 25 * clamp01(1 - fx.t / 0.6)).toFixed(1)}deg)` : '');
       if (fx?.kind === 'star' || fx?.kind === 'bell') html += wprop('⭐', 1.4, 4.6 + fx.t * 2, 12, `opacity:${fade(fx.t, 0.6)}`);
@@ -374,10 +381,15 @@ export function heroProps(game, time = 0, stageW = 390, stageH = 520) {
     case 'hide': {
       // Tree + bush per spot: together they actually conceal the pet
       // (a tree glyph alone leaves the body visible between the trunks).
+      // Bush sized in px off the stage height, keeping its portrait
+      // proportions: the stylesheet's 34% width / 44% height turned it into
+      // a wide sideways ellipse in landscape.
+      const bushH = Math.round(stageH * 0.44);
+      const bushW = Math.round(Math.min(stageW * 0.34, bushH * 0.58));
       let html = HIDE_SPOT_X.map((x, i) => {
         const wobble = game.wrong?.spot === i ? Math.sin(game.wrong.t * 40) * 6 : 0;
         const { left } = worldToStage(x, 0);
-        return `<div class="hero-bush" style="left:${left}%"></div>`
+        return `<div class="hero-bush" style="left:${left}%;width:${bushW}px;height:${bushH}px"></div>`
           + wprop('🌳', x, 1.9, 46, wobble ? `transform:translate(-50%,-50%) rotate(${wobble.toFixed(1)}deg)` : '');
       }).join('');
       if (game.phase === 'hiding') {
@@ -471,6 +483,11 @@ export function createHeroPetView(container, pet) {
   // broken-image icon; swap in the full layers + garden when their lazy
   // modules land (usually already warmed on touch-down).
   const thumb = petThumb(pet);
+  // What snapshot() hands the photo booth: the thumbnail until the full
+  // layers land, then the shipped idle data URL. Never a.idle — that is
+  // the source .webp path, which is not in the shipped bundle, so the
+  // card's pet picture 404'd and silently fell back to the emoji.
+  let snapshotSrc = thumb;
   container.innerHTML = `<div class="hero-stage" data-pet="${pet.id}">
     <img class="hero-bg" alt="" draggable="false">
     <div class="hero-shadow"></div>
@@ -488,6 +505,7 @@ export function createHeroPetView(container, pet) {
   const idle = root.querySelector('.hero-idle'), sing = root.querySelector('.hero-sing'), blink = root.querySelector('.hero-blink');
   const bg = root.querySelector('.hero-bg');
   loadHeroArt(pet.id).then((art) => {
+    snapshotSrc = art.idle;
     if (!root.isConnected) return; // pet switched before art landed
     idle.src = art.idle; sing.src = art.sing; blink.src = art.blink;
   }).catch((err) => console.error('hero art failed to load, keeping thumbnail', err));
@@ -618,7 +636,7 @@ export function createHeroPetView(container, pet) {
       if(game?.kind==='copy-me') return copyPickZone(rx,ry);
       const [prx,pry]=rel(cx,cy);return pickZone(prx,pry);
     },
-    snapshot(){return a.idle;},
+    snapshot(){return snapshotSrc;},
     dispose(){disposed=true;cancelAnimationFrame(raf);container.innerHTML='';},
   };
 }

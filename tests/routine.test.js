@@ -258,10 +258,8 @@ test('ensureToday archives yesterday as it was and starts fresh', () => {
   assert.deepEqual(today.passed, []);
   assert.deepEqual(today.history['2026-12-29'].done, ['wake-up']);
   assert.equal(today.history['2026-12-29'].complete, false);
-  // Same day and future-dated saves pass through untouched.
+  // Same day passes through untouched.
   assert.equal(ensureToday(today, MORNING).date, '2026-12-30');
-  const future = createRoutineState(at(31, 8));
-  assert.equal(ensureToday(future, MORNING).date, '2026-12-31');
   // A day with nothing done leaves no history entry to feel bad about.
   const empty = ensureToday(createRoutineState(at(29, 8)), MORNING);
   assert.deepEqual(empty.history, {});
@@ -480,4 +478,33 @@ test('daySummary gives phase sections with per-activity status', () => {
   assert.equal(byId[summary.next.activityId], 'next');
   assert.equal(summary.progress.doneCount, 2);
   assert.equal(summary.streak.current, 0);
+});
+
+test('future clock: a future-dated save starts a fresh today, history kept', () => {
+  // Clock set ahead to the 31st, activities done there, then corrected
+  // back to the 30th: today is fresh (not the future day already done),
+  // and the future day is kept in history, not thrown away.
+  let s = createRoutineState(at(28, 8));
+  s = completeActivity(s, 'wake-up', { now: at(28, 8) }).state;
+  s = ensureToday(s, at(31, 8)); // clock jumps ahead
+  s = completeActivity(s, 'breakfast', { now: at(31, 8) }).state;
+  s = passActivity(s, 'school', { now: at(31, 8) });
+  const back = ensureToday(s, MORNING); // clock corrected to the 30th
+  assert.equal(back.date, '2026-12-30', 'fresh day today, not stuck in the future');
+  assert.deepEqual(back.done, {});
+  assert.deepEqual(back.passed, []);
+  assert.deepEqual(back.history['2026-12-28'].done, ['wake-up'], 'earlier history kept');
+  assert.deepEqual(back.history['2026-12-31'].done, ['breakfast'], 'future day kept in history');
+  // A future complete day does not inflate streaks before it happens...
+  let f = ensureToday(createRoutineState(MORNING), at(31, 8));
+  f = completeAllCore(f, at(31, 8));
+  const streak = streakFor(ensureToday(f, MORNING), MORNING);
+  assert.equal(streak.totalCompleteDays, 0);
+  assert.equal(streak.best, 0);
+  // ...and when the 31st really arrives, its done activities are restored
+  // from history instead of being asked for again.
+  const arrived = ensureToday(ensureToday(f, MORNING), at(31, 8));
+  assert.equal(arrived.date, '2026-12-31');
+  assert.ok(isDone(arrived, 'wake-up') && isDone(arrived, 'bedtime'));
+  assert.equal(progressFor(arrived).complete, true);
 });

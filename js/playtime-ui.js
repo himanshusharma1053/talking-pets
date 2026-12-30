@@ -11,8 +11,14 @@
 //   import { mount } from './playtime-ui.js';
 //   const ui = mount(el, {
 //     say,    // (text) => void — pet speaks instructions/praise (optional)
-//     onWin,  // (result) => void — called once per finished game with
-//             // { id, title, score, stars (1-3), finishedEarly, state }
+//     onWin,  // (result) => void — called once per finished game that
+//             // EARNED stars, with { id, title, score, stars (1-3),
+//             // finishedEarly, inputs, state }. Not called for a
+//             // no-play finish (Finish tapped at once, idle Pet Run):
+//             // that celebrates on screen but pays no wallet stars,
+//             // so Finish -> Play again cannot farm stars.
+//     pet,    // chosen pet { id, name, kind, emoji } (or petName /
+//             // petEmoji) — the runner/maze/race pet matches it
 //     age,    // child's age; picks each game's difficulty band
 //     seed, difficulty, // optional pass-throughs to the game creators
 //   });
@@ -27,7 +33,7 @@
 // the games keep working regardless. Nothing is spoken on mount — the pet
 // speaks when a game starts. Gentle by design, like the logic: no lives,
 // scores never go down, finishing early still earns a celebration, and
-// every finish is worth at least one star.
+// a finish with real play in it is worth at least one star.
 
 import { PLAYTIME_GAMES, MATCH3, hoopTrajectory } from './playtime-games.js';
 
@@ -66,6 +72,58 @@ export function starsFor(id, state) {
   return state.score >= three ? 3 : state.score >= two ? 2 : 1;
 }
 
+// The pet drawn in the games must be the pet the child chose, not
+// always a dog. Accepts the pets.js shape { id, name, kind, emoji } or
+// flat petName/petEmoji options; unknown pets fall back by kind/id.
+const PET_EMOJI_BY_ID = {
+  cat: '🐱', tangelo: '😺', dog: '🐶', bunny: '🐰', panda: '🐼',
+  fox: '🦊', monkey: '🐵', penguin: '🐧', unicorn: '🦄',
+};
+export function petInfoFor(options = {}) {
+  const pet = options.pet && typeof options.pet === 'object' ? options.pet : {};
+  const id = String(pet.id ?? options.petId ?? '').toLowerCase();
+  const kind = String(pet.kind ?? '').toLowerCase();
+  const name = String(pet.name ?? options.petName ?? '').trim().slice(0, 24) || 'your pet';
+  const emoji = pet.emoji || options.petEmoji || PET_EMOJI_BY_ID[id]
+    || PET_EMOJI_BY_ID[kind] || '🐶';
+  // The race rival must never look like the player's own pet.
+  const rivalEmoji = emoji === '🐱' || emoji === '😺' ? '🐶' : '🐱';
+  return { id, name, emoji, rivalEmoji };
+}
+
+// Hoop starting aim. The old default (50deg, 55% power) basketed every
+// single easy shot untouched — an auto-win. This start is a near miss
+// on every band, so the child has to aim; the preview arc also stops
+// short of the hoop (see the hoops scene) instead of solving the shot.
+export const HOOP_DEFAULT_AIM = Object.freeze({ angle: 44, power: 47 });
+
+// Score a child must reach before an early Finish earns wallet stars.
+// Below it, Finish is just a way out (celebration, no stars), so
+// Finish -> Play again -> Finish cannot farm the star wallet.
+export function earlyFinishThreshold(id, state) {
+  if (!state) return Infinity;
+  if (id === 'match3') return Math.ceil((state.target ?? 120) * 0.35);
+  if (id === 'race') return 10; // half the track (score = progress x20)
+  if (id === 'maze') return 10; // only solving scores at all
+  if (id === 'bowling') return 7;
+  if (id === 'hoops') return 4; // two baskets
+  const [two] = META[id]?.stars ?? [10, 20];
+  return Math.ceil(two / 2);
+}
+
+// Stars actually earned (0-3) for the wallet / menu cards. A rating
+// (starsFor) is only paid when the child really played: some score on
+// the board, enough of it before an early Finish, and — for Pet Run,
+// which runs and scores by itself — actual steering/jumping input, so
+// leaving it idle earns nothing.
+export function earnedStarsFor(id, state, { finishedEarly = false, inputs = 0 } = {}) {
+  if (!state) return 0;
+  if (id === 'runner' && inputs < 3) return 0;
+  if (!(state.score > 0)) return 0;
+  if (finishedEarly && state.score < earlyFinishThreshold(id, state)) return 0;
+  return starsFor(id, state);
+}
+
 // ---------- Styles (injected; every selector is play-*) ----------
 
 export const PLAYTIME_UI_CSS = `
@@ -87,6 +145,9 @@ export const PLAYTIME_UI_CSS = `
 .play-stage--slice,.play-stage--balloons{background:linear-gradient(#81d4fa,#e1f5fe)}
 .play-stage--fishing{background:linear-gradient(#b3e5fc 0 34%,#4fc3f7 34%,#0288d1)}
 .play-stage--maze,.play-stage--match3{background:#fff8e1}
+/* Treat Match: a taller (near-square) stage so tiles are bigger and
+   longer instead of wide, short strips in a 4/3 stage. */
+.play-stage--match3{aspect-ratio:1/1;max-height:68dvh;margin-inline:auto}
 .play-stage--bowling,.play-stage--rings{background:linear-gradient(#ffe0b2,#ffcc80)}
 .play-stage--race{background:linear-gradient(#b3e5fc 0 45%,#a5d6a7 45%)}
 .play-emoji{position:absolute;line-height:1;pointer-events:none;transform:translate(-50%,-50%)}
@@ -130,6 +191,32 @@ export const PLAYTIME_UI_CSS = `
 .play-bobber-bite{animation:play-bounce .45s ease-in-out infinite}
 .play-wobble{animation:play-wobble .4s ease-in-out 2}
 .play-pulse{animation:play-pulse .6s ease-in-out infinite}
+/* Small / sideways sheet: cap stage width by available height (keeping
+   its aspect) and compact the chrome so stage + controls fit the
+   full-height landscape sheet without scrolling mid-game. */
+@media (max-width:420px){
+  .play-menu{grid-template-columns:repeat(auto-fill,minmax(min(128px,100%),1fr))}
+  .play-card{min-height:92px}
+  .play-btn{min-height:52px;padding:.45rem .9rem}
+  .play-stage--match3{max-height:62dvh}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .play-menu-title,.play-title{font-size:1.15rem}
+  .play-menu-sub{margin-bottom:.4rem}
+  .play-card{min-height:84px}
+  .play-card-icon{font-size:1.9rem}
+  .play-progress{margin:.2rem 0 .3rem;min-height:1.15em}
+  .play-stage{width:min(100%,calc((100dvh - 196px)*4/3));margin-inline:auto;max-height:none}
+  .play-stage--match3{width:min(100%,calc(100dvh - 196px))}
+  .play-feedback{margin:.3rem 0;min-height:1.2em;font-size:1rem}
+  .play-btn{min-height:48px;padding:.4rem .9rem}
+  .play-btn-big{min-height:56px}
+  .play-slider{padding:.25rem .7rem}
+  .play-slider input{height:36px}
+  .play-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,48px)}
+  .play-finish{margin-top:.4rem;padding:.6rem}
+  .play-finish-stars{font-size:2rem}
+}
 @media (prefers-reduced-motion:reduce){.play-bobber-bite,.play-wobble,.play-pulse{animation:none}.play-card:active,.play-btn:active{transform:none}}
 `.trim();
 
@@ -144,6 +231,7 @@ export function mount(container, options = {}) {
   if (!container || !doc?.createElement) return null;
 
   const uid = `play-${++instanceCount}`;
+  let pet = petInfoFor(options);
   const say = typeof options.say === 'function' ? options.say : () => {};
   const onWin = typeof options.onWin === 'function' ? options.onWin : () => {};
   const speak = (text) => { if (text) { try { say(text); } catch { /* speech is a flourish */ } } };
@@ -318,7 +406,7 @@ export function mount(container, options = {}) {
         items.push(emoji(`ent-${e.id}`, icons[e.type] ?? '⭐', laneX(e.lane),
           14 + near * 70, 1.1 + near * 2.1, { opacity: e.z < 0 ? 0.4 : 1 }));
       }
-      items.push(emoji('pet', '🐶', laneX(s.lane), 88 - s.jumpHeight * 15, 3.2, { zIndex: 5 }));
+      items.push(emoji('pet', pet.emoji, laneX(s.lane), 88 - s.jumpHeight * 15, 3.2, { zIndex: 5 }));
       return items;
     },
     slice(s) {
@@ -354,12 +442,12 @@ export function mount(container, options = {}) {
       if (!(s.player.x === s.goal.x && s.player.y === s.goal.y)) {
         items.push(emoji('goal', '🧀', (s.goal.x + 0.5) * w, (s.goal.y + 0.5) * ht, size));
       }
-      items.push(emoji('pet', '🐶', (s.player.x + 0.5) * w, (s.player.y + 0.5) * ht, size, { zIndex: 5 }));
+      items.push(emoji('pet', pet.emoji, (s.player.x + 0.5) * w, (s.player.y + 0.5) * ht, size, { zIndex: 5 }));
       return items;
     },
     match3(s) {
       const w = 100 / s.cols, ht = 100 / s.rows;
-      const size = clamp(11 / s.cols, 1, 2);
+      const size = clamp(14.5 / s.cols, 1.2, 2.6);
       return s.board.map((tile, i) => {
         const x = i % s.cols, y = Math.floor(i / s.cols);
         const cls = 'play-tile'
@@ -371,8 +459,8 @@ export function mount(container, options = {}) {
             + (vars.selected === i ? ', picked — tap a neighbour to swap' : ''),
           data: { action: 'match', index: i },
           style: {
-            left: pct(x * w + 0.6), top: pct(y * ht + 0.6),
-            width: pct(w - 1.2), height: pct(ht - 1.2), fontSize: `${size}rem`,
+            left: pct(x * w + 0.35), top: pct(y * ht + 0.35),
+            width: pct(w - 0.7), height: pct(ht - 0.7), fontSize: `${size}rem`,
           },
         };
       });
@@ -380,7 +468,7 @@ export function mount(container, options = {}) {
     fishing(s) {
       const items = [
         emoji('sun', '☀️', 88, 11, 2), emoji('tree', '🌳', 8, 18, 2.4),
-        emoji('pet', '🐶', 16, 26, 3), emoji('rod', '🎣', 27, 24, 2.4),
+        emoji('pet', pet.emoji, 16, 26, 3), emoji('rod', '🎣', 27, 24, 2.4),
         emoji('fish1', '🐟', 30 + Math.sin(s.time * 0.9) * 8, 82, 1.8, { opacity: 0.75 }),
         emoji('fish2', '🐠', 72 + Math.cos(s.time * 0.7) * 8, 90, 1.8, { opacity: 0.75 }),
       ];
@@ -404,8 +492,8 @@ export function mount(container, options = {}) {
         emoji('flag', '🏁', 94, 50, 2.6),
         emoji('label-you', 'You', 8, 20, 1.05),
         emoji('label-rival', 'Pip', 8, 54, 1.05),
-        emoji('pet', '🐶', 7 + s.player * 82, 33.5, 3.1, { zIndex: 5 }),
-        emoji('rival', '🐱', 7 + s.rival * 82, 67.5, 3.1),
+        emoji('pet', pet.emoji, 7 + s.player * 82, 33.5, 3.1, { zIndex: 5 }),
+        emoji('rival', pet.rivalEmoji, 7 + s.rival * 82, 67.5, 3.1),
       ];
       if (s.medal) items.push(emoji('medal', s.medal === 'gold' ? '🥇' : s.medal === 'silver' ? '🥈' : '🌈', 50, 14, 3));
       return items;
@@ -433,7 +521,7 @@ export function mount(container, options = {}) {
       const Y = (y) => 92 - (y / 4.6) * 84;
       const items = [
         emoji('sun', '☀️', 8, 9, 1.9),
-        emoji('pet', '🐶', X(0), Y(0.45), 2.8),
+        emoji('pet', pet.emoji, X(0), Y(0.45), 2.8),
         {
           key: 'board', cls: 'play-board',
           style: {
@@ -455,7 +543,7 @@ export function mount(container, options = {}) {
       ];
       if (s.phase === 'ready' && !s.over) {
         hoopTrajectory(vars.angle, vars.power / 100, 16)
-          .filter((p) => p.y >= 0.1)
+          .filter((p) => p.y >= 0.1 && p.x < s.hoop.x - 1.1)
           .forEach((p, i) => items.push(emoji(`dot-${i}`, '•', X(p.x), Y(p.y), 1.5, { opacity: 0.65 })));
         items.push(emoji('ball', '🏀', X(0.35), Y(1), 2.2, { zIndex: 5 }));
       } else if (s.ball) {
@@ -466,7 +554,7 @@ export function mount(container, options = {}) {
     rings(s) {
       const X = (x) => 50 + x * 30;
       const Y = (z) => 84 - z * 15.5;
-      const items = [emoji('pet', '🐶', 50, 96, 2.4)];
+      const items = [emoji('pet', pet.emoji, 50, 96, 2.4)];
       for (const [i, peg] of s.pegs.entries()) {
         items.push({
           key: `peg-${i}`, cls: 'play-peg', text: String(peg.value),
@@ -543,21 +631,24 @@ export function mount(container, options = {}) {
 
   // ----- Actions (buttons / taps / swipes / keys all funnel here) -----
   const ready = () => !!game && !finished && !disposed;
+  const noteInput = () => { vars.inputs = (vars.inputs ?? 0) + 1; };
   const afterAction = () => { render(); if (state()?.over) finish(false); };
 
   const actions = {
     drop() {
       if (!ready()) return;
+      noteInput();
       const r = game.drop();
       if (r === 'perfect') setFeedback('🌟 Perfect drop!', true);
       else if (r === 'placed') setFeedback('🧱 Nice and steady!');
       else if (r === 'wobble') setFeedback('🌀 Wobble! Try again!');
       afterAction();
     },
-    runnerMove(dir) { if (ready() && game.move(dir)) render(); },
-    runnerJump() { if (ready() && game.jump()) render(); },
+    runnerMove(dir) { if (ready()) { noteInput(); if (game.move(dir)) render(); } },
+    runnerJump() { if (ready()) { noteInput(); if (game.jump()) render(); } },
     sliceSegment(x1, y1, x2, y2) {
       if (!ready()) return;
+      noteInput();
       const r = game.slice(x1, y1, x2, y2);
       if (r?.sliced) setFeedback(r.sliced > 1 ? `🍉 Combo! +${r.points}` : `🍉 Sliced! +${r.points}`);
       else if (r?.yucks) setFeedback('🧦 Yuck, a sock!');
@@ -571,6 +662,7 @@ export function mount(container, options = {}) {
     },
     mazeMove(dir) {
       if (!ready()) return;
+      noteInput();
       const r = game.move(dir);
       if (r === 'bump') setFeedback('🧱 Bonk! That way is walled.');
       else if (r === 'step') setFeedback('🐾 Trot trot…');
@@ -588,6 +680,7 @@ export function mount(container, options = {}) {
     },
     matchTap(i) {
       if (!ready()) return;
+      noteInput();
       vars.hintPair = null;
       if (vars.selected == null) { vars.selected = i; setFeedback('👆 Now tap a neighbour to swap!'); render(); return; }
       if (vars.selected === i) { vars.selected = null; render(); return; }
@@ -618,6 +711,7 @@ export function mount(container, options = {}) {
     },
     fishing() {
       if (!ready()) return;
+      noteInput();
       const s = state();
       if (s.phase === 'waiting' || s.phase === 'bite') {
         const r = game.reel();
@@ -631,26 +725,31 @@ export function mount(container, options = {}) {
     },
     raceTap() {
       if (!ready()) return;
+      noteInput();
       if (game.tap() === 'step' && state().taps % 10 === 0) setFeedback('🏃 Go go go!');
       afterAction();
     },
     roll() {
       if (!ready()) return;
+      noteInput();
       if (game.roll(vars.aim / 100, vars.power / 100)) setFeedback('🎳 Rolling…');
       render();
     },
     throwBall() {
       if (!ready()) return;
+      noteInput();
       if (game.throwBall(vars.angle, vars.power / 100)) setFeedback('🏀 Up it goes…');
       render();
     },
     toss() {
       if (!ready()) return;
+      noteInput();
       if (game.toss(vars.aim / 100, vars.power / 100)) setFeedback('⭕ Flying…');
       render();
     },
     pop(id) {
       if (!ready()) return;
+      noteInput();
       const before = state().target.id;
       const r = game.pop(id);
       if (r === 'pop') {
@@ -953,6 +1052,10 @@ export function mount(container, options = {}) {
     const dt = lastTs == null ? 0.016 : clamp((ts - lastTs) / 1000, 0, 0.05);
     lastTs = ts;
     handleEvents(game.update(dt));
+    if (meta.id === 'runner' && !vars.inputs && !vars.idlePrompted && state().time > 4) {
+      vars.idlePrompted = true;
+      setFeedback(`👆 Swipe or tap Jump to help ${pet.name}!`, true);
+    }
     render();
     if (state().over) { finish(false); return; }
     raf = rafFn(frame);
@@ -972,9 +1075,10 @@ export function mount(container, options = {}) {
     meta = entry;
     game = entry.create({ age: options.age, seed: options.seed, difficulty: options.difficulty });
     vars = {
-      aim: 0, angle: 50, selected: null, hintPair: null, hintCell: null,
-      hintUntil: 0, wobbleId: null, wobbleUntil: 0, endReason: null,
-      power: id === 'bowling' ? 65 : 55,
+      aim: 0, angle: HOOP_DEFAULT_AIM.angle, selected: null, hintPair: null,
+      hintCell: null, hintUntil: 0, wobbleId: null, wobbleUntil: 0,
+      endReason: null, inputs: 0, idlePrompted: false,
+      power: id === 'bowling' ? 65 : id === 'hoops' ? HOOP_DEFAULT_AIM.power : 55,
     };
     finished = false;
     controlsKey = '';
@@ -988,9 +1092,13 @@ export function mount(container, options = {}) {
     titleEl.textContent = `${entry.icon} ${entry.title}`;
     stage.className = `play-stage play-stage--${entry.id}`;
     stage.setAttribute('aria-label', `${entry.title}. ${META[entry.id].how}`);
-    setFeedback(META[entry.id].how, true);
+    setFeedback(entry.id === 'maze'
+      ? `Help ${pet.name} find the cheese!` : META[entry.id].how, true);
     render();
     startLoop();
+    if (typeof root.scrollIntoView === 'function') {
+      root.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
     titleEl.focus?.();
     return true;
   }
@@ -1016,13 +1124,16 @@ export function mount(container, options = {}) {
     render(); // final scene + score before the loop stops
     stopLoop();
     const s = state();
-    const stars = starsFor(meta.id, s);
-    bestStars[meta.id] = Math.max(bestStars[meta.id] ?? 0, stars);
+    const stars = earnedStarsFor(meta.id, s,
+      { finishedEarly: !!early, inputs: vars.inputs ?? 0 });
+    if (stars > 0) bestStars[meta.id] = Math.max(bestStars[meta.id] ?? 0, stars);
     const praise = PRAISE[Math.floor(Math.random() * PRAISE.length)];
     const lead = vars.endReason === 'time' ? "⏰ Time's up! " : '';
     const medal = meta.id === 'race' && s.medal
       ? ` You won a ${s.medal === 'rainbow' ? 'rainbow' : s.medal} medal!` : '';
-    const message = `${lead}${praise}${medal}`;
+    const message = stars > 0
+      ? `${lead}${praise}${medal}`
+      : `${lead}Good try! Play a little longer to earn stars ⭐`;
     setFeedback(message, true);
     clear(finishEl);
     const starsEl = h('div', 'play-finish-stars', '⭐'.repeat(stars) + '☆'.repeat(3 - stars));
@@ -1038,9 +1149,14 @@ export function mount(container, options = {}) {
     controlsEl.style.display = 'none';
     finishEl.style.display = '';
     again.focus?.();
-    try {
-      onWin({ id: meta.id, title: meta.title, score: s.score, stars, finishedEarly: !!early, state: s });
-    } catch { /* a broken callback must not break the celebration */ }
+    if (stars > 0) {
+      try {
+        onWin({
+          id: meta.id, title: meta.title, score: s.score, stars,
+          finishedEarly: !!early, inputs: vars.inputs ?? 0, state: s,
+        });
+      } catch { /* a broken callback must not break the celebration */ }
+    }
   }
 
   function dispose() {
@@ -1058,6 +1174,9 @@ export function mount(container, options = {}) {
 
   return {
     root, open, back, dispose,
+    get pet() { return pet; },
+    // Chosen pet changed: redraw the open game with the new pet.
+    setPet(next) { pet = petInfoFor({ pet: next }); if (game) render(); return pet; },
     current: () => (game && meta ? { id: meta.id, state: state() } : null),
   };
 }

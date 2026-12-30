@@ -46,6 +46,12 @@
 //                        //   setTimeout, clearTimeout }
 //     greet,             // optional; false = no return greeting on mount
 //     replayOnSelect,    // optional; false = picking a voice doesn't replay
+//     snapshot,          // () => data:/blob: URL or drawable for the
+//                        //   photo booth (see resolveSnapshot)
+//     allowCardSaveShare,// optional; false hides Save/Share (the Android
+//                        //   app ships no filesystem/share plugin, so an
+//                        //   <a download> there would silently do
+//                        //   nothing while claiming "saved")
 //   });
 //   ui.mount(container);            // build + attach; greets once
 //   ui.setPet(pet);                 // new pet (stops any song, and forgets
@@ -166,6 +172,30 @@ const PROMPT_CATEGORY_FOR = {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+// Photo-booth snapshot source. A hero view's snapshot() returns its
+// source-file path (assets/pets/…-idle.webp), but that file does not
+// ship — the artwork is embedded as data URLs in js/hero-art/*.js — so
+// using the path 404s and the card falls back to the emoji portrait.
+// Only data:/blob: strings are usable as-is; anything else (a path, a
+// failed render) falls back to the live hero <img> element the caller
+// passes, whose src is the shipped artwork. Drawable objects (canvas,
+// img) pass through untouched.
+export function resolveSnapshot(shot, fallback = null) {
+  if (typeof shot === 'string') {
+    return shot.startsWith('data:') || shot.startsWith('blob:') ? shot : fallback;
+  }
+  return shot ?? fallback;
+}
+
+// Toddler and Calm both promise "words on screen": captions are part of
+// those modes, not a separate toggle that can silently drop them (a
+// saved toddler/calm profile with captions:false lost its captions).
+function normaliseA11y(next) {
+  const parsed = parseA11y(next);
+  if (parsed.ageMode === 'toddler' || parsed.ageMode === 'calm') parsed.captions = true;
+  return parsed;
+}
+
 export function createFeaturesUI(options = {}) {
   const doc = options.document ?? globalThis.document;
   const sayLine = typeof options.sayLine === 'function' ? options.sayLine : () => {};
@@ -208,6 +238,8 @@ export function createFeaturesUI(options = {}) {
   let lastPhrase = null; // { samples, sampleRate, playFn, at } — in memory only
   let lastPhraseTimer = null; // forgets it LAST_PHRASE_TTL_MS after it was heard
   let replayHandle = null;
+  let replayActive = false; // a replay is sounding: app keeps the mic shut
+  let replaySeq = 0; // invalidates a stopped replay's late onDone
   let root = null;
   let els = {};
   let listeners = [];
@@ -215,10 +247,13 @@ export function createFeaturesUI(options = {}) {
   let stickersOpen = false;
   let presentReward = null; // reward claimed this visit, for the button label
   let song = null; // live sing-along state, see sing()
-  let a11y = parseA11y(options.accessibility ?? storage.getItem(A11Y_STORAGE_KEY));
+  let a11y = normaliseA11y(options.accessibility ?? storage.getItem(A11Y_STORAGE_KEY));
+  const allowCardSaveShare = options.allowCardSaveShare !== false;
+  let sheetListener = null; // More-fun sheet close -> close panels
   let studioOpen = false;
   let selection = sanitiseSelection((() => { try { return JSON.parse(storage.getItem(STUDIO_KEY)); } catch { return null; } })());
   let snapshotImage = null; // drawable of the current pet, or null = emoji portrait
+  const snapshotHooked = new WeakSet(); // hero <img>s with a load redraw hook
   let bedtime = null; // { startedAt, minutes, timer, finished }
   let panelOpen = null; // 'routine' | 'board' | 'playtime' | null (one at a time)
 
@@ -550,9 +585,14 @@ export function createFeaturesUI(options = {}) {
     storage.setItem(EFFECT_KEY, effectId);
     const preset = getVoiceEffect(effectId);
     setStatus(`${preset.emoji} ${preset.label} voice — ${preset.blurb.toLowerCase()}`);
+    // Picking a voice stops whatever is currently talking: the caller
+    // hears 'voice-effect' first and stops the pet's own playback/TTS,
+    // then the replay below (or stopReplay here) stops a replay that
+    // was already sounding instead of talking over it.
     emit({ type: 'voice-effect', effectId });
     renderFx();
     if (replay && lastPhrase) replayPhrase();
+    else stopReplay();
     return effectId;
   }
 
@@ -623,17 +663,28 @@ export function createFeaturesUI(options = {}) {
       emit({ type: 'replay-empty', expired: hadPhrase });
       return false;
     }
-    stopReplay();
+    stopReplay(); // emits replay-end for the previous replay, if any
     const preset = getVoiceEffect(effectId);
+    const seq = ++replaySeq;
+    replayActive = true;
     const onLevel = (level) => { try { getView()?.setMouth(clamp(level, 0, 1)); } catch { /* no view */ } };
-    const onDone = () => { onLevel(0); replayHandle = null; emit({ type: 'replay-end', effectId }); };
+    const onDone = () => {
+      if (seq !== replaySeq || !replayActive) return; // stopped already
+      replayActive = false;
+      replayHandle = null;
+      onLevel(0);
+      emit({ type: 'replay-end', effectId });
+    };
     try {
       if (typeof lastPhrase.playFn === 'function') {
-        replayHandle = lastPhrase.playFn(effectId, preset, { onLevel, onDone }) ?? null;
-        if (replayHandle === false) { replayHandle = null; return false; }
+        const handle = lastPhrase.playFn(effectId, preset, { onLevel, onDone }) ?? null;
+        if (handle === false) { replayActive = false; replayHandle = null; return false; }
+        // onDone may have fired synchronously inside playFn.
+        replayHandle = replayActive ? handle : null;
       } else {
         const ctx = getCtx();
         if (!ctx || !lastPhrase.samples?.length) {
+          replayActive = false;
           setStatus('🎤 Tap your pet first so the sound can start!');
           emit({ type: 'replay', effectId, needsAudio: true });
           return false;
@@ -649,21 +700,33 @@ export function createFeaturesUI(options = {}) {
             type: 'voice-effect-error', effectId, message: String(error?.message ?? error),
           }),
         });
+        if (!replayActive) replayHandle = null; // finished synchronously
       }
     } catch (error) {
       // Never mask a broken replay/effect as success.
       console.error('[talking-pets] replay failed', error);
-      emit({ type: 'replay-error', effectId, message: String(error?.message ?? error) });
+      replayActive = false;
       replayHandle = null;
+      emit({ type: 'replay-error', effectId, message: String(error?.message ?? error) });
       return false;
     }
     emit({ type: 'replay', effectId });
     return true;
   }
 
+  // Stopping a sounding replay ALWAYS emits replay-end (exactly once):
+  // the caller shut the mic on 'replay', so a silent stop — the
+  // two-minute phrase expiry forgetting mid-replay, a voice pick, a
+  // background stopAll — left the pet deaf for good.
   function stopReplay() {
+    if (!replayActive) { replayHandle = null; return false; }
+    replaySeq += 1; // the handle's own onDone must not emit a second end
+    replayActive = false;
     try { replayHandle?.stop?.(); } catch { /* already stopped */ }
     replayHandle = null;
+    try { getView()?.setMouth(0); } catch { /* no view */ }
+    emit({ type: 'replay-end', effectId });
+    return true;
   }
 
   // ---------- Sing-along ----------
@@ -873,14 +936,36 @@ export function createFeaturesUI(options = {}) {
   function refreshSnapshot() {
     snapshotImage = null;
     let source = null;
-    try { source = typeof options.snapshot === 'function' ? options.snapshot() : options.snapshot; } catch { source = null; }
+    try { source = typeof options.snapshot === 'function' ? options.snapshot() : options.snapshot; }
+    catch (error) {
+      console.error('[talking-pets] photo snapshot failed', error);
+      source = null;
+    }
     if (typeof source === 'string' && source) {
       const img = doc.createElement('img');
       img.addEventListener?.('load', () => { snapshotImage = img; drawStudio(); });
+      img.addEventListener?.('error', () => {
+        // Never silently keep the emoji portrait: say the photo failed.
+        console.error('[talking-pets] photo snapshot image failed to load');
+        snapshotImage = null;
+        setStatus('📸 The photo could not be taken on this device.');
+        drawStudio();
+      });
       img.src = source;
       if (img.complete && img.naturalWidth) snapshotImage = img;
     } else if (source && typeof source === 'object') {
-      snapshotImage = source;
+      // A live element (the hero <img> with shipped data-URL artwork):
+      // use it once it has pixels, and redraw when the full-size art
+      // swaps in over the thumbnail it started as.
+      if (source.complete !== false && source.naturalWidth) snapshotImage = source;
+      if (typeof source.addEventListener === 'function' && !snapshotHooked.has(source)) {
+        snapshotHooked.add(source);
+        source.addEventListener('load', () => {
+          if (source.isConnected === false) return; // pet changed since
+          snapshotImage = source;
+          if (studioOpen) drawStudio();
+        });
+      }
     }
     drawStudio();
   }
@@ -927,6 +1012,10 @@ export function createFeaturesUI(options = {}) {
   }
 
   function downloadCard() {
+    if (!allowCardSaveShare) {
+      setStatus('📸 Saving pictures is not available in this app yet.');
+      return false;
+    }
     const filename = cardFilename(pet?.name);
     cardBlob((blob) => {
       const url = blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(blob)
@@ -939,7 +1028,9 @@ export function createFeaturesUI(options = {}) {
       link.click?.();
       link.remove?.();
       if (blob && url.startsWith?.('blob:')) setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setStatus('📸 Picture saved!');
+      // A download click cannot confirm the file landed; do not claim
+      // "saved" for a save we cannot see complete.
+      setStatus('📸 Saving your picture…');
       sound('twinkle');
       emit({ type: 'card-download', filename });
     });
@@ -947,6 +1038,10 @@ export function createFeaturesUI(options = {}) {
   }
 
   function shareCard() {
+    if (!allowCardSaveShare) {
+      setStatus('📸 Sharing pictures is not available in this app yet.');
+      return false;
+    }
     const filename = cardFilename(pet?.name);
     cardBlob((blob) => {
       if (!blob) { setStatus('📸 The picture could not be made on this device.'); return; }
@@ -1012,14 +1107,34 @@ export function createFeaturesUI(options = {}) {
     // Dialog focus: move into the overlay (Wake up gently is the safe
     // landing spot), return to the Bedtime button on close.
     try { els.bedtimeExit?.focus?.(); } catch { /* fake DOM */ }
-    say(`Time to wind down. Breathe slowly with ${pet?.name ?? 'me'}.`);
+    // Announce first, greet second: the caller hushes current speech
+    // and shuts the mic on 'bedtime-start', which used to cut this
+    // greeting off in the same tick it started.
     emit({ type: 'bedtime-start', minutes: bedtime.minutes });
+    say(`Time to wind down. Breathe slowly with ${pet?.name ?? 'me'}.`);
+    // The lullaby auto-starts on open (verified in the 03:xx QA retest;
+    // its absence later was a regression), shortly after the greeting
+    // so speech and singing do not overlap. It is scheduled only after
+    // 'bedtime-start', so the caller has already shut the mic and put
+    // the pet to sleep; 'song-start'/'song-end'/'song-stop' during
+    // bedtime keep the mic shut (app.js inBedtime guard). Wake up
+    // gently or tapping Lullaby first cancels the pending start;
+    // backgrounding skips it. With no AudioContext yet, sing() emits
+    // the quiet needsAudio event and the caller starts audio, then
+    // sings — still bedtime, still mic-shut.
+    const session = bedtime;
+    session.lullabyTimer = setTimeoutFn(() => {
+      session.lullabyTimer = null;
+      if (bedtime !== session || song || doc?.hidden) return;
+      sing(LULLABY_SONG_ID, { quiet: true });
+    }, 1200);
     return true;
   }
 
   function closeBedtime(reason = 'exit') {
     if (!bedtime) return false;
     clearIntervalFn(bedtime.timer);
+    if (bedtime.lullabyTimer) clearTimeoutFn(bedtime.lullabyTimer);
     bedtime = null;
     stopSong('bedtime-exit');
     if (root) delete root.dataset.bedtime;
@@ -1032,7 +1147,7 @@ export function createFeaturesUI(options = {}) {
 
   // ---------- Accessibility ----------
   function setAccessibility(next) {
-    a11y = parseA11y(next);
+    a11y = normaliseA11y(next);
     storage.setItem(A11Y_STORAGE_KEY, serializeA11y(a11y));
     if (root) {
       for (const cls of ['a11y-big-buttons', 'a11y-high-contrast', 'a11y-reduced-motion', 'a11y-captions']) {
@@ -1078,11 +1193,36 @@ export function createFeaturesUI(options = {}) {
     }
     return setPanel(name, opening);
   }
+  // The photo booth is a panel too: opening it shuts the mic and
+  // clears a listening pose (caller hears 'studio-open'), closing it
+  // reopens the mic ('studio-close'). Closing the More fun sheet, an
+  // action/game/sleep, backgrounding or bedtime all close it along
+  // with the big panels — a hidden-but-open panel left the pet deaf.
+  function setStudioOpen(open) {
+    if (studioOpen === open) return studioOpen;
+    studioOpen = open;
+    renderStudio();
+    if (open) {
+      refreshSnapshot();
+      // Bring the card into view: the panel sits below songs/quests in
+      // the sheet, so opening it left only a sliver of the photo
+      // visible and the child had to hunt by scrolling (QA P2, like
+      // board/playtime which already scroll). The sheet's
+      // scroll-padding-top (styles.css) lands it below the sticky
+      // Close header, not underneath it.
+      try { els.studioPanel?.scrollIntoView?.({ block: 'start', behavior: 'auto' }); } catch { /* fake DOM */ }
+      emit({ type: 'studio-open' });
+    } else {
+      emit({ type: 'studio-close' });
+    }
+    return studioOpen;
+  }
   function closePanels() {
     for (const name of Object.keys(PANELS)) {
       if (els[PANELS[name].panel] && !els[PANELS[name].panel].hidden) setPanel(name, false);
     }
     panelOpen = null;
+    setStudioOpen(false);
   }
   const openRoutine = () => togglePanel('routine');
   const openBoard = () => togglePanel('board');
@@ -1181,10 +1321,8 @@ export function createFeaturesUI(options = {}) {
     const more = el('div', 'features-more');
     els.studioToggle = button('features-studio-toggle', '📸 Photo booth', 'Open the photo booth');
     listen(els.studioToggle, 'click', () => {
-      studioOpen = !studioOpen;
       sound('pop');
-      renderStudio();
-      if (studioOpen) refreshSnapshot();
+      setStudioOpen(!studioOpen);
     });
     els.bedtimeToggle = button('features-bedtime-toggle', '🌙 Bedtime', 'Start bedtime mode');
     listen(els.bedtimeToggle, 'click', () => { sound('pop'); openBedtime(); });
@@ -1247,7 +1385,12 @@ export function createFeaturesUI(options = {}) {
     listen(els.studioDownload, 'click', () => downloadCard());
     els.studioShare = button('features-studio-share', '🔒 Share…', 'Share the card (grown-ups only)');
     listen(els.studioShare, 'click', () => shareCard());
-    studioActions.append(els.studioRetake, els.studioDownload, els.studioShare);
+    els.studioNote = el('p', 'features-studio-note',
+      '📸 Saving and sharing pictures is not available in this app yet.');
+    els.studioNote.hidden = allowCardSaveShare;
+    els.studioDownload.hidden = !allowCardSaveShare;
+    els.studioShare.hidden = !allowCardSaveShare;
+    studioActions.append(els.studioRetake, els.studioDownload, els.studioShare, els.studioNote);
     els.studioPanel.append(
       els.studioCanvas,
       heading('Frame'), frames.rowEl,
@@ -1290,6 +1433,8 @@ export function createFeaturesUI(options = {}) {
     els.bedtimeLullaby = button('features-bedtime-lullaby', '🎵 Lullaby', 'Sing a quiet lullaby');
     els.bedtimeLullaby.setAttribute('aria-pressed', 'false');
     listen(els.bedtimeLullaby, 'click', () => {
+      // A manual tap wins over the pending auto-start.
+      if (bedtime?.lullabyTimer) { clearTimeoutFn(bedtime.lullabyTimer); bedtime.lullabyTimer = null; }
       if (song?.schedule.songId === LULLABY_SONG_ID) stopSong('lullaby-tap');
       else sing(LULLABY_SONG_ID, { quiet: true });
     });
@@ -1316,6 +1461,15 @@ export function createFeaturesUI(options = {}) {
     );
     renderKaraoke(null, null);
     setAccessibility(a11y);
+    // Closing the More fun sheet closes every panel inside it (see
+    // features-sheet.js): otherwise the panel stays open behind the
+    // closed sheet with the mic shut and the pet deaf.
+    if (!sheetListener && typeof doc.addEventListener === 'function') {
+      sheetListener = (event) => {
+        if (event?.detail?.open === false) closePanels();
+      };
+      doc.addEventListener('talking-pets:features-sheet', sheetListener);
+    }
     return root;
   }
 
@@ -1329,9 +1483,18 @@ export function createFeaturesUI(options = {}) {
   }
 
   function dispose() {
+    if (sheetListener) {
+      try { doc.removeEventListener?.('talking-pets:features-sheet', sheetListener); }
+      catch { /* fake DOM */ }
+      sheetListener = null;
+    }
     forgetLastPhrase();
     closePanels();
-    if (bedtime) { clearIntervalFn(bedtime.timer); bedtime = null; }
+    if (bedtime) {
+      clearIntervalFn(bedtime.timer);
+      if (bedtime.lullabyTimer) clearTimeoutFn(bedtime.lullabyTimer);
+      bedtime = null;
+    }
     stopSong('dispose');
     stopReplay();
     for (const [node, type, fn] of listeners) {
@@ -1371,7 +1534,8 @@ export function createFeaturesUI(options = {}) {
     showCaption,
     setAccessibility,
     getAccessibility: () => ({ ...a11y }),
-    openStudio() { studioOpen = true; renderStudio(); refreshSnapshot(); return selection; },
+    openStudio() { setStudioOpen(true); return selection; },
+    closeStudio() { return setStudioOpen(false); },
     setCardSelection: setSelection,
     downloadCard,
     shareCard,
@@ -1406,6 +1570,7 @@ export function createFeaturesUI(options = {}) {
         bedtime: Boolean(bedtime),
         panelOpen,
         studioOpen,
+        hasSnapshot: Boolean(snapshotImage),
         cardSelection: { ...selection, stickers: [...selection.stickers] },
       };
     },

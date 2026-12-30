@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFeaturesUI } from '../js/features-ui.js';
+import { createFeaturesUI, resolveSnapshot } from '../js/features-ui.js';
 import { VOICE_EFFECTS } from '../js/effects.js';
 import { SONGS, scheduleSong } from '../js/songs.js';
 import { STORAGE_KEY as PROGRESS_KEY, parseProfile } from '../js/progress.js';
@@ -706,8 +706,8 @@ test('say it again after expiry says the phrase was forgotten', () => {
   clearVoiceLastPhrase();
 });
 
-test('bedtime lullaby sings, toggles off, and reports inside the overlay', () => {
-  const { ui, container, ctx } = setup();
+test('bedtime lullaby auto-starts on open, toggles, reports in overlay', () => {
+  const { ui, container, ctx, timers } = setup();
   ui.mount(container);
   ctx.state = 'suspended';
   let resumes = 0;
@@ -719,29 +719,39 @@ test('bedtime lullaby sings, toggles off, and reports inside the overlay', () =>
   toggle.focus = () => { focused = 'toggle'; };
   ui.openBedtime();
   assert.equal(focused, 'exit', 'dialog focus moves into bedtime');
+  assert.equal(ui.getState().singing, null, 'greeting first, lullaby just after');
+  timers.fireTimeouts(); // pending auto-start (1.2s after open)
   const lullaby = byClass(ui.root, 'features-bedtime-lullaby')[0];
-  lullaby.click();
-  assert.equal(ui.getState().singing, 'twinkle-twinkle', 'lullaby actually sings');
-  assert.equal(resumes, 1, 'suspended audio context resumed in the tap');
+  // Auto-start on open is intended (03:xx QA retest verified it; its
+  // later absence was a regression, QA P2).
+  assert.equal(ui.getState().singing, 'twinkle-twinkle', 'lullaby auto-starts on open');
+  assert.equal(resumes, 1, 'suspended audio context resumed in the opening tap');
   assert.match(lullaby.textContent, /Stop lullaby/);
   assert.equal(lullaby.getAttribute('aria-pressed'), 'true');
   assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /Singing/);
   lullaby.click();
-  assert.equal(ui.getState().singing, null, 'second tap stops the lullaby');
+  assert.equal(ui.getState().singing, null, 'tap stops the lullaby');
   assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /Quiet now/);
+  lullaby.click();
+  assert.equal(ui.getState().singing, 'twinkle-twinkle', 'tap restarts the lullaby');
   ui.closeBedtime();
+  assert.equal(ui.getState().singing, null, 'Wake up gently stops the lullaby');
   assert.equal(focused, 'toggle', 'focus returns to the Bedtime button');
 });
 
 test('lullaby without audio asks for help inside the overlay, keeps quiet flag', () => {
-  const { ui, container, events } = setup({ ctx: null });
+  const { ui, container, events, timers } = setup({ ctx: null });
   ui.mount(container);
   ui.openBedtime();
-  byClass(ui.root, 'features-bedtime-lullaby')[0].click();
+  timers.fireTimeouts(); // auto-start attempt: no audio yet
   assert.equal(ui.getState().singing, null);
   assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /music can start/);
-  assert.deepEqual(events.filter((e) => e.type === 'song'),
-    [{ type: 'song', songId: 'twinkle-twinkle', needsAudio: true, quiet: true }]);
+  byClass(ui.root, 'features-bedtime-lullaby')[0].click(); // manual retry
+  assert.equal(ui.getState().singing, null);
+  assert.deepEqual(events.filter((e) => e.type === 'song'), [
+    { type: 'song', songId: 'twinkle-twinkle', needsAudio: true, quiet: true },
+    { type: 'song', songId: 'twinkle-twinkle', needsAudio: true, quiet: true },
+  ], 'auto-start and retry both ask for audio, quietly');
   ui.closeBedtime();
 });
 
@@ -762,4 +772,237 @@ test('karaoke sits above the song list and words are spaced', () => {
   const karaoke = byClass(ui.root, 'features-karaoke')[0];
   assert.match(karaoke.textContent, /Twinkle twinkle/, 'spaces between lyric words');
   ui.stopSong();
+});
+
+
+// ---------- Builder A regressions (sheet close / bedtime / photo) ----------
+
+test('closing More fun closes panels + photo booth (pet not left deaf)', () => {
+  const docListeners = new Map();
+  const doc = {
+    createElement: (tag) => new FakeElement(tag),
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+    removeEventListener: (type) => docListeners.delete(type),
+  };
+  const { ui, container, events } = setup({ ui: { document: doc } });
+  ui.mount(container);
+  assert.ok(docListeners.has('talking-pets:features-sheet'), 'sheet-close listener wired');
+  ui.openBoard();
+  ui.openStudio();
+  assert.equal(ui.getState().panelOpen, 'board');
+  assert.equal(ui.getState().studioOpen, true);
+  // features-sheet.js announces the close transition on the document.
+  docListeners.get('talking-pets:features-sheet')({ detail: { open: false } });
+  assert.equal(ui.getState().panelOpen, null, 'board panel closed with the sheet');
+  assert.equal(ui.getState().studioOpen, false, 'photo booth closed with the sheet');
+  assert.deepEqual(
+    events.filter((e) => /-(open|close)$/.test(e.type)).map((e) => e.type),
+    ['board-open', 'studio-open', 'board-close', 'studio-close'],
+    'caller hears every close, so it can dispose sub-UIs and reopen the mic',
+  );
+  ui.dispose();
+  assert.equal(docListeners.has('talking-pets:features-sheet'), false, 'listener removed on dispose');
+});
+
+test('replay: 2-minute expiry mid-replay emits replay-end exactly once', () => {
+  clearVoiceLastPhrase();
+  const { ui, container, timers, events } = setup();
+  ui.mount(container);
+  let stops = 0;
+  ui.setLastPhrase(new Float32Array(100).fill(0.1), () => ({ stop() { stops += 1; } }));
+  assert.equal(ui.replay(), true);
+  timers.fireTimeouts(); // phrase forgotten while the replay is sounding
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(stops, 1, 'sounding replay stopped at expiry');
+  assert.equal(events.filter((e) => e.type === 'replay-end').length, 1,
+    'caller told the replay ended, so it can reopen the mic');
+  ui.stopAll();
+  ui.clearLastPhrase();
+  assert.equal(events.filter((e) => e.type === 'replay-end').length, 1, 'no duplicate replay-end');
+  clearVoiceLastPhrase();
+});
+
+test('voice pick while a replay is talking stops it before the new voice', () => {
+  const { ui, container, events } = setup();
+  ui.mount(container);
+  const handles = [];
+  ui.setLastPhrase(null, (effectId) => {
+    const handle = { effectId, stops: 0, stop() { this.stops += 1; } };
+    handles.push(handle);
+    return handle;
+  });
+  ui.selectEffect('robot');
+  assert.deepEqual(handles.map((h) => h.effectId), ['robot']);
+  ui.selectEffect('giant');
+  assert.equal(handles[0].stops, 1, 'current talking stopped on voice pick');
+  assert.deepEqual(handles.map((h) => h.effectId), ['robot', 'giant']);
+  const types = events.map((e) => e.type);
+  assert.ok(types.indexOf('replay-end') < types.lastIndexOf('replay'),
+    'replay-end for the old voice precedes the new replay');
+  ui.stopAll();
+});
+
+test('bedtime: greeting is announced before it is spoken (hush cannot cut it)', () => {
+  const log = [];
+  const { ui, container, timers } = setup({ ui: {
+    onAction: (event) => log.push(`event:${event.type}`),
+    sayLine: (text) => log.push(`say:${text}`),
+  } });
+  ui.mount(container);
+  log.length = 0;
+  ui.openBedtime();
+  timers.fireTimeouts(); // lullaby auto-start
+  const start = log.indexOf('event:bedtime-start');
+  const greeting = log.findIndex((entry) => entry.startsWith('say:Time to wind down'));
+  assert.ok(start !== -1 && greeting !== -1 && start < greeting,
+    `bedtime-start precedes greeting: ${log.join(' | ')}`);
+  const songStart = log.indexOf('event:song-start');
+  assert.ok(songStart > start,
+    `lullaby auto-start follows bedtime-start (mic already shut): ${log.join(' | ')}`);
+  ui.closeBedtime();
+});
+
+test('bedtime: lullaby stop/end keeps bedtime active for the caller guard', () => {
+  const { ui, container, ctx, timers, events } = setup();
+  ui.mount(container);
+  ui.openBedtime();
+  timers.fireTimeouts();
+  assert.equal(ui.getState().singing, 'twinkle-twinkle', 'auto-started on open');
+  byClass(ui.root, 'features-bedtime-lullaby')[0].click(); // stop
+  assert.equal(ui.getState().singing, null);
+  assert.equal(ui.getState().bedtime, true, 'still bedtime after lullaby stop');
+  assert.ok(events.some((e) => e.type === 'song-stop'));
+  // Natural end likewise: bedtime survives the song ending.
+  byClass(ui.root, 'features-bedtime-lullaby')[0].click();
+  const schedule = scheduleSong('twinkle-twinkle', findPet('cat'), ctx.currentTime + 0.15, { countInBeats: 2 });
+  ctx.currentTime = schedule.endTime + 0.1;
+  timers.tickAll();
+  assert.equal(ui.getState().singing, null);
+  assert.equal(ui.getState().bedtime, true, 'still bedtime after lullaby ends');
+  assert.ok(events.some((e) => e.type === 'song-end'));
+  ui.closeBedtime();
+  assert.equal(ui.getState().bedtime, false);
+});
+
+test('photo booth: hero snapshot uses shipped artwork, not the 404 path/emoji', () => {
+  const heroImg = new FakeElement('img');
+  heroImg.complete = true;
+  heroImg.naturalWidth = 571;
+  // hero-pet snapshot() returns assets/pets/kitten-idle.webp (unshipped).
+  assert.equal(resolveSnapshot('assets/pets/kitten-idle.webp', heroImg), heroImg);
+  assert.equal(resolveSnapshot('data:image/png;base64,AAAA', heroImg), 'data:image/png;base64,AAAA');
+  assert.equal(resolveSnapshot('blob:https://example.invalid/x', heroImg), 'blob:https://example.invalid/x');
+  assert.equal(resolveSnapshot(null, heroImg), heroImg);
+  const canvas = new FakeElement('canvas');
+  assert.equal(resolveSnapshot(canvas, heroImg), canvas, 'drawable objects pass through');
+
+  const { ui, container } = setup({ ui: {
+    snapshot: () => resolveSnapshot('assets/pets/kitten-idle.webp', heroImg),
+  } });
+  ui.mount(container);
+  ui.openStudio();
+  assert.equal(ui.getState().hasSnapshot, true, 'card draws the shipped pet, not the emoji');
+  ui.closeStudio();
+});
+
+test('photo booth: data-URL snapshot loads before it is drawn', () => {
+  const created = [];
+  const doc = {
+    createElement: (tag) => { const node = new FakeElement(tag); created.push(node); return node; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const { ui, container } = setup({ ui: {
+    document: doc,
+    snapshot: () => 'data:image/png;base64,AAAA',
+  } });
+  ui.mount(container);
+  ui.openStudio();
+  assert.equal(ui.getState().hasSnapshot, false, 'not drawn before load');
+  const img = created.find((node) => node.tagName === 'IMG');
+  assert.ok(img, 'snapshot image created');
+  for (const fn of img.listeners.get('load') ?? []) fn();
+  assert.equal(ui.getState().hasSnapshot, true, 'drawn once loaded');
+  ui.closeStudio();
+});
+
+test('photo booth: Save/Share hidden where they cannot work (Android, no plugin)', () => {
+  let shareRequests = 0;
+  const { ui, container, events } = setup({ ui: {
+    allowCardSaveShare: false,
+    requestShare: () => { shareRequests += 1; },
+  } });
+  ui.mount(container);
+  ui.openStudio();
+  assert.equal(byClass(ui.root, 'features-studio-download')[0].hidden, true);
+  assert.equal(byClass(ui.root, 'features-studio-share')[0].hidden, true);
+  assert.equal(byClass(ui.root, 'features-studio-note')[0].hidden, false, 'honest note instead');
+  assert.equal(ui.downloadCard(), false, 'no fake save');
+  assert.equal(ui.shareCard(), false, 'no fake share');
+  assert.equal(shareRequests, 0);
+  assert.ok(!events.some((e) => e.type === 'card-download' || e.type === 'share-request'));
+  assert.match(byClass(ui.root, 'features-status')[0].textContent, /not available in this app yet/);
+  ui.closeStudio();
+
+  const web = setup();
+  web.ui.mount(web.container);
+  web.ui.openStudio();
+  assert.equal(byClass(web.ui.root, 'features-studio-download')[0].hidden, false, 'web keeps Save');
+  assert.equal(byClass(web.ui.root, 'features-studio-share')[0].hidden, false, 'web keeps Share');
+  web.ui.closeStudio();
+});
+
+test('captions: Toddler and Calm keep words on screen', () => {
+  const { ui, container } = setup({ ui: {
+    accessibility: { ageMode: 'toddler', captions: false },
+  } });
+  ui.mount(container);
+  assert.equal(ui.getAccessibility().captions, true, 'saved toddler profile keeps captions');
+  ui.showCaption('Hello!');
+  const caption = byClass(ui.root, 'features-caption')[0];
+  assert.equal(caption.hidden, false);
+  assert.match(caption.textContent, /Hello!/);
+  assert.equal(ui.setAccessibility({ ageMode: 'calm', captions: false }).captions, true);
+  ui.showCaption('Sleepy time');
+  assert.equal(caption.hidden, false, 'calm captions stay visible');
+  assert.equal(ui.setAccessibility({ ageMode: 'standard', captions: false }).captions, false,
+    'standard mode may still turn captions off');
+});
+
+test('photo booth: opening scrolls the card into view (QA P2)', () => {
+  const { ui, container } = setup();
+  ui.mount(container);
+  const panel = byClass(ui.root, 'features-studio')[0];
+  const scrolls = [];
+  panel.scrollIntoView = (opts) => scrolls.push(opts);
+  ui.openStudio();
+  assert.deepEqual(scrolls, [{ block: 'start', behavior: 'auto' }],
+    'card brought into view on open, not left below the sheet fold');
+  ui.openStudio(); // already open: no redundant scroll
+  assert.equal(scrolls.length, 1);
+  ui.closeStudio();
+  assert.equal(scrolls.length, 1, 'closing does not scroll');
+  ui.openStudio();
+  assert.equal(scrolls.length, 2, 'reopening scrolls again');
+  ui.closeStudio();
+});
+
+test('bedtime: Wake up / manual tap before auto-start cancels it', () => {
+  const a = setup();
+  a.ui.mount(a.container);
+  a.ui.openBedtime();
+  a.ui.closeBedtime(); // wake before the 1.2s auto-start
+  a.timers.fireTimeouts();
+  assert.equal(a.ui.getState().singing, null, 'no lullaby after waking');
+  assert.ok(!a.events.some((e) => e.type === 'song-start'));
+
+  const b = setup();
+  b.ui.mount(b.container);
+  b.ui.openBedtime();
+  byClass(b.ui.root, 'features-bedtime-lullaby')[0].click(); // manual start wins
+  assert.equal(b.ui.getState().singing, 'twinkle-twinkle');
+  b.timers.fireTimeouts();
+  assert.equal(b.events.filter((e) => e.type === 'song-start').length, 1,
+    'pending auto-start does not restart the song');
+  b.ui.closeBedtime();
 });

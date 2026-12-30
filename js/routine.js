@@ -538,19 +538,28 @@ export function writeRoutineState(storage, state) {
   } catch { /* storage full/blocked: the day still works until close */ }
 }
 
-// Roll a saved state onto today. Yesterday (or any earlier saved day) is
-// tucked into history exactly as it was — celebrated if complete, simply
-// remembered if not. A future-dated save (clock moved) is kept as-is.
+// Roll a saved state onto today. A saved day that is not today — yesterday,
+// or a future date left behind when the clock was set ahead and then
+// corrected — is tucked into history exactly as it was, and today starts
+// fresh: a future-dated save must not leave the child looking at a day
+// that has not happened yet, with everything already done, until that
+// date arrives. History is kept whole, future entries included; if today
+// itself is already in history (the clock visited today, jumped away and
+// came back), its done activities are restored rather than asked for again.
 export function ensureToday(input, now = new Date()) {
   const state = sanitiseRoutineState(input, now);
   const today = routineDateKey(now) ?? state.date;
-  if (state.date >= today) return state;
+  if (state.date === today) return state;
   const history = { ...state.history };
   const doneIds = doneIdsOf(state);
   if (doneIds.length) history[state.date] = historyEntry(doneIds);
+  const keptHistory = sanitiseHistory(history);
+  const done = {};
+  for (const id of keptHistory[today]?.done ?? []) done[id] = 0;
   return {
     ...createRoutineState(now),
-    history: sanitiseHistory(history),
+    done,
+    history: keptHistory,
     updatedAt: timestampValue(now) ?? Date.now(),
   };
 }
@@ -761,8 +770,11 @@ export function streakFor(input, now = new Date()) {
     current += 1;
     cursor = shiftDateKey(cursor, -1);
   }
+  // Future history entries (a clock that ran ahead) are kept, but a day
+  // that has not happened yet does not count towards streaks until it does.
   const completeDays = new Set(
-    Object.entries(state.history).filter(([, e]) => e.complete).map(([k]) => k),
+    Object.entries(state.history)
+      .filter(([k, e]) => e.complete && k <= today).map(([k]) => k),
   );
   if (progressFor(state).complete) completeDays.add(today);
   let best = 0;

@@ -14,7 +14,7 @@ import { createVoice, playSamples, clearLastPhrase as clearVoiceLastPhrase } fro
 // static import: hero-only visits never download it. It loads on demand
 // when a 3D pet is picked (see loadPet3d below).
 import { createHeroPetView, isHeroPet, loadHeroArt, loadHeroBg, petThumb } from './hero-pet.js';
-import { createFeaturesUI } from './features-ui.js';
+import { createFeaturesUI, resolveSnapshot } from './features-ui.js';
 import { mount as mountRoutineUI } from './routine-ui.js';
 import { mount as mountBoardUI } from './board-ui.js';
 import { mount as mountPlaytimeUI } from './playtime-ui.js';
@@ -256,6 +256,9 @@ let settings = readSettings(storage);
 let a11y = parseA11y(safeGet(A11Y_STORAGE_KEY));
 let pendingShare = null; // card blob waiting behind the parental gate
 function applyA11y() {
+  // Toddler/Calm promise words on screen: captions cannot be toggled
+  // away inside those modes (a saved profile could lose them).
+  if (a11y.ageMode === 'toddler' || a11y.ageMode === 'calm') a11y = { ...a11y, captions: true };
   document.body.classList.remove('a11y-big-buttons', 'a11y-high-contrast', 'a11y-reduced-motion', 'a11y-captions');
   document.body.classList.add(...a11yClasses(a11y));
   attempt(() => view?.setReducedMotion(a11y.reducedMotion ? true : null));
@@ -390,6 +393,7 @@ $('change-pet').addEventListener('click', () => {
   delete stage.dataset.combo;
   delete stage.dataset.hint;
   attempt(() => voice?.setEnabled(false));
+  attempt(() => features?.closeBedtime('pet-change'));
   attempt(() => features?.closePanels());
   routineGreeted = false;
   featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
@@ -401,6 +405,9 @@ $('change-pet').addEventListener('click', () => {
   for (const card of $('pet-grid').querySelectorAll('.picked')) card.classList.remove('picked');
   stage.hidden = true;
   picker.hidden = false;
+  // stopAll/close events above may have reopened the mic while the
+  // stage was still visible; the picker must not listen.
+  attempt(() => voice?.setEnabled(false));
 });
 
 // Used when the device cannot draw 3D: a big emoji that still reacts to taps.
@@ -535,10 +542,18 @@ function mountBoardPanel(el) {
   })) ?? null;
 }
 
+// Playtime games draw the chosen pet, so they get its identity (just
+// id/name/kind/emoji — playtime-ui's petInfoFor shape), not the whole
+// pet record with voice and colours.
+const chosenPetInfo = () => (pet
+  ? { id: pet.id, name: pet.name, kind: pet.kind, emoji: pet.emoji }
+  : undefined);
+
 function mountPlaytimePanel(el) {
-  if (playtimeUI) return;
+  if (playtimeUI) { attempt(() => playtimeUI.setPet(chosenPetInfo())); return; }
   const age = a11y.ageMode === 'toddler' ? 3 : a11y.ageMode === 'calm' ? 5 : 6;
   playtimeUI = attempt(() => mountPlaytimeUI(el, {
+    pet: chosenPetInfo(),
     say: sayPanel, age, onWin: (result) => onPanelWin('playtime', result),
   })) ?? null;
 }
@@ -595,9 +610,16 @@ function choosePet(id) {
   if (!features) {
     features = createFeaturesUI({ document, storage, pet, greet: false, ctx: () => ctx, output: () => output,
       accessibility: a11y,
-      // Photo booth snapshot: 3D view renders a frame; hero pets use their
-      // current artwork; otherwise the studio falls back to the emoji.
-      snapshot: () => attempt(() => view?.snapshot?.()) ?? holder.querySelector('.hero-idle') ?? null,
+      // Android app: package.json ships no Capacitor filesystem/share
+      // plugin, so Save/Share cannot work there — hide them rather
+      // than claim a picture was saved when nothing happened.
+      allowCardSaveShare: !window.Capacitor?.isNativePlatform?.(),
+      // Photo booth snapshot: 3D view renders a frame (data URL); a
+      // hero view returns its unshipped source path, so resolveSnapshot
+      // falls back to the live hero <img> (shipped data-URL artwork)
+      // instead of 404ing into the emoji portrait.
+      snapshot: () => resolveSnapshot(
+        attempt(() => view?.snapshot?.()), holder.querySelector('.hero-idle')),
       // Sharing a card always goes through the grown-ups gate first.
       requestShare: (blob, filename) => { pendingShare = { blob, filename }; openGate('share'); },
       sounds: () => sounds, view: () => view, sayLine,
@@ -605,30 +627,67 @@ function choosePet(id) {
       onBoardMount: mountBoardPanel,
       onPlaytimeMount: mountPlaytimePanel,
       onAction: (e) => {
-        if (['routine-open', 'board-open', 'playtime-open'].includes(e.type)) {
+        // Bedtime owns the mic and the pose until Wake up gently: a
+        // lullaby stopping/ending, a replay expiring or a panel closing
+        // underneath it must not reopen the mic or wake the pet up.
+        const inBedtime = () => Boolean(attempt(() => features?.getState().bedtime));
+        const keepBedtime = () => {
+          featuresBusy = true;
+          attempt(() => voice?.setEnabled(false));
+          attempt(() => view?.setState('sleeping', null));
+        };
+        if (['routine-open', 'board-open', 'playtime-open', 'studio-open'].includes(e.type)) {
           panelOpen = e.type.replace('-open', '');
           attempt(() => voice?.setEnabled(false));
           attempt(() => features?.stopSong());
+          // Opening a panel while the pet is mid-listen: clear the
+          // listening pose/state now, not at the 15s watchdog.
+          if (state === 'listening') dispatch('speechDiscard');
           noteActivity();
           clearTimeout(idleTimer); // no boredom quips over a panel
         }
-        else if (['routine-close', 'board-close', 'playtime-close'].includes(e.type)) {
+        else if (['routine-close', 'board-close', 'playtime-close', 'studio-close'].includes(e.type)) {
           const name = e.type.replace('-close', '');
           disposePanelUI(name);
           if (panelOpen === name) panelOpen = null;
-          openMic();
-          scheduleIdle();
+          if (inBedtime()) keepBedtime();
+          else { openMic(); scheduleIdle(); }
         }
-        else if (e.type === 'song-start' || e.type === 'replay') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); if (e.type === 'song-start' && !features.getState().bedtime) { attempt(() => view?.setState('acting', 'dance')); burst('stars'); } }
-        else if (e.type === 'song-end' || e.type === 'song-stop' || e.type === 'replay-end') { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
-        else if (e.type === 'prompt' || e.type === 'present' || e.type === 'greeting') { attempt(() => voice?.setEnabled(false)); openMic(); }
-        else if (e.type === 'song' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); features?.sing(e.songId, { quiet: Boolean(e.quiet) }); });
+        else if (e.type === 'voice-effect') {
+          // Picking a voice stops the current talking (repeat playback
+          // and/or spoken line) before the replay in the new voice.
+          attempt(() => hush());
+          stopMouth();
+          if (playback) {
+            attempt(() => playback.stop());
+            playback = null;
+            attempt(() => sounds?.setDucked(false));
+          }
+          if (state === 'talking') dispatch('done');
+        }
+        // Quiet = the bedtime lullaby (auto-starts on open): if Wake
+        // up gently was tapped while audio was starting, do not start
+        // singing on the stage; in bedtime the mic stays shut.
+        else if (e.type === 'song' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); if (e.quiet && !inBedtime()) return; features?.sing(e.songId, { quiet: Boolean(e.quiet) }); });
+        else if (e.type === 'replay' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); if (ctx) features?.replay(); });
+        else if (e.type === 'song-start' || e.type === 'replay') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); if (e.type === 'song-start' && !inBedtime()) { attempt(() => view?.setState('acting', 'dance')); burst('stars'); } }
+        else if (['song-end', 'song-stop', 'replay-end', 'replay-error', 'replay-empty'].includes(e.type)) {
+          if (inBedtime()) keepBedtime();
+          else { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
+        }
+        else if (e.type === 'prompt' || e.type === 'present' || e.type === 'greeting') {
+          attempt(() => voice?.setEnabled(false));
+          if (inBedtime()) keepBedtime(); else openMic();
+        }
         else if (e.type === 'bedtime-start') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); attempt(() => hush()); attempt(() => view?.setState('sleeping', null)); }
         else if (e.type === 'bedtime-end') { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
-        else if (e.type === 'present' || e.type === 'quest-complete') { throwConfetti(24); burst('hearts'); }
+        else if (e.type === 'quest-complete') { throwConfetti(24); burst('hearts'); }
       } });
     features.mount($('features-bar'));
   } else features.setPet(pet);
+  // A playtime panel normally closes (and is disposed) on pet change,
+  // but if one is still mounted it must redraw with the new pet.
+  attempt(() => playtimeUI?.setPet(chosenPetInfo()));
   const greeting = firstRun
     ? [`Hi! I am ${pet.name}! Talk to me, or tap my tummy!`]
     : GREETINGS.hello;
@@ -777,7 +836,11 @@ $('mic-retry').addEventListener('click', () => {
 // is speaking a line, so the pet never hears and repeats itself.
 function openMic() {
   clearInterval(micTimer);
-  if (document.hidden || stage.hidden) {
+  if (attempt(() => features?.getState().bedtime)) {
+    // Bedtime: mic stays shut until Wake up gently, whatever ended.
+    featuresBusy = true;
+    attempt(() => voice?.setEnabled(false));
+  } else if (document.hidden || stage.hidden) {
     attempt(() => voice?.setEnabled(false));
   } else if (featuresBusy || panelOpen || !micOpen(state)) {
     voice?.setEnabled(false);
@@ -790,6 +853,16 @@ function openMic() {
     voice?.setEnabled(true, MIC_REOPEN_MS);
   }
 }
+
+// Closing the More fun sheet closes the panels inside it and reopens
+// the mic (features-sheet.js announces the transition; features-ui.js
+// closes its panels on the same event).
+document.addEventListener('talking-pets:features-sheet', (e) => {
+  if (e.detail?.open !== false) return;
+  attempt(() => features?.closePanels());
+  openMic(); // no-op shut while bedtime/song/replay owns the mic
+  scheduleIdle();
+});
 
 // ---------- Pet behaviour ----------
 
@@ -1654,17 +1727,36 @@ document.addEventListener('visibilitychange', () => {
     stage.classList.remove('attention', 'bored');
     activePointer = null;
     bathTouch = null;
-    if (!stage.hidden) {
-      if (state !== 'sleeping') enter('idle');
-      else quiet();
-    }
     clearInterval(micTimer);
-    attempt(() => features?.closePanels());
-    featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
-    attempt(() => voice?.setEnabled(false));
+    if (attempt(() => features?.getState().bedtime)) {
+      // Backgrounding during bedtime stops the lullaby but keeps
+      // bedtime itself: mic shut, sleep pose, no idle reset.
+      attempt(() => features?.closePanels());
+      attempt(() => features?.stopAll());
+      forgetPhrase();
+      featuresBusy = true;
+      attempt(() => voice?.setEnabled(false));
+      attempt(() => view?.setState('sleeping', null));
+    } else {
+      if (!stage.hidden) {
+        if (state !== 'sleeping') enter('idle');
+        else quiet();
+      }
+      attempt(() => features?.closePanels());
+      featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
+      attempt(() => voice?.setEnabled(false));
+    }
     attempt(() => ctx?.suspend());
   } else if (!stage.hidden) {
     attempt(() => ctx?.resume());
+    if (attempt(() => features?.getState().bedtime)) {
+      // Back from background still in bedtime: mic stays shut and
+      // the pet stays asleep; the lullaby does not restart itself.
+      featuresBusy = true;
+      attempt(() => voice?.setEnabled(false));
+      attempt(() => view?.setState('sleeping', null));
+      return;
+    }
     noteActivity(); // no boredom quip the instant you come back
     openMic();
     if (state === 'sleeping') attempt(() => sounds?.startSnoring());
@@ -1810,6 +1902,9 @@ function sharePendingCard() {
   const pending = pendingShare;
   pendingShare = null;
   if (!pending) return;
+  // No Capacitor share/filesystem plugin ships in the Android app and
+  // the Share button is hidden there; never fake a download instead.
+  if (window.Capacitor?.isNativePlatform?.()) return;
   const file = attempt(() => new File([pending.blob], pending.filename, { type: 'image/png' }));
   if (file && attempt(() => navigator.canShare?.({ files: [file] }))) {
     attempt(() => navigator.share({ files: [file], title: 'Talking Pets card' }));

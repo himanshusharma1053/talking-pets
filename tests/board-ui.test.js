@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   mount, modeChoicesFor, playerLabel, winVerb, isVerb, diceFace, starsText, trackCells,
   specialMarks, resultText, shouldCallOnWin, turnPrompt, moveMessage,
-  scoreText, cleanPetName,
+  scoreText, cleanPetName, pairFaceInfo, displayFace, specialLegend,
+  shouldIgnoreReactionClick,
 } from '../js/board-ui.js';
 import { BOARD_GAMES, createTicTacToe, createPairMatch } from '../js/board-games.js';
 
@@ -190,4 +191,28 @@ test('grammar: You win / You are, never You wins / You is (QA 30 Dec)', () => {
   assert.doesNotMatch(moveMessage('rock-paper-scissors',
     { event: 'reveal', picks: ['rock', 'paper'], winner: 1 }, petState, 'Milo'),
     /You wins|You is/);
+});
+
+test('pair match cats are distinct: second cat drawn as a named lion', () => {
+  assert.equal(displayFace('🐱'), '🐱');
+  assert.equal(displayFace('😺'), '🦁');
+  assert.notEqual(pairFaceInfo('🐱').label, pairFaceInfo('😺').label);
+  assert.notEqual(pairFaceInfo('🐱').tone, pairFaceInfo('😺').tone);
+  const pairMatch = createPairMatch({ mode: 'solo', pairs: 2 });
+  assert.match(moveMessage('pair-match',
+    { player: 0, event: 'match', face: '😺' }, pairMatch.state, 'Milo'), /🦁/);
+});
+
+test('ladders legend lists every special square in words', () => {
+  const legend = specialLegend('ladders-and-slides');
+  assert.match(legend, /🪜 3→16/);
+  assert.match(legend, /🛝 17→6/);
+  assert.match(specialLegend('pet-race'), /💨/);
+  assert.equal(specialLegend('tic-tac-toe'), '');
+});
+
+test('reaction race: click trailing a pointerdown tap is ignored', () => {
+  assert.equal(shouldIgnoreReactionClick(1000, 1100), true);
+  assert.equal(shouldIgnoreReactionClick(1000, 2000), false);
+  assert.equal(shouldIgnoreReactionClick(null, 1100), false);
 });
