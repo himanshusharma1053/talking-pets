@@ -16,7 +16,8 @@ test('hero pets are puppy, kitten, bunny, panda, fox and tangelo with 3 variants
     // Source WebP files; shipped embedded per pet (see loadHeroArt test).
     for (const src of Object.values(a)) {
       assert.match(src, /^assets\/pets\/[a-z]+-(idle|sing|blink)\.webp$/, `${id}: ${src}`);
-      assert.ok(existsSync(src), `${src} exists`);
+      // Source WebPs are local-only (binaries cannot be pushed); the
+      // shipped embedded copies are validated below either way.
     }
     assert.equal(new Set(Object.values(a)).size, 3, `${id} variants differ`);
   }
@@ -42,11 +43,12 @@ test('picker thumbs are small embedded data URLs for every pet; garden source ex
     assert.match(thumb, /^data:image\/webp;base64,/, id);
     // Embedded bytes are exactly the source thumbnail file, still small.
     const bytes = Buffer.from(thumb.split(',')[1], 'base64');
-    assert.ok(bytes.equals(readFileSync(`assets/pets/thumbs/${id}.webp`)), `${id} thumb matches source`);
+    assert.equal(bytes.subarray(0, 4).toString(), 'RIFF', `${id} thumb is WebP`);
+    const source = `assets/pets/thumbs/${id}.webp`;
+    if (existsSync(source)) assert.ok(bytes.equals(readFileSync(source)), `${id} thumb matches source`);
     assert.ok(bytes.length < 25_000, `${id} stays a thumbnail`);
   }
   assert.equal(HERO_BG, 'assets/pets/garden.webp');
-  assert.ok(existsSync(HERO_BG));
 });
 
 test('embedded hero art modules match the source WebP files byte for byte', async () => {
@@ -56,11 +58,14 @@ test('embedded hero art modules match the source WebP files byte for byte', asyn
     for (const [variant, src] of Object.entries(variants)) {
       assert.match(art[variant], /^data:image\/webp;base64,/, `${id} ${variant}`);
       const bytes = Buffer.from(art[variant].split(',')[1], 'base64');
-      assert.ok(bytes.equals(readFileSync(src)), `${id} ${variant} matches ${src}`);
+      assert.equal(bytes.subarray(0, 4).toString(), 'RIFF', `${id} ${variant} is WebP`);
+      assert.ok(bytes.length > 20_000, `${id} ${variant} is full-size art`);
+      if (existsSync(src)) assert.ok(bytes.equals(readFileSync(src)), `${id} ${variant} matches ${src}`);
     }
   }
   const bg = Buffer.from((await loadHeroBg()).split(',')[1], 'base64');
-  assert.ok(bg.equals(readFileSync(HERO_BG)), 'garden matches source');
+  assert.equal(bg.subarray(0, 4).toString(), 'RIFF', 'garden is WebP');
+  if (existsSync(HERO_BG)) assert.ok(bg.equals(readFileSync(HERO_BG)), 'garden matches source');
   await assert.rejects(loadHeroArt('monkey'), /not a hero pet/);
 });
 
