@@ -7,7 +7,7 @@ The goal: a pet app kids come back to, shipped first as an installable web app (
 - Eight pets: cat, dog, bunny, panda, fox, monkey, penguin, unicorn.
 - Talk-back: the pet repeats what you say in its own voice.
 - Pokes: head, belly, tail, feet, and a dizzy spell after three head pokes.
-- Nine games with scores: boxing, the swing, catch the food, bubble pop, football penalties, piano, hide and seek, Simon says and memory match.
+- Nine games with scores: boxing, the swing, catch the food, bubble pop, football penalties, piano, hide and seek, Copy me and pair match.
 - Free play with no clock: painting the pet, a dress-up wardrobe and bath time.
 - Eight buttons: feed, milk, ball, pie, trampoline, dance, toot, sleep.
 - The pet speaks its reactions aloud; there are no captions to read.
@@ -31,7 +31,7 @@ These turn "press a button and watch" into things kids actually play.
 2. **Difficulty by age.** An easy mode with slower pads and a gentler swing for the youngest.
 3. **Catch the food and bubble pop are built.** Still to add: surprises inside some bubbles.
 5. **Football penalties and piano are built.** Still to add: swiping to shoot, drums, and more tunes.
-7. **Hide and seek and Simon says are built.** Still to add: more hiding places as it gets harder, and more moves (wave, spin, clap).
+7. **Hide and seek and Copy me are built.** Still to add: more hiding places as it gets harder, and more moves (wave, spin, clap).
 
 ## Then: reasons to come back tomorrow
 
@@ -46,7 +46,7 @@ These turn "press a button and watch" into things kids actually play.
 
 ## The look
 
-The pets are built in code from simple shapes. That gets to "nice plush toy" and no further. Characters like the ones in Talking Tom or an animated film are sculpted, textured and rigged by a 3D artist. To get there:
+The pets are built in code from simple shapes. That gets to "nice plush toy" and no further. Characters like the ones in a big-budget animated film are sculpted, textured and rigged by a 3D artist. To get there:
 
 - **Commission** a character artist for one hero pet first (roughly 300 to 1,500 USD for a rigged, animated game character), then the rest once the style is right.
 - **Or license** a ready-made animated animal pack from an asset store, checking the licence allows a published app.

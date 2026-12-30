@@ -1,5 +1,34 @@
 # Publishing Talking Pets on Google Play
 
+## ⛔ Publish gate — read this first
+
+**Do not publish yet.** The realistic hero-pet artwork (`assets/pets/*.webp`
+and the six hero picker thumbnails) is AI-generated imagery whose
+commercial rights are **not yet verified** — no commercial licence is
+claimed, because none has been found. Before any Play Store upload,
+public web release or other commercial use, one of these must happen
+(full detail, provenance and terms position in
+[`ASSETS.md`](ASSETS.md) ("Publish gate" section)):
+
+1. Confirm commercial rights in writing for Muse-app-generated images
+   (from Meta, or a written legal opinion the owner accepts) and record
+   the confirmation, terms version and any AI-generated-content
+   disclosure in `ASSETS.md`; **or**
+2. Regenerate the artwork through the Meta Model API under its
+   commercial/output-ownership terms, recording date, model, prompts,
+   terms URL/version and receipts in `ASSETS.md`; **or**
+3. Replace the artwork with commissioned art (written assignment/licence),
+   a licensed pack whose licence allows a published app, or the in-code
+   3D pets in `js/pet3d.js`.
+
+Until the gate is cleared: do not upload a bundle containing the gated
+art to Play (even to a testing track intended as a release candidate),
+do not use gated art in store screenshots or listing graphics, do not
+describe the images as "licensed", "owned outright" or "cleared" in any
+Play declaration, and do not strip any watermark/Content Seal marking.
+Everything below is the route to take **once the gate is cleared**;
+building and trying the app locally or on your own phones is unaffected.
+
 The Android app is the same web app, packaged with [Capacitor](https://capacitorjs.com) so every file ships inside the app. It works fully offline and does not have the internet permission, so it cannot send anything anywhere.
 
 Steps marked **(you)** need your accounts, money, identity or secret keys and can't be done for you.
@@ -59,7 +88,7 @@ You already have a Play Console account (Still Launcher is published from it), s
 
 ## 5. Host the privacy policy (you)
 
-Play needs a public web address for it. The text is in `privacy.html`; first replace `[CONTACT EMAIL]` with an address parents can write to. Then turn on GitHub Pages for this repository (**Settings → Pages → Deploy from branch → main**) and the policy will be at `https://himanshusharma1053.github.io/talking-pets/privacy.html`. The same page is inside the app under Grown-ups.
+Play needs a public web address for it. The text is in `privacy.html`; it directs parents to the developer contact details on the Play listing (no email address is printed in the policy). Then turn on GitHub Pages for this repository (**Settings → Pages → Deploy from branch → main**) and the policy will be at `https://himanshusharma1053.github.io/talking-pets/privacy.html`. The same page is inside the app under Grown-ups.
 
 ## 6. Store forms for a children's app (you, using these answers)
 
@@ -100,7 +129,7 @@ Play needs a public web address for it. The text is in `privacy.html`; first rep
 > • Talk back: your pet listens and repeats you in its own funny voice
 > • Poke its head, belly, tail and feet — each one does something different
 > • Nine mini-games: boxing, the swing, catch the food, bubbles, football
->   penalties, piano, hide and seek, memory match and copy-me
+>   penalties, piano, hide and seek, pair match and copy-me
 > • Paint your pet any colour, dress it up in hats and glasses, and give it
 >   a bath when it gets muddy
 > • Feed it, bounce it on a trampoline, make it dance — or put it to sleep
@@ -112,8 +141,11 @@ Play needs a public web address for it. The text is in `privacy.html`; first rep
 >   lines and volume can be turned off
 >
 > PRIVATE BY DESIGN
-> The microphone is used only so the pet can repeat what it hears. Sound is
-> held in memory for a few seconds, played back once, and thrown away. It is
+> The microphone is used only so the pet can repeat what it hears. Only the
+> most recent phrase is held in memory, so it can be replayed in silly
+> voices; it is forgotten two minutes after it was heard (replaying does
+> not extend that), and sooner if the microphone is switched off, the pet
+> is changed, or the app goes to the background. It is
 > never saved, never sent anywhere, and never shared. Best scores, outfits
 > and paint colours stay on the device.
 
@@ -130,10 +162,11 @@ passwords, somewhere that is not this repository.
 
 ### Release checklist
 
+- [ ] ⛔ Publish gate at the top of this file cleared and recorded in `ASSETS.md` (hero-art commercial rights confirmed in writing, regenerated via a cleared route, or replaced) — no upload before this
 - [ ] `versionCode` bumped, `versionName` matches `package.json`
 - [ ] CI run green; `talking-pets-play-bundle` artifact present (built only when key secrets are set)
 - [ ] Debug APK tried on two real phones (talk-back, mic deny path, games, Grown-ups gate, rotation, tablet if available)
-- [ ] `[CONTACT EMAIL]` replaced in `privacy.html`; policy hosted at a public URL and that URL entered in Play Console
+- [ ] Policy hosted at a public URL and that URL entered in Play Console; developer contact details on the Play listing are current (the policy points parents there)
 - [ ] Upload keystore created/reused, backed up, four GitHub secrets set
 - [ ] Listing: title, short/full description, icon, feature graphic, phone (+ tablet) screenshots, category, contact email
 - [ ] Forms: target audience/Families, data safety (no collection/sharing), ads (none), content rating, app access (no login)

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { PETS, findPet } from '../js/pets.js';
 import { ACTIONS, REACTIONS, GAMES, GREETINGS, CUES, FREE_PLAY, DIZZY_WINDOW_MS, headPoke, pickLine, scoreLine } from '../js/actions.js';
 
-test('there are eight pets with unique ids and names', () => {
-  assert.equal(PETS.length, 8);
+test('there are nine pets with unique ids and names', () => {
+  assert.equal(PETS.length, 9);
   assert.equal(new Set(PETS.map((p) => p.id)).size, PETS.length);
   assert.equal(new Set(PETS.map((p) => p.name)).size, PETS.length);
 });

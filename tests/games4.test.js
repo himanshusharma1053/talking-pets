@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HIDE, SIMON, createHide, createSimon } from '../js/games.js';
+import { HIDE, COPY_ME, createHide, createCopyMe } from '../js/games.js';
 
 const STEP = 1 / 60;
 
@@ -73,7 +73,7 @@ test('hide: a wrong guess stops wobbling after a moment', () => {
   assert.equal(game.state.wrong, null);
 });
 
-// Let Simon finish showing, returning the moves it showed in order.
+// Let the pet finish showing, returning the moves it showed in order.
 function watch(game) {
   const shown = [];
   for (let t = 0; t < 30 && game.state.phase !== 'copy'; t += STEP) {
@@ -82,57 +82,57 @@ function watch(game) {
   return shown;
 }
 
-test('simon: it shows every move of the sequence, then it is your turn', () => {
-  const game = createSimon(sequence(0, 0.5, 0.9));
+test('copy-me: it shows every move of the sequence, then it is your turn', () => {
+  const game = createCopyMe(sequence(0, 0.5, 0.9));
   assert.equal(game.tap('head'), null); // not your turn yet
   const shown = watch(game);
   assert.deepEqual(shown, game.state.sequence);
-  assert.equal(shown.length, SIMON.startLength);
+  assert.equal(shown.length, COPY_ME.startLength);
   assert.equal(game.state.phase, 'copy');
 });
 
-test('simon: two of the same move in a row are shown as two', () => {
-  const game = createSimon(() => 0); // every move is the head
+test('copy-me: two of the same move in a row are shown as two', () => {
+  const game = createCopyMe(() => 0); // every move is the head
   assert.deepEqual(watch(game), ['head', 'head']);
 });
 
-test('simon: copying the sequence earns a star and the next round is longer', () => {
-  const game = createSimon(sequence(0, 0.5, 0.9));
+test('copy-me: copying the sequence earns a star and the next round is longer', () => {
+  const game = createCopyMe(sequence(0, 0.5, 0.9));
   for (let round = 0; round < 4; round++) {
     const moves = watch(game);
-    assert.equal(moves.length, SIMON.startLength + round);
+    assert.equal(moves.length, COPY_ME.startLength + round);
     moves.forEach((move, i) => assert.equal(game.tap(move), i === moves.length - 1 ? 'round' : 'right'));
     assert.equal(game.state.score, round + 1);
-    run(game, SIMON.rightTime + 0.1);
+    run(game, COPY_ME.rightTime + 0.1);
   }
 });
 
-test('simon: a wrong move costs nothing and the same sequence is shown again', () => {
-  const game = createSimon(sequence(0, 0.5));
+test('copy-me: a wrong move costs nothing and the same sequence is shown again', () => {
+  const game = createCopyMe(sequence(0, 0.5));
   const first = watch(game);
-  const wrong = SIMON.parts.find((part) => part !== first[0]);
+  const wrong = COPY_ME.parts.find((part) => part !== first[0]);
   assert.equal(game.tap(wrong), 'wrong');
   assert.equal(game.tap(first[0]), null); // must watch again first
-  run(game, SIMON.wrongTime + 0.1);
+  run(game, COPY_ME.wrongTime + 0.1);
   assert.deepEqual(watch(game), first);
   assert.equal(game.state.score, 0);
 });
 
-test('simon: only real moves are ever asked for', () => {
-  const game = createSimon(Math.random);
+test('copy-me: only real moves are ever asked for', () => {
+  const game = createCopyMe(Math.random);
   for (let round = 0; round < 8; round++) {
     const moves = watch(game);
-    for (const move of moves) assert.ok(SIMON.parts.includes(move));
+    for (const move of moves) assert.ok(COPY_ME.parts.includes(move));
     moves.forEach((move) => game.tap(move));
-    run(game, SIMON.rightTime + 0.1);
+    run(game, COPY_ME.rightTime + 0.1);
   }
 });
 
-test('hide and simon: each ends once, after its time, and then ignores taps', () => {
+test('hide and copy-me: each ends once, after its time, and then ignores taps', () => {
   const hide = createHide(() => 0);
   assert.equal(run(hide, HIDE.seconds + 2).filter((e) => e === 'end').length, 1);
   assert.equal(hide.guess(hide.state.spot), null);
-  const simon = createSimon(() => 0);
-  assert.equal(run(simon, SIMON.seconds + 2).filter((e) => e === 'end').length, 1);
-  assert.equal(simon.tap('head'), null);
+  const copyMe = createCopyMe(() => 0);
+  assert.equal(run(copyMe, COPY_ME.seconds + 2).filter((e) => e === 'end').length, 1);
+  assert.equal(copyMe.tap('head'), null);
 });

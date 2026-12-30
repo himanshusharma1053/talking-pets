@@ -991,7 +991,7 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   box-shadow: 0 5px 0 -1px #ff7aa8, inset 0 -6px 0 rgb(0 0 0 / 0.06);
 }
 
-/* Memory match: the cards. */
+/* Pair match: the cards. */
 .board {
   grid-template-columns: repeat(var(--columns, 4), minmax(var(--tap), 1fr));
   gap: 8px;
@@ -1567,4 +1567,435 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
 @media (orientation: landscape) and (max-height: 540px) {
   .games { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Realistic hero pets (puppy + kitten sprite rig over garden photo) */
+.hero-stage{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
+.hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 62%;transform:scale(1.06) translateX(calc(var(--hero-look-x,0)*-8px));transition:transform .4s ease-out}
+.hero-shadow{position:absolute;left:50%;bottom:5.5%;width:46%;height:5%;background:radial-gradient(ellipse,rgba(60,35,10,.55),transparent 70%);border-radius:50%}
+.hero-pet{position:absolute;left:50%;bottom:4%;height:88%;aspect-ratio:0.64;transform:translateX(-50%);transform-origin:50% 92%;will-change:transform;filter:drop-shadow(0 10px 14px rgba(80,45,10,.28))}
+.hero-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.hero-sing,.hero-blink{opacity:0}
+.hero-paint{position:absolute;inset:6% 10%;border-radius:48%;mix-blend-mode:multiply;opacity:0;pointer-events:none}
+.hero-outfit{position:absolute;left:50%;transform:translateX(-50%);font-size:clamp(38px,9vmin,72px);pointer-events:none;text-shadow:0 3px 6px rgba(0,0,0,.25)}
+.hero-outfit-head{top:-4%}.hero-outfit-eyes{top:17%;font-size:clamp(30px,7vmin,54px)}.hero-outfit-neck{top:42%}
+.hero-zzz{position:absolute;right:2%;top:8%;font-size:44px;animation:hero-zzz 2s ease-in-out infinite}
+.hero-swing-rig{position:absolute;left:50%;top:0;width:36%;border-left:3px dashed rgba(120,72,20,.75);border-right:3px dashed rgba(120,72,20,.75);border-bottom:9px solid #b5651d;border-radius:0 0 8px 8px;transform-origin:50% 0;pointer-events:none}
+.hero-bush{position:absolute;top:78%;width:34%;height:44%;transform:translate(-50%,-50%);background:radial-gradient(ellipse at 50% 38%,#5da244 0 55%,#3e7a2e 78%,rgba(62,122,46,0) 100%);border-radius:50%;pointer-events:none}
+.hero-goal-frame{position:absolute;border:5px solid rgba(255,255,255,.92);border-bottom:none;border-radius:6px 6px 0 0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px),repeating-linear-gradient(90deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px);box-shadow:0 0 0 2px rgba(60,35,10,.25);pointer-events:none}
+@keyframes hero-zzz{50%{transform:translateY(-10px) scale(1.15)}}
+.hero-burst{position:absolute;left:50%;top:42%;pointer-events:none}
+.hero-burst i{position:absolute;font-style:normal;font-size:26px;animation:hero-burst .95s ease-out forwards}
+@keyframes hero-burst{to{transform:rotate(var(--a)) translateY(calc(var(--d)*-1)) scale(1.3);opacity:0}}
+.pet-card img.hero-thumb{object-fit:contain;height:150px}
+@media (prefers-reduced-motion:reduce){.hero-zzz{animation:none}}
+
+/* Features panel: songs, voice FX, stickers, quests, mood */
+.features-bar{max-height:24dvh;overflow-y:auto;padding:6px 10px;background:rgba(255,248,235,.92);border-top:2px solid rgba(180,120,40,.25)}
+.features-ui{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.features-head,.features-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.features-mood{font-weight:800}.features-stars{margin-left:auto;font-weight:800}
+.features-greeting{margin:0}.features-heading{margin:4px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;opacity:.75}
+.features-needs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.features-need{display:flex;align-items:center;gap:4px}.features-need-label{display:none}
+.features-need-track{flex:1;height:8px;background:#ead9bd;border-radius:99px;overflow:hidden}
+.features-need-fill{display:block;height:100%;background:linear-gradient(90deg,#ffb03a,#ff7ac3);border-radius:99px}
+.features-need.is-low .features-need-fill{background:#ff5d5d}
+.features-present,.features-stickers-toggle,.features-replay,.features-stop-song,.features-fx-chip,.features-song,.features-prompt{border:2px solid rgba(180,120,40,.35);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
+.features-fx,.features-songs,.features-prompts{display:flex;gap:6px;flex-wrap:wrap}
+.features-fx-chip.is-selected,.features-song.is-singing{background:#ffd93d;border-color:#e8a812}
+.features-prompt{border-radius:16px;text-align:left}.features-prompt.is-done{opacity:.55}
+.features-quests{display:flex;gap:6px;flex-wrap:wrap}.features-quest{background:#fff;border-radius:12px;padding:5px 9px}
+.features-quest.is-done{background:#dff5d8}
+.features-stickers{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.features-sticker{text-align:center;background:#fff;border-radius:12px;padding:6px 2px;font-size:11px}
+.features-sticker.is-locked{opacity:.45;filter:grayscale(1)}.features-sticker-icon{display:block;font-size:24px}
+.features-karaoke{font-size:19px;font-weight:800;text-align:center;min-height:26px;margin:0}
+.features-bar.is-open .features-karaoke{position:sticky;top:0;z-index:2;background:#fff8eb;padding:8px 10px;border-radius:14px;box-shadow:0 2px 8px rgb(47 36 64/.12)}
+.features-lyric-word.is-active{background:#ffd93d;border-radius:6px;padding:0 3px}
+.features-status{text-align:center;opacity:.95;font-weight:700;margin:0}
+.features-bar.is-open .features-status{position:sticky;bottom:0;z-index:2;background:#fff8eb;padding:8px 10px;border-radius:14px;box-shadow:0 -2px 8px rgb(47 36 64/.12)}
+.hero-props{position:absolute;inset:0;pointer-events:none;z-index:3}
+.hero-prop{position:absolute;transform:translate(-50%,-50%);font-size:clamp(36px,9vmin,64px);filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}
+.hero-goal{font-size:clamp(70px,18vmin,130px)}
+.stage[data-state="playing"] .features-bar,.stage[data-state="sleeping"] .features-bar{display:none}
+.features-present,.features-stickers-toggle,.features-replay,.features-stop-song,.features-fx-chip,.features-song,.features-prompt{min-height:48px}
+
+/* Photo booth, bedtime, captions, My day/board/playtime panels, accessibility */
+.features-more,.features-studio-row,.features-studio-actions,.features-bedtime-timers,.features-bedtime-actions{display:flex;gap:6px;flex-wrap:wrap}
+.features-studio-toggle,.features-bedtime-toggle,.features-routine-toggle,.features-board-toggle,.features-playtime-toggle,.features-studio-chip,.features-studio-retake,.features-studio-download,.features-studio-share,.features-bedtime-chip,.features-bedtime-lullaby,.features-bedtime-exit{border:2px solid rgba(180,120,40,.35);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-weight:700;cursor:pointer;min-height:48px}
+.features-studio-chip.is-selected,.features-bedtime-chip.is-selected{background:#ffd93d;border-color:#e8a812}
+.features-studio{display:flex;flex-direction:column;gap:6px}
+.features-studio[hidden],.features-routine[hidden],.features-board[hidden],.features-playtime[hidden],.features-caption[hidden]{display:none}
+/* A big panel (My day / board / playtime) gets most of the screen; the pet stays visible above it. */
+.features-bar:has(.features-routine:not([hidden])),.features-bar:has(.features-board:not([hidden])),.features-bar:has(.features-playtime:not([hidden])){max-height:64dvh}
+.features-routine,.features-board,.features-playtime{background:rgba(255,255,255,.65);border-radius:18px;padding:8px}
+.features-studio-canvas{width:min(320px,80vw);height:auto;align-self:center;border-radius:18px;box-shadow:0 6px 18px rgba(60,35,0,.25)}
+.features-routine-note{margin:4px 0;font-weight:700}
+.features-caption{margin:0;text-align:center;font-size:19px;font-weight:800;background:#2f2440;color:#fff;border-radius:14px;padding:8px 12px}
+.features-bedtime{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:#fff3d6;background:radial-gradient(circle at 50% 32%,rgba(255,183,94,.35),transparent 55%),linear-gradient(rgb(43,32,72),rgb(24,18,48));transition:background 1.2s ease}
+.features-bedtime[hidden]{display:none}
+.features-bedtime.is-sleepy{background:linear-gradient(rgb(18,14,40),rgb(10,8,28))}
+.features-bedtime-title{margin:0;font-size:26px}
+.features-bedtime-moon{font-size:96px;line-height:1;transition:transform .25s linear;filter:drop-shadow(0 0 26px rgba(255,214,120,.75))}
+.features-bedtime-breath{margin:0;font-size:22px;font-weight:800;min-height:28px}
+.features-bedtime-timer{margin:0;font-size:18px;font-weight:700;opacity:.9;min-height:22px}
+.features-bedtime-timers,.features-bedtime-actions{justify-content:center}
+.features-bedtime .features-bedtime-chip,.features-bedtime .features-bedtime-lullaby,.features-bedtime .features-bedtime-exit{background:#fff8eb;color:#2f2440}
+.features-bedtime .features-bedtime-chip.is-selected,.features-bedtime .features-bedtime-lullaby.is-singing{background:#ffd93d;border-color:#e8a812;color:#2f2440}
+.features-bedtime-status{margin:0;font-size:17px;font-weight:700;color:#ffe9b8;min-height:22px}
+.features-replay.is-empty{opacity:.65}
+.setting select{font:inherit;font-weight:700;border:2px solid var(--edge,#c9a86a);border-radius:12px;padding:10px;min-height:48px;background:#fff}
+/* Accessibility modes (body classes set from grown-up settings) */
+body.a11y-big-buttons{font-size:19px}
+body.a11y-big-buttons .controls button,body.a11y-big-buttons .chip,body.a11y-big-buttons .gate-keys button{min-height:72px;font-size:1.12em}
+body.a11y-big-buttons .features-ui button{min-height:64px;font-size:17px;padding:12px 16px}
+body.a11y-big-buttons .pet-card{min-height:190px}
+body.a11y-high-contrast{--ink:#000;--ink-soft:#1a1a1a;--edge:#000}
+body.a11y-high-contrast .features-bar{background:#fff;border-top:3px solid #000}
+body.a11y-high-contrast .features-ui button,body.a11y-high-contrast .controls button,body.a11y-high-contrast .chip{border:3px solid #000;background:#fff;color:#000}
+body.a11y-high-contrast .features-studio-chip.is-selected,body.a11y-high-contrast .features-fx-chip.is-selected,body.a11y-high-contrast .features-song.is-singing,body.a11y-high-contrast .features-bedtime-chip.is-selected{background:#ffe600;color:#000;outline:3px solid #000}
+body.a11y-high-contrast button:focus-visible,body.a11y-high-contrast select:focus-visible,body.a11y-high-contrast input:focus-visible{outline:4px solid #005fcc;outline-offset:2px}
+body.a11y-reduced-motion *,body.a11y-reduced-motion *::before,body.a11y-reduced-motion *::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important;scroll-behavior:auto!important}
+@media (prefers-reduced-motion:reduce){.features-bedtime-moon{transition:none}}
+
+/* ---------- Features panel as a sheet behind "More fun" ----------
+   The panel used to sit in flow at max-height:24dvh between the arena and
+   the dock, shrinking the pet (360x640: arena 194px, pet 112x174). It is
+   now an overlay sheet opened from the arena corner, so the arena keeps
+   the full height in every state. While closed, only live output stays
+   visible: captions, karaoke while a song is singing, and the bedtime
+   overlay (all three live inside #features-bar). No transform on the
+   closed bar: a transformed ancestor would become the containing block
+   for the fixed bedtime overlay and shrink it to the bar. */
+.features-toggle{
+  position:absolute;right:10px;bottom:10px;z-index:6;
+  min-height:48px;padding:10px 16px;border:3px solid #fff;border-radius:99px;
+  background:var(--face-gold,#ffd93d);box-shadow:0 5px 0 var(--gold-edge,#d9961c),0 9px 13px rgb(47 36 64/.18);
+  font:inherit;font-weight:900;cursor:pointer;
+}
+.features-toggle:active{transform:translateY(4px);box-shadow:0 1px 0 var(--gold-edge,#d9961c)}
+.stage[data-state="playing"] .features-toggle,
+.stage[data-state="sleeping"] .features-toggle{display:none}
+.features-bar{
+  position:fixed;left:0;right:0;bottom:0;z-index:40;
+  width:100%;max-width:560px;margin-inline:auto;
+  max-height:none;overflow:visible;padding:0;
+  background:transparent;border-top:0;pointer-events:none;
+}
+/* Closed: menu content hidden, live output kept. */
+.features-bar:not(.is-open) .features-ui>*:not(.features-caption):not(.features-bedtime){display:none}
+.features-bar:not(.is-open) .features-sheet-close{display:none}
+.features-bar:not(.is-open) .features-caption{
+  position:fixed;left:12px;right:12px;top:calc(var(--safe-top,0px) + 62px);
+  max-width:536px;margin-inline:auto;pointer-events:none;
+}
+.features-bar:not(.is-open):has(.features-song.is-singing) .features-karaoke{
+  display:block;position:fixed;left:12px;right:12px;top:calc(var(--safe-top,0px) + 118px);
+  max-width:536px;margin-inline:auto;padding:8px 12px;border-radius:14px;
+  background:rgb(255 248 235/.94);pointer-events:none;
+}
+.features-bar .features-bedtime{pointer-events:auto}
+/* Open: bottom sheet (portrait) / side sheet (landscape phones). */
+.features-bar.is-open{
+  max-height:min(74dvh,640px);overflow-y:auto;overscroll-behavior:contain;
+  padding:10px 14px calc(14px + var(--safe-bottom,0px));
+  background:rgba(255,248,235,.98);border-top:3px solid rgba(180,120,40,.35);
+  border-radius:24px 24px 0 0;box-shadow:0 -12px 32px rgb(47 36 64/.28);
+  pointer-events:auto;animation:features-sheet-up .25s ease-out;
+}
+@keyframes features-sheet-up{from{transform:translateY(24px)}}
+.features-sheet-close{
+  position:sticky;top:0;float:right;z-index:3;min-height:48px;
+  border:2px solid rgba(180,120,40,.35);background:#fff;border-radius:99px;
+  padding:7px 14px;font:inherit;font-weight:800;cursor:pointer;
+}
+@media (orientation:landscape) and (max-height:540px){
+  .features-bar{left:auto;right:0;top:0;bottom:0;width:min(430px,58vw);max-width:none;margin:0}
+  .features-bar.is-open{
+    max-height:none;height:100dvh;border-top:0;border-left:3px solid rgba(180,120,40,.35);
+    border-radius:24px 0 0 24px;padding-right:calc(14px + var(--safe-right,0px));
+  }
+  .features-toggle{right:8px;bottom:8px;min-height:48px;padding:8px 14px}
+}
+/* Short screens: compact dock/top so the arena (and pet) stay large.
+   Tap targets stay >=48px; big-buttons mode still wins on specificity. */
+@media (max-height:700px){
+  .top h2{font-size:1.15rem;padding:4px 16px}
+  .controls{margin-top:6px;padding:6px 6px 3px;gap:2px}
+  .games,.actions{gap:4px;padding:2px 1px 5px}
+  .controls button{min-height:48px;padding:4px 1px 3px}
+  .controls button.game{min-height:50px}
+  .games .emoji{font-size:1.25rem}
+  .actions .emoji{font-size:1.05rem}
+}
+body.a11y-high-contrast .features-toggle{border:3px solid #000;background:#ffe600;color:#000}
+body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
+@media (prefers-reduced-motion:reduce){.features-bar.is-open{animation:none}}
+/* Bedtime overlay lives inside the bar: never let stage state hide it. */
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-bedtime:not([hidden])){display:block}
+/* Captions are live output too: Toddler/Calm promise words on screen,
+   so a visible caption exempts the bar from the playing/sleeping hide
+   exactly like bedtime above (captions off = caption stays [hidden],
+   so the bar stays hidden). Only the caption — and bedtime, if it is
+   also up — may show: an open sheet must not cover the game or the
+   nap, so its chrome and menu stay hidden until the state ends. */
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])){
+  display:block;top:auto;height:auto;max-height:none;overflow:visible;
+  padding:0;background:transparent;border:0;box-shadow:none;
+  pointer-events:none;animation:none;transform:none;
+}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-ui>*:not(.features-caption):not(.features-bedtime),
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-sheet-close{display:none}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-caption{
+  display:block;position:fixed;left:12px;right:12px;top:calc(var(--safe-top,0px) + 62px);
+  max-width:536px;margin-inline:auto;pointer-events:none;
+}
+/* Pet fills the arena; landscape header floats over the sky instead of
+   taking a row of the short screen. */
+.hero-pet{height:94%;bottom:2%}
+@media (orientation:landscape) and (max-height:540px){
+  .stage .top{position:absolute;top:max(8px,var(--safe-top,0px));left:14px;right:14px;width:auto;margin:0}
+  .controls{margin-top:4px;padding:4px 8px 2px}
+  .games,.actions{gap:3px;padding:2px 1px 4px}
+}
+.features-bar.is-open{background:#fff8eb}
+@media (orientation:landscape) and (max-height:540px){
+  .hero-pet{transition:left .25s ease-out}
+  .stage:has(.features-bar.is-open) .hero-pet{left:calc(50% - 215px)}
+  .stage:has(.features-bar.is-open) .stage-hint{left:calc(50% - 215px)}
+}
+@media (prefers-reduced-motion:reduce){.hero-pet{transition:none}}
+
+/* ---------- QA2 hero/visual fixes (30 Dec 2026) ----------
+   Talk double-image, hero size consistency, landscape overlap/clipped
+   labels/small pet, confetti spill, copy-me prompt/crop. */
+
+/* Mouth fill: opaque, fur-matched (colours set inline per pet), clipped to
+   the same muzzle ellipse as the sing layer it sits under. */
+.hero-mouth-fill{position:absolute;inset:0;opacity:0;pointer-events:none}
+/* Sing/blink canvases differ a few % from idle (dog/cat): stretch layers to
+   the pet box so face landmarks line up instead of letterboxing offset. */
+.hero-layer{object-fit:fill}
+
+/* Consistent hero size: height capped by arena height AND by width via the
+   pet's own aspect (cqw = arena width), so wide Tangelo is never cropped
+   at the edges, tall Clover stands the same height as everyone, ears clear
+   the hint pill, and copy-me's taller arena can't crop the sides/tail. */
+.arena{container-type:inline-size}
+.hero-pet{
+  --hero-aspect:0.64;
+  height:min(86%,calc(100% - 68px),calc(90cqw / var(--hero-aspect)));
+  aspect-ratio:var(--hero-aspect);
+  bottom:2%;
+}
+
+/* Confetti lives inside the arena now: it can never spill over the dock,
+   buttons or screen edges. */
+.arena .confetti{inset:0;overflow:hidden;border-radius:inherit;z-index:5}
+
+/* Copy-me persistent instruction pill. */
+.hero-copy-prompt{
+  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;
+  max-width:94%;padding:9px 18px;border:3px solid #fff;border-radius:999px;
+  background:rgb(255 255 255/.94);box-shadow:0 5px 0 rgb(47 36 64/.16),var(--lift);
+  font-weight:900;font-size:clamp(.95rem,4.2vw,1.15rem);line-height:1.2;text-align:center;
+  pointer-events:none;
+}
+.hero-copy-prompt span{display:block;color:var(--accent-deep,#d9502f);letter-spacing:.15em}
+
+/* Landscape phones (844x390): side dock instead of a bottom dock eating the
+   height. Arena keeps the full height (pet ~300px, not 233), labels stay
+   visible (never clipped/hidden), name pill + hint no longer overlap. */
+@media (orientation:landscape) and (max-height:540px){
+  .stage{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 300px;
+    grid-template-rows:auto minmax(0,1fr) auto;
+    column-gap:10px;
+  }
+  .stage .top{top:max(8px,var(--safe-top,0px));left:14px;right:324px}
+  .stage .hud{grid-column:1/-1;grid-row:1}
+  .stage .arena{grid-column:1;grid-row:2;min-height:0}
+  .stage[data-state="playing"] .arena{grid-column:1/-1}
+  .stage .board,.stage .palette,.stage .piano,.stage .wardrobe,.stage .tools{
+    grid-column:1/-1;grid-row:3;
+  }
+  .stage .controls{
+    grid-column:2;grid-row:1/-1;
+    flex-direction:column;justify-content:center;
+    max-width:none;margin:0;padding:8px;overflow-y:auto;
+  }
+  .stage .games{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stage .actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stage .controls button,.stage .controls button.game{
+    flex:none;min-width:0;min-height:52px;padding:4px 1px 3px;
+  }
+  .stage .controls .label{display:block;font-size:.62rem;white-space:nowrap}
+  .stage .games .emoji{font-size:1.3rem}
+  .stage .actions .emoji{font-size:1.15rem}
+  /* Hint bottom-left of the arena: clear of the name pill and More fun. */
+  .stage .stage-hint{
+    top:auto;bottom:12px;left:12px;transform:none;
+    animation-name:hint-life-landscape;
+  }
+  .stage:has(.features-bar.is-open) .hero-pet{left:50%}
+  .stage:has(.features-bar.is-open) .stage-hint{left:12px}
+  .stage .mic-notice{
+    position:absolute;left:14px;bottom:12px;z-index:6;
+    width:min(460px,calc(100vw - 360px));margin:0;
+    flex-wrap:wrap;max-height:calc(100dvh - 24px);overflow-y:auto;
+  }
+  .stage .mic-notice.mic-primer span{flex:1 1 100%}
+  .stage .mic-notice.mic-primer .chip{flex:1 1 0;min-width:0;white-space:normal}
+  .hero-pet{height:min(92%,calc(100% - 64px),calc(92cqw / var(--hero-aspect)))}
+}
+@keyframes hint-life-landscape{
+  0%{opacity:0;transform:translateY(16px) scale(.88)}
+  10%,82%{opacity:1;transform:translateY(0) scale(1)}
+  100%{opacity:0;visibility:hidden;transform:translateY(10px) scale(.94)}
+}
+
+/* ---------- QA3 a11y: 48px action targets + mic primer fits ----------
+   Eight actions in one row cannot reach 48px wide on a phone
+   (8x48 + gaps > 390px), so on portrait phones they wrap 4+4. That
+   holds in standard, Big buttons and Toddler (which sets big buttons)
+   alike; big mode previously only grew height, leaving 39px-wide
+   targets. Games stay 6-up (already >=48px at 360px wide). */
+@media (max-width: 560px) {
+  .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .actions button { min-height: 52px; }
+  .actions .label { font-size: 0.68rem; }
+}
+body.a11y-big-buttons .actions .label,
+body.a11y-big-buttons .games .label { font-size: 0.8rem; }
+/* Mic primer: "Allow microphone" was nowrap in a half-width chip and
+   clipped/overlapped "Not now", worst at Toddler font sizes. Let the
+   chips wrap under the explanation, wrap their own text, and keep a
+   >=48px target in every mode and orientation. */
+.mic-notice.mic-primer { flex-wrap: wrap; }
+.mic-notice.mic-primer span { flex: 1 1 100%; }
+.mic-notice.mic-primer .chip {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 52px;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .mic-notice.mic-primer { flex-wrap: wrap; }
+  .mic-notice.mic-primer span { flex: 1 1 100%; }
+}
+/* Big buttons on short screens: 72px rows x4 (games 6+6, actions 4+4)
+   plus the mic primer crushed the arena to 40px at 360x640. 56px rows
+   keep every target >=48px in both dimensions and give the pet back. */
+@media (max-height: 700px) {
+  body.a11y-big-buttons .controls button { min-height: 56px; }
+  body.a11y-big-buttons .top .chip { min-height: 56px; }
+}
+@media (max-width: 560px) {
+  /* Game buttons are ~49px wide here; big labels must not collide. */
+  body.a11y-big-buttons .games .label { font-size: 0.6rem; }
+}
+
+/* ---------- QA board/playtime sheet fit (30 Dec 2026) ----------
+   Small portrait + sideways phones: a board/playtime game must fit the
+   sheet without hunting through songs/quests first. Close gets its own
+   row (it used to float beside/over the first heading), the sheet goes
+   near-full-height in portrait and full-height in landscape (the old
+   64dvh :has() cap outranked the landscape 100dvh rule), and every
+   other sheet section hides while a game panel is open — captions and
+   the bedtime overlay are live output, so they stay. */
+.features-sheet-close{
+  display:block;float:none;clear:both;width:fit-content;
+  margin:0 0 8px auto;
+}
+/* Song lines: nothing empty taking space, and sticky only while a song
+   is actually playing — a stale status must not pin itself over games. */
+.features-karaoke:empty,.features-status:empty{display:none}
+.features-bar.is-open .features-karaoke,
+.features-bar.is-open .features-status{position:static;box-shadow:none}
+.features-bar.is-open:has(.features-song.is-singing) .features-karaoke{
+  position:sticky;top:56px;z-index:2;background:#fff8eb;
+  padding:8px 10px;border-radius:14px;box-shadow:0 2px 8px rgb(47 36 64/.12);
+}
+.features-bar.is-open:has(.features-song.is-singing) .features-status{
+  position:sticky;bottom:0;z-index:2;background:#fff8eb;
+  padding:8px 10px;border-radius:14px;box-shadow:0 -2px 8px rgb(47 36 64/.12);
+}
+.features-bar.is-open:has(.features-board:not([hidden])),
+.features-bar.is-open:has(.features-playtime:not([hidden])){
+  max-height:min(94dvh,760px);
+}
+.features-bar.is-open:has(.features-board:not([hidden])) .features-ui>*:not(.features-board):not(.features-caption):not(.features-bedtime),
+.features-bar.is-open:has(.features-playtime:not([hidden])) .features-ui>*:not(.features-playtime):not(.features-caption):not(.features-bedtime){
+  display:none;
+}
+.features-board,.features-playtime{padding:4px}
+@media (max-width:420px){
+  .features-bar.is-open{padding:8px 10px calc(10px + var(--safe-bottom,0px))}
+  .features-board,.features-playtime{padding:2px}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .features-bar.is-open:has(.features-board:not([hidden])),
+  .features-bar.is-open:has(.features-playtime:not([hidden])){
+    height:100dvh;max-height:100dvh;
+  }
+  .features-sheet-close{margin-bottom:4px}
+}
+
+/* ---------- QA P2/P3 fixes (30 Dec 2026) ----------
+   Photo booth scrolls into view on open (features-ui.js); caption no
+   longer overlaps the hint pill / enlarged back button; the sheet
+   Close sits in an opaque sticky header band instead of floating
+   over chips like "My day" when the sheet is scrolled. */
+
+/* Sticky header band: full-bleed over the sheet padding, opaque, so
+   content slides cleanly underneath. Hidden whenever the sheet is
+   closed or only live output (caption/bedtime) may show. */
+.features-sheet-head{
+  position:sticky;top:-13px;z-index:3; /* cover sheet border+padding: no peek strip above */
+  display:flex;justify-content:flex-end;
+  margin:-10px -14px 8px;padding:10px 14px 8px;
+  background:#fff8eb;
+}
+.features-sheet-head .features-sheet-close{margin:0}
+.features-bar:not(.is-open) .features-sheet-head{display:none}
+.stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-sheet-head{display:none}
+/* Anchored panels (photo booth, board, playtime, karaoke) land below
+   the sticky header, not underneath it. */
+.features-bar.is-open{scroll-padding-top:74px}
+.features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:74px}
+@media (max-width:420px){
+  .features-sheet-head{top:-11px;margin:-8px -10px 6px;padding:8px 10px 6px}
+  .features-bar.is-open{scroll-padding-top:70px}
+  .features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:70px}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .features-sheet-head{
+    top:-10px;
+    margin:-10px calc(-14px - var(--safe-right,0px)) 4px -14px;
+    padding:10px calc(14px + var(--safe-right,0px)) 4px 14px;
+  }
+  .features-bar.is-open{scroll-padding-top:70px}
+  .features-bar.is-open:has(.features-song.is-singing) .features-karaoke{top:70px}
+}
+
+/* Captions are the pet's words on screen: while one is showing, the
+   "Poke me! Talk to me!" hint pill underneath it would be half-
+   covered, so the caption replaces the hint. */
+.stage:has(.features-caption:not([hidden])) .stage-hint{visibility:hidden}
+/* Toddler/Big buttons: the back chip grows to 72px (bottom ~86px in
+   portrait), so the fixed caption drops below it; karaoke drops
+   below the caption in turn. Landscape keeps the compact offsets
+   (top bar floats, hint sits bottom-left, already clear). */
+@media (orientation:portrait){
+  body.a11y-big-buttons .features-bar:not(.is-open) .features-caption,
+  body.a11y-big-buttons .stage:is([data-state="playing"],[data-state="sleeping"]) .features-bar:has(.features-caption:not([hidden])) .features-caption{
+    top:calc(var(--safe-top,0px) + 86px);
+  }
+  body.a11y-big-buttons .features-bar:not(.is-open):has(.features-song.is-singing) .features-karaoke{
+    top:calc(var(--safe-top,0px) + 142px);
+  }
 }
