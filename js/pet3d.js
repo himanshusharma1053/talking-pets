@@ -155,86 +155,14 @@ const GAME_ZOOM = { swing: 1, catch: 0.6, pop: 0.35, penalty: 0.55, hide: 0.6, b
 // Where each part the pet points to in Copy me is: [x, y].
 const PART_AT = { head: [0, 3.2], tummy: [0, 1.25], feet: [0, 0.35] };
 
-// Hat seating overrides per pet (head-local pos/scale), applied in
-// buildPet over the shared defaults. Dumpling (panda) only for now —
-// see the seating note where this is applied.
-export const HAT_SEATS = {
-  panda: {
-    partyhat: { pos: [0.16, 1.7, 0], scale: [1.15, 1.15, 1.15] },
-    crown: { pos: [0, 1.72, 0], scale: [1.25, 1.25, 1.25] },
-    tophat: { pos: [0, 1.74, 0], scale: [1.2, 1.2, 1.2] },
-    cap: { pos: [0, 1.5, 0], scale: [1.12, 1.02, 1.12] },
-    wizard: { pos: [0, 1.7, 0], scale: [1.15, 1.15, 1.15] },
-    flower: { pos: [0.66, 1.6, 0.48], scale: [1.3, 1.3, 1.3] },
-  },
-};
-
 // Cap peak (brim) geometry, cap-group local. PO blocker: the old peak
 // (centre z 0.9, z-radius 0.45, flat) reached z=1.35 at eye height and
 // read as a blue band over the eyes, worst on Dumpling. The peak is now
 // shorter (front z≈1.08), narrower, lifted and tilted up at the front,
 // so its underside stays well above the eye line (head-local y≈0.98)
 // at both the default seat and Dumpling's raised seat.
-export const CAP_PEAK = { pos: [0, 0.1, 0.8], radius: 0.5, scale: [0.88, 0.12, 0.56], tilt: -0.22 };
+export const CAP_PEAK = { pos: [0, 0.06, 0.92], radius: 0.5, scale: [1.15, 0.1, 0.84], tilt: -0.16 };
 export const CAP_SEAT_Y = 1.34; // default cap group height, head-local
-
-// Sculpted paw centres (root space, +x side) and the arm bind each
-// sculpt was skinned in: `bind` is the spec's face.armBind and `out`
-// the per-arm outward delta sculpt.js applySculpt subtracts from it
-// ([left, right]), so the bind rotation of an arm pivot is
-// side * (bind - out[side < 0 ? 0 : 1]). Mirrored from the prim specs
-// (js/sculpt.js, js/sculpt-prims-a.js, js/sculpt-prims-b.js) — pet3d
-// must not import the lazy sculpt chain just to seat the gloves, so
-// keep this table in step if a paw prim or armBind moves.
-export const SCULPT_PAWS = {
-  // Biscuit is quadruped: the "paw" is a front paw on the floor and
-  // the arm pivot is his front-leg shoulder (see buildPet), so the
-  // glove rides the front paw and punches lift the whole front leg.
-  dog: { paw: [0.52, 0.24, 0.55], bind: 0.35, out: [0, 0], pivot: [0.54, 1.6, 0.36] },
-  cat: { paw: [0.48, 1.06, 0.64], bind: 0.18, out: [-0.1, -0.1] },
-  tangelo: { paw: [0.72, 0.88, 0.42], bind: 0.32, out: [0.02, -0.16] },
-  bunny: { paw: [0.3, 1.0, 0.6], bind: 0.3, out: [-0.07, -0.07] },
-  panda: { paw: [0.57, 0.94, 0.58], bind: 0.35, out: [0.17, 0.17] },
-  fox: { paw: [0.29, 1.02, 0.58], bind: 0.14, out: [-0.03, 0.07] },
-};
-// Shoulder pivots in buildPet (torso space = root space).
-const ARM_PIVOT = [0.74, 1.72, 0.05];
-
-// Where a boxing glove must sit in arm-pivot space to ride ON the
-// sculpted paw. The skin moves a paw vertex by
-// R(current) · R(bind)⁻¹ about the pivot; a glove child of the pivot
-// moves by R(current) about it, so glove-local =
-// R(bind)⁻¹ · (paw − pivot) tracks the paw at every pose angle
-// (guard, punch, bounce). The old shared local (0, −0.76, 0) is the
-// built-in model's paw: on a sculpt it floated outboard and behind
-// the real paw (z 0.05 vs the paw's 0.42–0.68), visibly detached.
-// Returns null for a pet with no sculpt paw on record.
-export function gloveLocalPosition(petId, side) {
-  const spec = SCULPT_PAWS[petId];
-  if (!spec || (side !== -1 && side !== 1)) return null;
-  const bindRot = side * (spec.bind - spec.out[side < 0 ? 0 : 1]);
-  const pivot = spec.pivot ?? ARM_PIVOT; // Biscuit's front-leg shoulder differs
-  const rel = [side * spec.paw[0] - side * pivot[0], spec.paw[1] - pivot[1], spec.paw[2] - pivot[2]];
-  const cos = Math.cos(-bindRot);
-  const sin = Math.sin(-bindRot);
-  return [cos * rel[0] - sin * rel[1], sin * rel[0] + cos * rel[1], rel[2]];
-}
-
-// Seat both gloves on the sculpted paws (gloves[0] is the left arm's,
-// as pushed in buildPet). Slightly elongated along the arm so the
-// glove swallows the paw instead of perching on its end.
-function seatGlovesOnSculptPaws(model, petId) {
-  const gloves = model?.P?.gloves ?? [];
-  [-1, 1].forEach((side, i) => {
-    const local = gloveLocalPosition(petId, side);
-    if (!local || !gloves[i]) return;
-    gloves[i].position.set(...local);
-    // blob() bakes the 0.3 radius into scale over a unit sphere, so
-    // the elongation multiplies that radius — setting scale to ~1
-    // would inflate the glove to a 2-unit ball.
-    gloves[i].scale.set(0.3 * 1.05, 0.3 * 1.15, 0.3 * 1.05);
-  });
-}
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
@@ -392,26 +320,21 @@ function buildPet(pet) {
 
   // ----- Body -----
   const feet = group(root, [0, 0, 0], 'feet');
-  // Biscuit (quadruped): this group is his HIND paws, wider than and
-  // behind the front paws (which ride the arm pivots below), matching
-  // the sculpt prims so poke/paint proxies land on the visible paws.
-  const footX = pet.id === 'dog' ? 0.68 : 0.42;
-  const footZ = pet.id === 'dog' ? -1.65 : 0; // added to every foot z below
   sides((s) => {
-    blob(feet, M.feet ?? M.limb, 0.34, [s * footX, 0.2, 0.3 + footZ], [1, 0.6, 1.35]);
-    blob(feet, M.feet ?? M.limb, 0.3, [s * footX, 0.3, 0.12 + footZ], [0.92, 0.72, 1.05]); // ankle mound
+    blob(feet, M.feet ?? M.limb, 0.34, [s * 0.42, 0.2, 0.3], [1, 0.6, 1.35]);
+    blob(feet, M.feet ?? M.limb, 0.3, [s * 0.42, 0.3, 0.12], [0.92, 0.72, 1.05]); // ankle mound
     for (const toe of [-0.17, 0, 0.17]) {
-      blob(feet, M.feet ?? M.limb, 0.115, [s * footX + toe, 0.2, 0.74 - Math.abs(toe) * 0.4 + footZ], [1, 0.92, 1.05]);
+      blob(feet, M.feet ?? M.limb, 0.115, [s * 0.42 + toe, 0.2, 0.74 - Math.abs(toe) * 0.4], [1, 0.92, 1.05]);
       if (pet.id !== 'penguin' && pet.id !== 'unicorn') {
-        blob(feet, M.pad, 0.052, [s * footX + toe, 0.17, 0.85 - Math.abs(toe) * 0.4 + footZ], [1, 0.95, 0.45]); // toe bean
+        blob(feet, M.pad, 0.052, [s * 0.42 + toe, 0.17, 0.85 - Math.abs(toe) * 0.4], [1, 0.95, 0.45]); // toe bean
       }
     }
     if (pet.id !== 'penguin' && pet.id !== 'unicorn') {
-      blob(feet, M.pad, 0.13, [s * footX, 0.16, 0.75 + footZ], [1.15, 0.8, 0.4]); // main pad, peeking at the front
+      blob(feet, M.pad, 0.13, [s * 0.42, 0.16, 0.75], [1.15, 0.8, 0.4]); // main pad, peeking at the front
     }
   });
 
-  const tail = group(root, pet.id === 'dog' ? [0.18, 1.95, -2.1] : [0, 0.75, -0.65], 'tail'); // Biscuit: pivot on the rump
+  const tail = group(root, [0, 0.75, -0.65], 'tail');
   const tube = (points, radius, material = M.fur) => {
     const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
     add(tail, new THREE.Mesh(new THREE.TubeGeometry(curve, 32, radius, 12), material));
@@ -423,10 +346,8 @@ function buildPet(pet) {
     blob(tail, pet.id === 'cat' ? M.dark : M.fur, 0.15, [0.75, 1.48, -0.15]); // Miso dark tip, Tangelo orange
   }
   if (pet.id === 'dog') {
-    // Quadruped tail curving up behind the hindquarters, out to the
-    // pet's left so the tip peeks past the ear from the front.
-    tube([[0, 0, 0], [0.44, 0.67, -0.32], [0.9, 1.13, -0.28]], 0.17);
-    blob(tail, M.belly, 0.18, [0.96, 1.23, -0.24]); // pale tip
+    tube([[0, 0, 0], [0.3, 0.3, -0.35], [0.45, 0.8, -0.35]], 0.14);
+    blob(tail, M.belly, 0.15, [0.46, 0.88, -0.34]); // pale tip
   }
   // Bunny/panda puffs peek out at the pet-left (+x) hip, mirroring the
   // sculpt prims: centred behind the body the tail zone was occluded
@@ -454,25 +375,7 @@ function buildPet(pet) {
   const torso = group(root, [0, 0, 0], 'belly');
   let bellyPatch;
   let chestPatch;
-  if (pet.id === 'dog') {
-    // Quadruped barrel: chest under the head, body running back to
-    // the hips, hind legs planted under the thighs. This is both the
-    // primitive fallback body and the sculpt's tap/paint proxy, so it
-    // mirrors the sculpt prims in js/sculpt.js.
-    blob(torso, M.fur, 0.72, [0, 1.8, 0.02], [1, 0.92, 0.95]); // chest
-    blob(torso, M.fur, 0.72, [0, 1.64, -0.75], [1.02, 0.98, 1.65]); // barrel
-    blob(torso, M.fur, 0.74, [0, 1.7, -1.7], [1.05, 0.98, 0.9]); // hips/rump
-    bellyPatch = blob(torso, M.belly, 0.55, [0, 1.3, 0.32], [0.85, 1.05, 0.8]); // pale chest/belly
-    chestPatch = blob(torso, M.belly, 0.45, [0, 1.72, 0.42], [0.9, 1, 0.7]); // chest bib
-    sides((s) => {
-      blob(torso, M.fur, 0.4, [s * 0.55, 1.62, 0.14], [0.85, 1.1, 1]); // shoulder mounds
-      blob(torso, M.fur, 0.42, [s * 0.64, 1.32, -1.66], [0.85, 1.25, 1.1]); // thighs
-      blob(torso, M.limb, 0.27, [s * 0.68, 0.68, -1.6], [0.95, 2.1, 0.95]); // hind legs
-    });
-    // Throat ruff where the head meets the chest.
-    const ruff = add(torso, new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.2, 18, 40), M.fur), [0, 2.05, 0.1], [Math.PI / 2 - 0.35, 0, 0]);
-    ruff.scale.set(1.05, 0.92, 0.75);
-  } else {
+  {
     const outline = [[0.02, 0.3], [0.5, 0.33], [0.8, 0.62], [0.88, 1.0], [0.8, 1.45], [0.62, 1.85], [0.45, 2.08], [0.02, 2.2]];
     const profile = new THREE.SplineCurve(outline.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(52);
     for (const point of profile) point.x = Math.max(0.01, point.x);
@@ -492,22 +395,6 @@ function buildPet(pet) {
   }
   const gloves = [];
   const [armL, armR] = sides((s) => {
-    if (pet.id === 'dog') {
-      // Front leg on the arm joint: shoulder pivot under the chest,
-      // leg built slanted in pivot space so the idle arm angle
-      // (±0.35 rad, the sculpt bind) stands it vertical with the paw
-      // planted at (±0.52, 0.24, 0.55). Dance/boxing/feed rotate the
-      // same joint, rearing the puppy up on his hind legs.
-      const pivot = group(torso, [s * 0.54, 1.6, 0.36], 'feet');
-      const leg = add(pivot, new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.92, 10, 24), M.limb),
-        [-s * 0.24, -0.66, 0.04], [0, 0, -s * 0.35]);
-      leg.scale.z = 0.95;
-      blob(pivot, M.limb, 0.3, [-s * 0.06, -0.14, 0.02], [1, 1.05, 1]); // shoulder/upper leg
-      blob(pivot, M.belly, 0.29, [-s * 0.49, -1.28, 0.19], [1.05, 0.72, 1.45]); // front paw
-      for (const fx of [-0.16, 0, 0.16]) blob(pivot, M.limb, 0.11, [-s * 0.49 + fx, -1.38, 0.52], [1, 0.9, 1.1]); // toes
-      gloves.push(blob(pivot, M.red, 0.3, [-s * 0.49, -1.28, 0.19])); // boxing glove on the front paw
-      return pivot;
-    }
     const pivot = group(torso, [s * 0.74, 1.72, 0.05]);
     const arm = add(pivot, new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.52, 10, 24), M.limb), [0, -0.42, 0]);
     if (pet.id === 'penguin') arm.scale.z = 0.45; // flippers
@@ -761,9 +648,11 @@ function buildPet(pet) {
 
   const cap = (wardrobe.head.cap = group(head, [0, CAP_SEAT_Y, 0]));
   const denim = matte('#3a86ff');
-  blob(cap, denim, 0.94, [0, 0, 0], [1, 0.58, 1]);
-  blob(cap, denim, CAP_PEAK.radius, CAP_PEAK.pos, CAP_PEAK.scale, [CAP_PEAK.tilt, 0, 0]); // peak, clear of the eyes
-  blob(cap, M.white, 0.07, [0, 0.5, 0]);
+  // Only the top half of a dome: a whole one hung below the peak and
+  // made it read as a slit in a blue band.
+  add(cap, new THREE.Mesh(new THREE.SphereGeometry(0.94, 40, 16, 0, TWO_PI, 0, Math.PI / 2), denim)).scale.y = 0.62;
+  blob(cap, matte('#2f6fe0'), CAP_PEAK.radius, CAP_PEAK.pos, CAP_PEAK.scale, [CAP_PEAK.tilt, 0, 0]); // peak, clear of the eyes
+  blob(cap, M.white, 0.07, [0, 0.58, 0]);
 
   const wizard = (wardrobe.head.wizard = group(head, [0, 1.58, 0]));
   wizard.rotation.z = 0.12;
@@ -780,25 +669,6 @@ function buildPet(pet) {
     blob(flower, matte('#ff7ac3'), 0.15, [Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0], [1, 1, 0.5]);
   }
   blob(flower, yellow, 0.13, [0, 0, 0.06]);
-
-  // Per-pet hat seating. The defaults above fit the built-in head
-  // (crown ≈1.72 head-local, half-width ≈1.03). Dumpling's sculpt head
-  // is wider and taller (skull r 1.14, forehead top ≈1.77 head-local,
-  // round ears at x ±0.94 root), so every hat sank into her crown:
-  // the cap was a blue band across her forehead, the crown only its
-  // tips between her ears, the flower half-buried. Raise each hat to
-  // sit ON that crown (a small sink remains so it reads as worn, not
-  // hovering) and scale it up to her head width. Other pets keep the
-  // defaults until a screenshot says otherwise.
-  const seat = HAT_SEATS[pet.id];
-  if (seat) {
-    for (const [id, { pos, scale }] of Object.entries(seat)) {
-      const item = wardrobe.head[id];
-      if (!item) continue;
-      if (pos) item.position.set(...pos);
-      if (scale) item.scale.set(...scale);
-    }
-  }
 
   // Glasses sit in front of the eyes.
   const shades = (wardrobe.eyes.shades = group(head, [0, 0.98, 0.9]));
@@ -848,34 +718,13 @@ function buildPet(pet) {
   rod(medal, gold, 0.2, 0.05, [0, 1.42, 0.8], FLAT);
   blob(medal, yellow, 0.09, [0, 1.42, 0.83], [1, 1, 0.3]);
 
-  if (pet.id === 'dog') {
-    // Quadruped neck: bow/scarf/beads sit at the throat under the
-    // head, the cape drapes along the back, the medal hangs on the
-    // chest between the front legs. (Hats/shades ride the head joint,
-    // which did not move, so they need no reseating.)
-    bow.position.set(0, 2.02, 0.66);
-    scarf.position.set(0, 2.1, 0.16);
-    scarf.rotation.x = 0.45;
-    beads.position.set(0, 2.02, 0.24);
-    beads.rotation.x = 0.75;
-    cape.children[0].position.set(0, 2.02, -1.0); // drape along the back
-    cape.children[0].scale.set(0.85, 0.42, 1.5);
-    cape.children[1].position.set(0, 2.12, 0.14); // neck ring
-    cape.children[1].rotation.x = Math.PI / 2 - 0.45;
-    cape.children[2].position.set(0, 2.02, 0.72); // clasp at the throat
-    medal.children[0].position.set(-0.17, 1.88, 0.62);
-    medal.children[1].position.set(0.17, 1.88, 0.62);
-    medal.children[2].position.set(0, 1.52, 0.8);
-    medal.children[3].position.set(0, 1.52, 0.83);
-  }
-
   for (const items of Object.values(wardrobe)) for (const item of Object.values(items)) item.visible = false;
 
   // ----- What the pet eats and drinks, held in its right paw -----
   // Built upright for the angle the arm is held at while eating.
   const cylinder = (parent, material, radius, height, pos, rot) =>
     add(parent, new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 20), material), pos, rot);
-  const meal = group(armR, pet.id === 'dog' ? [-0.07, -0.86, 0.39] : [0, -1.02, 0.08]); // dog: front paw lifts it to the mouth
+  const meal = group(armR, [0, -1.02, 0.08]);
   meal.rotation.x = HOLD_ANGLE;
   const fish = (color) => {
     const skin = matte(color);
@@ -931,7 +780,7 @@ function buildPet(pet) {
   const crumbColor = menu[pet.id]();
   const crumbs = Array.from({ length: 6 }, () => blob(root, matte(crumbColor), 0.04, [0, 0, 0]));
 
-  const glass = group(armR, pet.id === 'dog' ? [0.04, -0.95, 0.26] : [0, -1.0, 0.08]);
+  const glass = group(armR, [0, -1.0, 0.08]);
   glass.rotation.x = HOLD_ANGLE;
   glass.scale.setScalar(1.3);
   const tumbler = new THREE.Mesh(
@@ -1012,10 +861,7 @@ function buildPet(pet) {
   // Where the mud is, on the parts that show above the tub.
   const MUDDY = {
     head: [[-0.5, 1.3, 0.66], [0.55, 0.72, 0.74], [0.15, 1.52, 0.56]],
-    // Biscuit's belly spots sit on the chest between the front legs.
-    belly: pet.id === 'dog'
-      ? [[-0.4, 1.88, 0.52], [0.38, 1.56, 0.66], [0, 2.04, 0.46]]
-      : [[-0.4, 1.62, 0.5], [0.38, 1.36, 0.7], [0, 1.82, 0.44]],
+    belly: [[-0.4, 1.62, 0.5], [0.38, 1.36, 0.7], [0, 1.82, 0.44]],
   };
   const bath = {};
   for (const [zone, parent] of [['head', head], ['belly', torso]]) {
@@ -1630,10 +1476,9 @@ function pose(m, v, dt, snap) {
       T.headRy = 0;
       T.headRz = 0.1 + Math.sin(time * 0.5) * 0.02;
       T.headY = deep * -0.015;
-      // Arms droop; Biscuit's front legs stay planted at the bind
-      // angle instead of splaying inward under him.
-      T.armL = m.petId === 'dog' ? -0.35 : -0.14;
-      T.armR = m.petId === 'dog' ? 0.35 : 0.14;
+      // Arms droop.
+      T.armL = -0.14;
+      T.armR = 0.14;
       T.wag = 0.08;
       T.squash = deep * 0.026;
       T.mouth = 0.1 + Math.max(0, deep) * 0.06; // soft sleepy mouth, never flickers shut
@@ -2109,7 +1954,6 @@ function pose(m, v, dt, snap) {
       const using = g.rubbing && g.time - g.rubbing.at < 0.15 ? g.rubbing : null;
       P.tub.visible = true;
       T.y = 0.4; // sitting up in the tub
-      if (m.petId === 'dog') T.z = 0.55; // long quadruped body into the tub
       T.armL = -1.15;
       T.armR = 1.15;
       // Mud shrinks as it is soaped, suds grow, drips hang on until towelled.
@@ -3220,9 +3064,6 @@ function createScene(pet, light, renderer = null, options = {}) {
     } else {
       model = mergeSculptModel(model, sculpt, pet);
     }
-    // Boxing gloves ride the sculpted paws, not the built-in paw spot
-    // they were built at (see gloveLocalPosition).
-    if (model.sculpted) seatGlovesOnSculptPaws(model, pet.id);
   }
   // Soften the material environment (sculpt fur included — its shader is
   // sculpt.js's, but how much white studio light it drinks is the stage's
@@ -3762,7 +3603,14 @@ function buildPetView(container, pet, options, disposers) {
       raycaster.setFromCamera(point, camera);
       model.sculptHandle?.feel?.(raycaster); // hidden primitive shapes feel taps
       let hitSculptBody = false;
+      // The real body answers first; the simple shapes hidden inside it
+      // only catch near misses.
+      let body = null;
+      try { body = model.sculptHandle?.touch?.(raycaster) ?? null; } catch { body = null; }
+      const bodyZone = body && (body.region?.split(':')[0] ?? 'head');
       for (const hit of raycaster.intersectObjects([model.root, model.props], true)) {
+        if (body && hit.object.layers.mask === 2) continue; // hidden shape
+        if (body && hit.distance > body.distance) return bodyZone;
         let zone = null;
         let shown = true;
         for (let item = hit.object; item; item = item.parent) {
@@ -3772,6 +3620,7 @@ function buildPetView(container, pet, options, disposers) {
         }
         if (zone && shown) return zone;
       }
+      if (body) return bodyZone;
       // A sculpt mesh nobody tagged with a zone is still the pet: a tap
       // on it giggles (belly) instead of falling through as a miss.
       return model.sculpted && hitSculptBody ? 'belly' : null;

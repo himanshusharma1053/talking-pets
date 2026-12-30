@@ -1,13 +1,9 @@
-// Sculpt routing (Team B): all six sculpt pets open in the 3D sculpt
-// view, the other three as plain 3D, with the emoji-free neutral
-// placeholder while loading and as the fallback. The Muse-generated
-// pictures/thumbnails are disconnected (rights gate). The flag, the
-// swap, the fallback and the pet3d sculpt hooks
-// are pinned here; the sculpt itself (js/sculpt.js) is Team A's, so its
-// interface is checked, not its geometry.
+// Sculpt routing: the six picture-sheet pets open in the sculpt view, the
+// other three as plain 3D, with a still picture while loading and as the
+// fallback. The bodies themselves are checked in sculpt.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
 import { resolveSculpt, mergeSculptModel, SCULPT_REQUIRED_JOINTS, qualityWindowAverage } from '../js/pet3d.js';
 import { PETS, findPet } from '../js/pets.js';
@@ -25,21 +21,16 @@ test('routing: SCULPT_PETS routes all six sculpt pets to sculpt', () => {
   assert.equal(findPet('dog').name, 'Biscuit');
 });
 
-test('routing: picker paints neutral placeholders, then sculpt-canvas thumbnails', () => {
+test('routing: picker shows shipped stills of the 3D pets, no 3D before a pick', () => {
   assert.match(app, /data-pet="\$\{p\.id\}" data-view="\$\{petViewKind\(p\)\}"/);
-  // First paint: emoji-free neutral silhouette in the pet's fur colour,
-  // no shipped artwork and no WebGL.
-  assert.match(app, /class="pet-thumb pet-thumb-placeholder" aria-hidden="true"><span class="pet-silhouette"><\/span>/);
-  assert.doesNotMatch(app, /hero-art|hero-pet|assets\/pets|petThumb|createHeroPetView/);
-  // Idle time: each card's thumbnail renders from that pet's own
-  // sculpt/3D canvas, one pet per slice, paused while the stage is open.
-  assert.match(app, /function generatePickerThumbs\(\)/);
-  assert.match(app, /pet3d\.renderThumbnails\(\[p\], 240, 300, \{ sculpt: sculptMod \}\)/);
-  assert.match(app, /while \(picker\.hidden\)/);
-  assert.match(app, /img\.className = 'pet-thumb';/);
-  assert.match(app, /placeholder\.replaceWith\(img\)/);
-  assert.match(app, /keeping the neutral placeholders/);
+  assert.match(app, /const stillPicture = \(petToShow\) => `icons\/pets\/\$\{petToShow\.id\}\.webp`;/);
+  assert.match(app, /<img class="pet-thumb" src="\$\{stillPicture\(p\)\}" alt="\$\{p\.kind\}"/);
+  for (const { id } of PETS) {
+    const { size } = statSync(new URL(`../icons/pets/${id}.webp`, import.meta.url));
+    assert.ok(size > 2_000 && size < 60_000, `${id} still is ${size} bytes`);
+  }
   // three.js and the sculpt stay out of the static graph.
+  assert.doesNotMatch(app, /renderThumbnails/);
   assert.doesNotMatch(app, /^import[^;]*pet3d/m);
   assert.doesNotMatch(app, /^import[^;]*sculpt/m);
   assert.match(app, /import\('\.\/pet3d\.js'\)/);
@@ -60,16 +51,12 @@ test('routing: sculpt load is defensive — dynamic import, loadSculpts, catch t
   assert.match(warm, /isSculptPet\(p\)/);
   assert.match(warm, /loadPet3d\(\)/);
   assert.match(warm, /loadSculptModule\(\)/);
-  assert.doesNotMatch(warm, /hero-art|hero-pet|loadHero/);
   assert.match(warm, /requestIdleCallback\(generate/);
   assert.match(warm, /warnOnce/);
   assert.doesNotMatch(warm, /\.catch\(\(\) => \{\}\)/);
-  // Adding an id alone is insufficient until a prim spec exists.
-  assert.match(app, /Adding an id here alone is NOT sufficient/);
-  assert.match(app, /PRIM_SPECS/);
 });
 
-test('routing: neutral placeholder first, swap to sculpt/3D, placeholder restored on failure', () => {
+test('routing: still picture first, swap to sculpt/3D, placeholder restored on failure', () => {
   assert.match(app, /function showPlaceholder\(petToShow\)/);
   assert.match(app, /view = placeholderView\(petToShow\);/);
   assert.match(app, /stage\.dataset\.view = 'placeholder';/);
@@ -88,7 +75,7 @@ test('routing: neutral placeholder first, swap to sculpt/3D, placeholder restore
   // Failure inside createPetView restores the placeholder; failure
   // anywhere reports once and keeps a working pet (no silent catch).
   assert.match(upgrade, /catch \(error\) \{[\s\S]*?showPlaceholder\(petAtPick\);/);
-  assert.match(upgrade, /console\.warn\([\s\S]*?keeping the neutral placeholder pet/);
+  assert.match(upgrade, /console\.warn\([\s\S]*?keeping the still picture/);
   assert.match(upgrade, /stage\.dataset\.view = real\.viewKind/);
 });
 

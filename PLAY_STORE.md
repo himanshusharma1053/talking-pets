@@ -2,30 +2,16 @@
 
 ## ⛔ Publish gate — read this first
 
-**Do not publish yet.** The realistic hero-pet artwork (`assets/pets/*.webp`
-and the six hero picker thumbnails) is AI-generated imagery whose
-commercial rights are **not yet verified** — no commercial licence is
-claimed, because none has been found. Before any Play Store upload,
-public web release or other commercial use, one of these must happen
-(full detail, provenance and terms position in
-[`ASSETS.md`](ASSETS.md) ("Publish gate" section)):
+**Do not publish yet.** The six picture-sheet pets (`models/`,
+`icons/pets/`) contain AI-generated imagery made in Gemini, and their
+rights are **not yet confirmed**. Before any Play Store upload, clear the
+⛔ line at the top of [`ASSETS.md`](ASSETS.md) and record it there: how the
+sheets were made, the terms that applied, and Play's AI-generated content
+declaration.
 
-1. Confirm commercial rights in writing for Muse-app-generated images
-   (from Meta, or a written legal opinion the owner accepts) and record
-   the confirmation, terms version and any AI-generated-content
-   disclosure in `ASSETS.md`; **or**
-2. Regenerate the artwork through the Meta Model API under its
-   commercial/output-ownership terms, recording date, model, prompts,
-   terms URL/version and receipts in `ASSETS.md`; **or**
-3. Replace the artwork with commissioned art (written assignment/licence),
-   a licensed pack whose licence allows a published app, or the in-code
-   3D pets in `js/pet3d.js`.
-
-Until the gate is cleared: do not upload a bundle containing the gated
-art to Play (even to a testing track intended as a release candidate),
-do not use gated art in store screenshots or listing graphics, do not
-describe the images as "licensed", "owned outright" or "cleared" in any
-Play declaration, and do not strip any watermark/Content Seal marking.
+Until then: do not upload the app to Play (even to a testing track
+intended as a release candidate), do not use pictures of these pets in the
+store listing, and do not describe them as "licensed" or "cleared".
 Everything below is the route to take **once the gate is cleared**;
 building and trying the app locally or on your own phones is unaffected.
 
@@ -162,7 +148,7 @@ passwords, somewhere that is not this repository.
 
 ### Release checklist
 
-- [ ] ⛔ Publish gate at the top of this file cleared and recorded in `ASSETS.md` (hero-art commercial rights confirmed in writing, regenerated via a cleared route, or replaced) — no upload before this
+- [ ] ⛔ Publish gate at the top of this file cleared and recorded in `ASSETS.md` (rights to the six picture-sheet pets confirmed) — no upload before this
 - [ ] `versionCode` bumped, `versionName` matches `package.json`
 - [ ] CI run green; `talking-pets-play-bundle` artifact present (built only when key secrets are set)
 - [ ] Debug APK tried on two real phones (talk-back, mic deny path, games, Grown-ups gate, rotation, tablet if available)

@@ -5,17 +5,27 @@ app, carried out 30 December 2026 over the whole working tree (code, assets,
 sounds, songs, fonts, names), excluding `www/` (build output, git-ignored)
 and `.git/` history. This is a practical inventory, not legal advice.
 
-## Gemini turnaround provenance (30 December 2026)
+## The six 3D pets: picture sheets and rights (30 December 2026)
 
-- Owner generated six original turnaround sheets (front/side/back) in
-  Gemini Nano Banana Pro under paid Google AI Pro, from the original
-  prompt recorded in chat (original cute 3D character, no existing
-  cartoon likeness, no text/watermark request): Biscuit cream puppy,
-  Miso grey kitten, Clover white bunny, Dumpling panda, Rusty fox,
-  Tangelo orange kitten. Local-only sources:
-  `assets-src/gemini-turnarounds-2026-12-30/{biscuit,miso,clover,dumpling,rusty,tangelo}.jpg`
-  (git-ignored, not shipped). Sculpts are being redesigned from these
-  references; Muse hero thumbs/fallback are being disconnected.
+- Biscuit, Miso, Clover, Dumpling, Rusty and Tangelo are built from six
+  AI-generated front/side/back sheets that the owner supplied on 30 December
+  2026, made in Gemini: files 93230 (Biscuit), 93231 (Miso), 93232 (Clover),
+  93233 (Dumpling), 93234 (Rusty) and 93235 (Tangelo). They replace the
+  earlier sheets and every earlier pet design.
+- What ships: `models/<id>/` holds a 3D body shaped from the sheet's outlines
+  and a fur picture (`coat.webp`, `lid.webp`, `mouth.webp`) **cut from the
+  sheet itself**, so the app does contain AI-generated imagery.
+  `icons/pets/*.webp` are renders of the finished 3D pets. Made by
+  `tools/pets3d/`. The sheets are not in this repository.
+- The Muse-made pet pictures (`js/hero-art/`, `assets/pets/`) and the 3D pets
+  modelled on them have been removed. They remain in the git history, so
+  their record stays: generated on 30 December 2026 in the Muse app via
+  Muse Image (Meta) from original prompts; no commercial licence is claimed,
+  because none was found in the terms (<https://muse.ai/terms-eu-uk>). Do
+  not bring them back.
+- Not yet confirmed by the owner: the prompts used for these six sheets, and
+  that they were made from words alone and not from the earlier Muse-made
+  pictures or anyone else's character.
 - Owner-reported Gemini terms answer (30 Dec 2026): commercial use
   permitted, Google claims no ownership, no attribution / revenue /
   territory limits, SynthID provenance marking, Play AI-generated
@@ -32,111 +42,24 @@ and `.git/` history. This is a practical inventory, not legal advice.
   https://support.google.com/gemini/answer/17405358?hl=en-GB
   https://ai.google.dev/gemini-api/terms?hl=en (API paid route is
   distinct from consumer subscription)
-- Play gate remains: record subscription receipt/terms version, make
-  Play AI-generated-content declaration, and obtain written Google
-  clarification or legal opinion before claiming unrestricted rights.
-
-## ⛔ Publish gate — generated hero images (read first)
-
-The realistic pet artwork is **AI-generated imagery** and its commercial
-rights are **not yet verified**. Do not publish (Play Store, public web
-release, or any commercial use) until this gate is cleared:
-
-- Files: `assets/pets/*.webp` (19 files: idle/sing/blink for puppy, kitten,
-  bunny, panda, fox, tangelo, plus `garden.webp`) are the local sources;
-  they ship embedded as base64 data URLs in `js/hero-art/*.js` (generated
-  by `scripts/build-hero-art.mjs`, byte-identical, lazy-loaded per picked
-  pet; picker thumbnails in `js/hero-art/thumbs.js`, the six hero ones
-  downscaled from the same gated idle artwork) because the GitHub
-  connector pushes UTF-8 text only. The raw generated
-  sources and generation receipts are in `assets-src/` (local-only, see
-  below).
-- Provenance (recorded 30 December 2026, from the owner): the hero
-  pictures were generated on **30 December 2026 in the Muse app via
-  Muse Image (Meta)**, at the owner's request, from **original prompts**
-  asking for original characters. **No third-party or copyrighted
-  character, logo, likeness, stock photo or downloaded artwork was used
-  as an input** — in particular no Talking Tom / Outfit7 assets or
-  reference images. The raw generated sources and `image_gen` receipts
-  are kept locally in `assets-src/` as evidence; the shipped cutouts
-  were then cut out / recoloured / repaired locally by
-  `scripts/build-hero-assets.py`.
-- Terms position — **no commercial licence is claimed, because none has
-  been found**: the Muse Supplemental Terms of Service
-  (EU/UK/Australia/New Zealand), effective 1 December 2026
-  (<https://muse.ai/terms-eu-uk>), say the user retains ownership of
-  any intellectual-property rights they have in content they create or
-  share with Muse, and grant Meta a licence to operate Muse. They do
-  **not** contain an explicit grant of commercial rights in generated
-  outputs, and "retaining rights you have" does not by itself establish
-  that copyright subsists in an AI-generated image or that publishing it
-  in a commercial app is licensed. Do not describe these images as
-  "licensed", "owned outright" or "cleared" anywhere (store listing,
-  README, Play declarations) unless the gate below is cleared.
-- Different route, not applicable to these files: the **Meta Model API**
-  terms (a separate developer service, not the Muse app) state that the
-  services are intended for commercial use and that, as between Meta and
-  the user, the user owns their inputs and outputs. That does not
-  retroactively cover images generated in the Muse app. (No official
-  Model API terms URL is recorded here because none was verified when
-  this was written; record the exact URL/version relied on if this
-  route is used.)
-- Watermark / provenance marking: the Muse Supplemental Terms prohibit
-  removing, disabling, altering or tampering with any machine-readable
-  marking, watermark or metadata Meta embeds in Muse outputs to identify
-  them as AI-generated (including any Content Seal). **Do not strip
-  such markings** from the source images or derivatives. Note honestly:
-  the local cutout/recolour pipeline re-encodes the images, so whether
-  any embedded marking survives into `assets/pets/*.webp` is unverified
-  — check this as part of clearing the gate, and if a marking was
-  embedded and lost in processing, treat that as a further reason to
-  regenerate through a cleared route rather than ship these files.
-- Play release gate — one of these must happen before publishing:
-  1. **Confirm commercial rights in writing** for Muse-app-generated
-     images (from Meta, or a written legal opinion the owner accepts),
-     and record the confirmation, terms version and any required
-     AI-generated-content disclosure here; the owner then confirms the
-     Play Console declarations (including any AI-generated-content
-     declaration) match it; **or**
-  2. **Regenerate the artwork through the Meta Model API** under its
-     commercial/output-ownership terms (record date, model, prompts,
-     terms URL/version and receipts here, replacing the files above);
-     **or**
-  3. **Replace the artwork** with commissioned art (with a written
-     assignment/licence), a licensed pack whose licence allows a
-     published app, or the in-code 3D pets in `js/pet3d.js`.
-- Until cleared, `assets-src/` and the `preview-heroes*.jpg` composites stay
-  out of the repository (git-ignored), and the hero images should be treated
-  as development-only.
-- **The six sculpt pets are inside this gate, not an escape from it.**
-  Biscuit, Miso, Clover, Dumpling, Rusty and Tangelo (`js/sculpt.js` +
-  `js/sculpt-prims-a.js` / `js/sculpt-prims-b.js`) were each deliberately
-  modelled to copy their hero picture — proportions, palette, markings,
-  face — using the gated images as visual reference. No hero pixels ship
-  in the sculpts, but whether a 3D character that closely tracks a gated
-  image is a derivative work of it is unresolved (see the sculpt row
-  below), so swapping the hero pictures for sculpts does **not** by
-  itself clear a Play release, and sculpt renders stay out of store
-  screenshots until the derivative-work position is confirmed in
-  writing and recorded here. Route 3 above ("in-code 3D pets") means
-  characters designed without copying the gated pictures, unless that
-  confirmation says otherwise.
-
-Everything else in the shipped app is cleared in the tables below,
-except the sculpt row, which is lower-risk but **not cleared**.
+- ⛔ Before a Play release: confirm the point above, record the subscription
+  receipt and terms version, make the Play AI-generated content declaration,
+  and get written clarification or a legal opinion before claiming
+  unrestricted rights. The re-encoded fur pictures may no longer carry the
+  sheets' SynthID/C2PA marking, which is one more reason to declare it.
 
 ## Code
 
 | Item | Origin | Licence / status |
 | --- | --- | --- |
-| App code: `js/*.js`, `index.html`, `styles.css`, `sw.js`, `privacy.html`, `serve.js`, `scripts/*.js`, `scripts/build-hero-assets.py`, `tests/*.js`, `manifest.webmanifest`, `capacitor.config.json` | Written for this project. Audit found no copied snippets, no attribution/"based on" comments, and no imports beyond relative project files, Node built-ins and the vendored three.js below | Owner's own code; no third-party licence. (No `LICENSE` file for the project itself — add one only if open-sourcing is intended; publishing the app does not require it) |
+| App code: `js/*.js`, `index.html`, `styles.css`, `sw.js`, `privacy.html`, `serve.js`, `scripts/*.js`, `tests/*.js`, `manifest.webmanifest`, `capacitor.config.json` | Written for this project. Audit found no copied snippets, no attribution/"based on" comments, and no imports beyond relative project files, Node built-ins and the vendored three.js below | Owner's own code; no third-party licence. (No `LICENSE` file for the project itself — add one only if open-sourcing is intended; publishing the app does not require it) |
 | `vendor/three.module.js`, `vendor/three.core.js`, `vendor/RoomEnvironment.js` (three.js r186) | Vendored copy of three.js | **MIT**, © 2010–2026 three.js authors. Full text in `vendor/LICENSE`, `@license` header retained in each file; `scripts/build-web.js` copies `vendor/` (including `LICENSE`) into `www/`, so the notice ships in the web build and the Android app. `RoomEnvironment.js` notes it is based on the model-viewer project's environment scene; it is distributed as part of three.js under the same MIT licence |
 | `@capacitor/core`, `@capacitor/android`, `@capacitor/cli` 9.2.0 (`package.json` / `package-lock.json`) | npm dependencies; Capacitor runtime is bundled into the Android app, CLI is build-only | **MIT** (per `package-lock.json`). This file is copied into `www/` by `scripts/build-web.js` so the notices travel with the build |
 | AndroidX libraries (`appcompat`, `coordinatorlayout`, `core-splashscreen`) and the Android Gradle plugin / google-services plugin (`android/**/*.gradle`) | Fetched at build time, not stored in the repo | **Apache-2.0** (AndroidX / Android tools). Not redistributed as source in this repo |
 | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar` | Gradle wrapper | **Apache-2.0**; licence header retained in both scripts |
 | `android/` scaffold (manifest, layouts, `MainActivity.java`, example tests, resource XML) | Generated by Capacitor / Android Studio templates, then edited for this app | Template code under the Capacitor **MIT** licence / Apache-2.0 Android templates; the app-specific edits are the owner's. The two leftover default-template launcher vectors (the stock Android robot foreground and teal-grid background, unreferenced by the adaptive icon) were **removed** in this audit so no stock Android artwork ships |
 | Other `package-lock.json` entries (Ionic utils, fs-extra, tar, etc.) | Transitive build-time dependencies of the Capacitor CLI; not shipped in the app | MIT / ISC / BlueOak-1.0.0 / Unlicense / 0BSD / Apache-2.0 per `package-lock.json`; build-only, no app redistribution |
-| Python build script dependencies (Pillow, numpy, scipy) | Used locally by `scripts/build-hero-assets.py`; not shipped | Their own permissive licences; build-only |
+| Python packages and the ISNet cut-out model used by `tools/pets3d/` | Used locally to make `models/`; not shipped | Build-only, not redistributed |
 
 ## Sounds
 
@@ -183,10 +106,8 @@ from the note data. Each song also carries a `rights` record in code.
 | `icons/icon-180/192/512.png`, `assets/icon-only.png`, `assets/icon-foreground.png`, `assets/icon-background.png`, `assets/splash.png`, `assets/splash-dark.png` | Raster renders/composites of the same original cat-face artwork as `icon.svg` (identical geometry/colours) | Owner's own artwork; safe as app/store icon |
 | `android/app/src/main/res/mipmap-*/ic_launcher*.png` (24), `drawable*/splash.png` (26) | Generated from `assets/` by `@capacitor/assets` | Derivatives of the owner's artwork above |
 | 3D pets, rooms, props, wardrobe (`js/pet3d.js`) | Built in code from three.js primitives and canvas-drawn textures; no model/texture files | Owner's own code/artwork |
-| Sculpted pets — all six (`js/sculpt.js` `PRIM_SPECS`; Biscuit inline, Dumpling/Clover in `js/sculpt-prims-a.js`, Tangelo/Miso/Rusty in `js/sculpt-prims-b.js`; design specs/budget in `js/sculpt-specs.js`; QA in `tools/sculpt-preview.html`, `tools/sculpt-render.mjs`) | Seamless skinned meshes generated at runtime in code from signed-distance prim specs authored for this project (ellipsoids/capsules, fur-shell shader, one shared canvas iris texture); no model/image files ship. **Each sculpt deliberately copies its gated hero picture** (proportions, palette, markings, face) — the hero images were the visual reference for all six, not just Biscuit. Provenance record: an earlier Biscuit sculpt existed on PR #4 (branch `claude/project-thread-vqfcpi`) as a ~757KB `models/biscuit.glb` binary plus code; the GLB binary and its loader were **not** used or shipped, and the geometry was re-authored procedurally — but the fur-shell shader, glossy layered eyes/lids/glints, proxy-layer tap trick, paint-region raycast and coat thinning were **ported/adapted from that PR #4 code**. Who authored the PR #4 code/GLB and under what licence, and whether sculpts closely tracking the gated hero images are derivative works, are **not independently verified** in this inventory | Project code, lower-risk than the gated hero art (no generated-image pixels embedded or traced), but **not cleared and inside the publish gate above**: do not claim the sculpts sit outside it, do not treat them as a Play-release route around it, and do not use sculpt renders in store screenshots, until the owner confirms the PR #4 authorship/licence and the derivative-work position in writing and records that confirmation here |
-| 2D scenes, cards, stickers, photo-booth frames (`styles.css`, `js/studio.js`, `js/progress.js`, `js/hero-pet.js` props) | CSS shapes, gradients and system emoji | Owner's own; see emoji note above |
-| `assets/pets/*.webp` (19) + hero picker thumbs `assets/pets/thumbs/{cat,dog,bunny,panda,fox,tangelo}.webp` | AI-generated, locally cut out/repaired/downscaled | ⛔ **Gate above — commercial rights unverified; do not publish until cleared** |
-| 3D picker thumbs `assets/pets/thumbs/{monkey,penguin,unicorn}.webp` | Renders of the code-built 3D pets (`js/pet3d.js` renderThumbnails, headless Chromium, 30 Dec 2026) | Owner's own code/artwork |
+| Picture-sheet pets — all six (`models/`, `js/sculpt.js`, `icons/pets/`) | Bodies and fur pictures made from the owner's Gemini sheets by `tools/pets3d/`; drawing code written for this project, building on the fur-layer approach of PR #4 | ⛔ See the section at the top: AI-generated imagery, rights not yet confirmed for a Play release |
+| 2D scenes, cards, stickers, photo-booth frames (`styles.css`, `js/studio.js`, `js/progress.js`) | CSS shapes, gradients and system emoji | Owner's own; see emoji note above |
 
 ## Names: app, pets and games
 
@@ -248,19 +169,12 @@ build, or the tests:
 
 ## Before publishing — checklist
 
-- [ ] Clear the generated-image gate at the top of this file: written
-      commercial-rights confirmation, regeneration via the Meta Model
-      API, or replacement artwork — recorded here. This includes the
-      six sculpt pets, which copy the hero pictures: Play rights for
-      them are unresolved until the derivative-work position is
-      confirmed in writing. Owner confirms the Play declarations
-      match. Do not claim a licence we do not have.
+- [ ] Clear the ⛔ line in the section at the top of this file and record
+      it there. Do not claim a licence we do not have.
 - [ ] Trademark check for the store name "Talking Pets" (see Names).
 - [ ] Store listing, screenshots and feature graphic use only cleared
-      artwork (icon/3D pets, or hero art once the gate clears) and no
-      third-party names, logos or emoji artwork. Sculpt renders count as
-      cleared only once the PR #4 provenance / derivative-work
-      confirmation in the sculpted-pets row above is recorded.
+      artwork and no third-party names, logos or emoji artwork. Pictures
+      of the six pets count as cleared only after the first box.
 - [ ] Keep `vendor/LICENSE`, `sounds/LICENSE.txt` and this file shipping
       with the build (they do, via `scripts/build-web.js`).
 - [ ] Any new asset, song, sound, font or game name gets a row in this

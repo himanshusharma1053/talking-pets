@@ -1,30 +1,22 @@
 // Offline support: use the network when there is one, the saved copy when there isn't.
-// The precache is the picker shell only (scripts, styles, sounds): the
-// picker paints neutral placeholders and renders each pet's thumbnail
-// from its sculpt/3D canvas in idle time, so no pet artwork is
-// precached — the Muse-generated pictures are disconnected (rights
-// gate, ASSETS.md) and must not creep back into the cache.
-// The lazy 3D chain — js/pet3d.js, js/sculpt.js, js/sculpt-specs.js,
-// js/sculpt-prims-a.js, js/sculpt-prims-b.js and
-// vendor/three.module.js + three.core.js (~2.1MB) — is NOT precached:
-// precaching the sculpt code without three.js would be dead weight that
-// still could not open Biscuit offline, and precaching all of three.js
-// for every picker visit is not sane. The fetch handler runtime-caches
-// the whole chain on the first online thumbnail render or pet pick, so
-// later offline picks work; before that first online load, a pet keeps
-// its neutral placeholder offline (app.js upgradeTo3d).
+// The precache is the picker shell only (scripts, styles, sounds and the
+// small still picture of each pet).
+// The lazy 3D chain — js/pet3d.js, js/sculpt.js, vendor/three.module.js +
+// three.core.js (~2.1MB) and the picked pet's files in models/<id>/
+// (~0.8MB) — is NOT precached: that is too much to download for a visit to
+// the picker. The fetch handler runtime-caches it on the first online pick,
+// so later offline picks of that pet work; before that a pet keeps its
+// still picture offline (app.js upgradeTo3d).
 //
 // Fetch strategy: network-first for code/markup/styles (a new release
 // is never mixed with last release's modules), stale-while-revalidate
-// only for the one large, rarely-changing tree — vendor/ (three.js,
-// ~2.1MB) — so a repeat pet pick does not wait on revalidating
-// megabytes before the pet can load. SWR can serve one stale copy
-// after vendor/ changes; the background revalidation fixes the next
-// visit, and bumping CACHE below (required whenever vendor/ changes,
-// and done for this release so caches holding the disconnected
-// pictures are evicted on activate) fixes it immediately.
+// only for the large, rarely-changing trees — vendor/ (three.js) and
+// models/ (the pets) — so a repeat pet pick does not wait on revalidating
+// megabytes before the pet can load. SWR can serve one stale copy after
+// they change, and a pet's files must match each other, so bump CACHE
+// below whenever vendor/ or models/ changes.
 
-const CACHE = 'talking-pets-v27';
+const CACHE = 'talking-pets-v28';
 const SHELL = [
   './',
   'index.html',
@@ -44,6 +36,15 @@ const SHELL = [
   'privacy.html',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/pets/cat.webp',
+  'icons/pets/dog.webp',
+  'icons/pets/bunny.webp',
+  'icons/pets/panda.webp',
+  'icons/pets/fox.webp',
+  'icons/pets/tangelo.webp',
+  'icons/pets/monkey.webp',
+  'icons/pets/penguin.webp',
+  'icons/pets/unicorn.webp',
   'js/effects.js',
   'js/progress.js',
   'js/needs.js',
@@ -94,7 +95,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-const isStaleWhileRevalidate = (url) => url.pathname.includes('/vendor/');
+const isStaleWhileRevalidate = (url) => /\/(vendor|models)\//.test(url.pathname);
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
@@ -110,7 +111,7 @@ self.addEventListener('fetch', (event) => {
     // Serve the saved copy at once; refresh it in the background. With
     // no saved copy (first pick) this is just the network fetch, and
     // offline with no copy the fetch rejection stands — app.js keeps
-    // the neutral placeholder for exactly that case.
+    // the still picture for exactly that case.
     event.waitUntil(revalidate.catch(() => null));
     event.respondWith(
       caches.match(event.request, { ignoreSearch: true })

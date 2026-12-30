@@ -99,4 +99,4 @@ owner approves once and merges.
 - `android/`, `capacitor.config.json`, `scripts/build-web.js` — the Android app.
 - `assets/` — the source images for the Android icon and splash screen (`npx @capacitor/assets generate --android` rebuilds them).
 - `vendor/` — a copy of [three.js](https://threejs.org) (MIT licence), so the app needs no build step and works offline.
-- `ASSETS.md` — the licence/provenance inventory for every asset, sound, song and name, including the publish gate for the generated hero artwork.
+- `ASSETS.md` — the licence/provenance inventory for every asset, sound, song and name, including what must be confirmed before the AI-generated pets go on Google Play.

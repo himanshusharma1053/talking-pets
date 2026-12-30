@@ -1,8 +1,6 @@
 // The pets you can choose. Their 3D models are built in pet3d.js from this data.
-// The six hero pets' colours (incl. iris + accent) are synced to the Gemini
-// turnarounds of 2026-12-30 (assets-src/gemini-turnarounds-2026-12-30/),
-// matching js/sculpt-specs.js palettes — e.g. Miso's golden iris (not blue),
-// Clover's brown iris, Biscuit's cream coat with deeper-gold floppy ears.
+// The six picture-sheet pets wear their own fur picture (models/<id>/coat.webp);
+// their colours here are for paint swatches, food and the simple fallback body.
 // `pitch` is how the pet replays your voice; `speech` is how it speaks its own lines.
 // Both are kept gentle: funny, but always easy for a young child to understand.
 

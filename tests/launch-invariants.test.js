@@ -76,25 +76,18 @@ test('launch: the offline cache list names real files and covers every script', 
   // The lazy 3D chain is runtime-cached on first online pick, not
   // precached: sculpt/pet3d code without vendor three.js (~2.1MB) cannot
   // open a 3D pet offline, so precaching it alone would be a false claim.
-  const LAZY_3D = ['js/pet3d.js', 'js/sculpt.js', 'js/sculpt-specs.js', 'js/sculpt-prims-a.js', 'js/sculpt-prims-b.js'];
-  // js/hero-pet.js is a disconnected stub (Muse-generated artwork under
-  // a rights gate): nothing imports it, so it must not be precached.
-  const DISCONNECTED = ['js/hero-pet.js'];
+  const LAZY_3D = ['js/pet3d.js', 'js/sculpt.js'];
   for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
     if (LAZY_3D.includes(`js/${file}`)) {
       assert.ok(!shell.includes(`js/${file}`), `js/${file} must not be precached without three.js`);
-    } else if (DISCONNECTED.includes(`js/${file}`)) {
-      assert.ok(!shell.includes(`js/${file}`), `js/${file} is disconnected and must not be precached`);
     } else {
       assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
     }
   }
   assert.match(worker, /runtime-caches/, 'sw.js documents runtime caching of the 3D chain');
   assert.match(worker, /cache\.put\(event\.request/, 'fetch handler runtime-caches successful GETs');
-  // No disconnected artwork in the cache list: picker thumbnails render
-  // from each pet's sculpt/3D canvas, placeholders are neutral CSS.
-  assert.doesNotMatch(worker, /hero-art|hero-pet|assets\/pets/,
-    'service worker must not precache disconnected artwork');
+  // Every pet's still picture is there, so the picker is whole offline.
+  for (const file of readdirSync('icons/pets')) assert.ok(shell.includes(`icons/pets/${file}`), file);
 });
 
 test('launch: manifest icons exist and the manifest parses', () => {
@@ -111,7 +104,7 @@ test('launch: the web build only copies files that exist', () => {
   assert.ok(files.length > 5);
   for (const file of files) assert.ok(existsSync(file), `build copies missing ${file}`);
   // Everything the page needs at runtime must be in the Android bundle.
-  for (const needed of ['index.html', 'styles.css', 'js', 'sounds', 'icons']) {
+  for (const needed of ['index.html', 'styles.css', 'js', 'models', 'sounds', 'icons']) {
     assert.ok(files.includes(needed), `${needed} not copied into www/`);
   }
 });
@@ -142,17 +135,11 @@ test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
   assert.ok(![...seen].some((f) => f.includes('pet3d') || f.includes('vendor')),
     'three.js/pet3d must stay out of the static graph');
   assert.match(app, /import\('\.\/pet3d\.js'\)/, 'pet3d loads on demand');
-  // No artwork module may appear in the static graph at all: picker
-  // thumbnails render from the sculpt/3D canvas in idle time.
-  const artInGraph = [...seen].filter((f) => f.includes('hero-art') || f.includes('hero-pet'));
-  assert.deepEqual(artInGraph, [], `disconnected artwork in static graph: ${artInGraph}`);
+  for (const file of readdirSync('icons/pets')) bytes += statSync(`icons/pets/${file}`).size;
   assert.ok(bytes < 1_000_000,
     `first load ${bytes}B (static graph) exceeds 1MB budget`);
-  // The whole lazy 3D chain (pet3d, sculpt, sculpt-specs,
-  // sculpt-prims-a/b, vendor three.js) stays runtime-cached and no
-  // artwork path is precached.
-  const worker = read('sw.js');
-  assert.doesNotMatch(worker, /'vendor\/|\.webp'|hero-art|hero-pet|assets\/pets/);
+  // The lazy 3D chain (pet3d, sculpt, three.js, the pets) is runtime-cached.
+  assert.doesNotMatch(read('sw.js'), /'vendor\/|'models\//);
 });
 
 test('launch: share gate purpose survives a wrong answer', () => {

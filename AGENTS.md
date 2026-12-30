@@ -38,10 +38,10 @@ as not done.
 - `ASSETS.md` is the canonical licence/provenance inventory (summary in
   `docs/ASSET_PROVENANCE.md`). Every new asset, song, sound, font or
   game name gets a row there before it lands.
-- ⛔ The AI-generated hero artwork is under a publish gate (commercial
-  rights for Muse-app-generated images unverified — see `ASSETS.md`).
-  Do not claim a licence we do not have, do not strip watermarks/Content
-  Seal markings, and do not use gated art in store screenshots.
+- ⛔ The six picture-sheet pets contain AI-generated imagery (Gemini) whose
+  rights are not yet confirmed for a Play release — see `ASSETS.md`.
+  Do not claim a licence we do not have, and do not use pictures of them
+  in store screenshots until that is settled.
 
 ## Working agreements
 

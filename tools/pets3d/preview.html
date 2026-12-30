@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Look at one pet on its own: npm start, then open
+     /tools/pets3d/preview.html?pet=cat&yaw=0.6&mouth=0.5&eyes=1&arm=0.35&dist=11 -->
+<html><head><meta charset="utf-8"><title>Pet preview</title><style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style></head>
+<body><canvas id="c"></canvas><script type="module">
+import * as THREE from '../../vendor/three.module.js';
+import { loadSculpts, applySculpt } from '../../js/sculpt.js';
+import { findPet } from '../../js/pets.js';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.shadowMap.enabled = true;
+window.show = async (o) => {
+  const at = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(o.bg ?? '#dfe9ee');
+  scene.add(new THREE.HemisphereLight('#ffffff', '#e9d3bd', 2.35));
+  const key = new THREE.DirectionalLight('#fff3e2', 1.25);
+  key.position.set(-2, 9, 4.5);
+  scene.add(key);
+  const root = at(scene, 0, 0, 0); const torso = at(root, 0, 0, 0); const head = at(root, 0, 2, 0);
+  head.scale.setScalar(1.03);
+  const model = { root, torso, head, armL: at(torso, -0.74, 1.72, 0), armR: at(torso, 0.74, 1.72, 0), tail: at(root, 0, 0.75, -0.65),
+    ears: [at(head, -0.5, 1.4, 0), at(head, 0.5, 1.4, 0)], paintable: {} };
+  await loadSculpts([o.pet]);
+  const sculpt = applySculpt(findPet(o.pet), model, { shells: o.shells ?? 7 });
+  const v = (x) => ({ x });
+  for (const [region, colour] of Object.entries(o.paint ?? {})) model.paintable[region].color.set(colour);
+  for (let i = 0; i < 90; i++) {
+    model.armL.rotation.set(0, 0, -(o.arm ?? 0.35)); model.armR.rotation.set(0, 0, o.armR ?? o.arm ?? 0.35);
+    sculpt.update({ mouth: v(o.mouth ?? 0), eyes: v(o.eyes ?? 1), eyeSize: v(1), pupilX: v(0), pupilY: v(0) });
+  }
+  root.rotation.y = o.yaw ?? 0;
+  const d = o.dist ?? 12.5; const y = o.y ?? 2.25;
+  const camera = new THREE.PerspectiveCamera(26, innerWidth / innerHeight, 0.1, 60);
+  camera.position.set(0, y + Math.sin(o.pitch ?? 0.03) * d, Math.cos(o.pitch ?? 0.03) * d);
+  camera.lookAt(0, y, 0);
+  renderer.render(scene, camera);
+  return renderer.info.render.triangles;
+};
+const q = Object.fromEntries([...new URLSearchParams(location.search)].map(([k, x]) => [k, isNaN(x) ? x : Number(x)]));
+if (q.pet) window.show(q);
+window.ready = true;
+</script></body></html>

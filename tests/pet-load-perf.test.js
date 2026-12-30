@@ -32,7 +32,7 @@ test('upgrade yields to paint between parse, polygonise and WebGL blocks', () =>
   assert.ok(upgrade.lastIndexOf('await yieldToPaint()') < createAt, 'yield before WebGL setup');
   // Stale-token checks still guard every stage; fallback untouched.
   assert.ok((upgrade.match(/token !== viewToken/g) ?? []).length >= 3);
-  assert.match(upgrade, /showPlaceholder\(petAtPick\);/, 'neutral placeholder fallback kept');
+  assert.match(upgrade, /showPlaceholder\(petAtPick\);/, 'still picture fallback kept');
   assert.match(upgrade, /performance\.measure\(\s*`talking-pets:pet-load:/);
 });
 
@@ -59,27 +59,15 @@ test('neutral placeholder crossfades inertly, reduced-motion swaps instantly', (
   assert.ok(upgrade.indexOf('view = real;') < upgrade.indexOf('holder.append(fadeClone)'));
 });
 
-test('service worker: SWR only for vendor, no artwork precache', () => {
-  // v27 evicts caches that held the disconnected Muse-generated pictures.
-  assert.match(sw, /const CACHE = 'talking-pets-v27';/);
-  assert.match(sw, /const isStaleWhileRevalidate = \(url\) => url\.pathname\.includes\('\/vendor\/'\);/);
-  assert.doesNotMatch(sw, /isStaleWhileRevalidate[\s\S]{0,200}app\.js/, 'app code stays network-first');
-  assert.doesNotMatch(sw, /hero-art|hero-pet|assets\/pets/, 'no disconnected artwork precached or revalidated');
+test('service worker: SWR only for vendor and models, app code stays network-first', () => {
+  assert.match(sw, /const CACHE = 'talking-pets-v28';/);
+  const rule = sw.match(/const isStaleWhileRevalidate = \(url\) => (\/.*\/)\.test\(url\.pathname\);/);
+  assert.ok(rule);
+  const pattern = new RegExp(rule[1].slice(1, -1));
+  for (const path of ['/vendor/three.core.js', '/talking-pets/models/cat/pet.bin']) assert.ok(pattern.test(path), path);
+  for (const path of ['/js/app.js', '/js/sculpt.js', '/index.html', '/icons/pets/cat.webp']) assert.ok(!pattern.test(path), path);
+  assert.doesNotMatch(sw, /'models\//, 'pets are cached when picked, not up front');
   assert.match(sw, /runtime-caches/, '3D chain runtime caching still documented');
-});
-
-test('rights gate covers all six sculpts; Play rights unresolved', () => {
-  const assets = read('ASSETS.md');
-  const provenance = read('docs/ASSET_PROVENANCE.md');
-  const sculptDoc = read('docs/SCULPT_PETS.md');
-  for (const doc of [assets, provenance, sculptDoc]) {
-    assert.match(doc, /deliberately\s+(?:modelled to\s+)?cop(?:y|ies)/i);
-    assert.match(doc, /not cleared|unresolved/i);
-  }
-  assert.match(assets, /six sculpt pets are inside this gate, not an escape/);
-  assert.match(assets, /Biscuit, Miso, Clover, Dumpling, Rusty and Tangelo/);
-  assert.doesNotMatch(assets, /Everything else in the shipped app is cleared in the tables below\./);
-  assert.doesNotMatch(sculptDoc, /cleanest exit from the publish gate/);
 });
 
 test('performance doc: build measured, real-phone check honestly not done', () => {

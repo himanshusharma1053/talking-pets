@@ -11,12 +11,10 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples, clearLastPhrase as clearVoiceLastPhrase } from './voice.js';
 // pet3d.js (and the 2.1MB of three.js behind it) is deliberately NOT a
-// static import: the picker paints first with neutral placeholders and
-// it loads on demand (picker thumbnails in idle time, or when a pet is
-// picked — see loadPet3d below), and js/sculpt.js likewise only for a
-// sculpt pet (see SCULPT_PETS). No pre-rendered pet artwork ships: the
-// Muse-generated pictures/thumbnails are disconnected (rights
-// gate, ASSETS.md) and every pet is its sculpt or plain 3D model.
+// static import: the picker shows small still pictures of the 3D pets
+// (icons/pets, rendered by tools/pets3d/stills.html) and 3D loads when a
+// pet is picked — see loadPet3d below; js/sculpt.js likewise only for a
+// sculpt pet (see SCULPT_PETS).
 import { createFeaturesUI, resolveSnapshot } from './features-ui.js';
 import { mount as mountRoutineUI } from './routine-ui.js';
 import { mount as mountBoardUI } from './board-ui.js';
@@ -337,44 +335,30 @@ const CARD_COLORS = {
 };
 
 // ----- Which view each pet gets -----
-// SCULPT_PETS: pets that have a real 3D sculpt in js/sculpt.js
-// (loadSculpts() + the pet3d joints interface) and open in the sculpt
-// view. Six are sculpted: Biscuit (dog), Miso (cat), Clover (bunny),
-// Dumpling (panda), Rusty (fox) and Tangelo (tangelo); Coco, Pebble
-// and Sparkle open as their plain code-built 3D models.
-// Adding an id here alone is NOT sufficient for a future pet: it first
-// needs a prim spec in
-// js/sculpt.js PRIM_SPECS (its design spec in js/sculpt-specs.js
-// SCULPT_SPECS is not buildable on its own), and only then its id
-// here — nothing else in routing needs to change. A pet whose sculpt
-// or WebGL fails keeps the neutral placeholder, never a dead stage
-// and never a pre-rendered picture.
+// SCULPT_PETS: pets with a picture-sheet 3D body in models/<id>/, worn by
+// js/sculpt.js: Biscuit (dog), Miso (cat), Clover (bunny), Dumpling
+// (panda), Rusty (fox) and Tangelo (tangelo). Coco, Pebble and Sparkle
+// open as their plain code-built 3D models. A new pet needs its files from
+// tools/pets3d and its id in SCULPT_IDS (js/sculpt.js) as well as here.
+// A pet whose body or WebGL fails keeps its still picture.
 const SCULPT_PETS = new Set(['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo']);
 const isSculptPet = (petToCheck) => Boolean(petToCheck && SCULPT_PETS.has(petToCheck.id));
 const petViewKind = (petToCheck) => (isSculptPet(petToCheck) ? 'sculpt-3d' : '3d');
 
-// Picker cards paint straight away with an emoji-free neutral
-// silhouette in the pet's own fur colour — no WebGL, no three.js and
-// no shipped artwork before first paint, so the picker works even on
-// a device with no GPU. In idle time each placeholder is replaced by
-// a thumbnail rendered from that pet's own sculpt/3D canvas
-// (generatePickerThumbs below); if that never runs or fails, the
-// neutral silhouette simply stays. data-view names the view a tap
-// will open, for QA and for anyone reading the DOM.
+// Picker cards show a small still of each 3D pet, so the picker is
+// instant, works offline and needs no GPU. data-view names the view a
+// tap will open, for QA and for anyone reading the DOM.
+const stillPicture = (petToShow) => `icons/pets/${petToShow.id}.webp`;
 $('pet-grid').innerHTML = PETS.map((p) => `
-  <button class="pet-card" type="button" data-pet="${p.id}" data-view="${petViewKind(p)}" style="--card:${CARD_COLORS[p.id]};--fur:${p.colors.fur};--fur-dark:${p.colors.dark}">
-    <span class="pet-thumb pet-thumb-placeholder" aria-hidden="true"><span class="pet-silhouette"></span></span>
+  <button class="pet-card" type="button" data-pet="${p.id}" data-view="${petViewKind(p)}" style="--card:${CARD_COLORS[p.id]}">
+    <img class="pet-thumb" src="${stillPicture(p)}" alt="${p.kind}" width="192" height="300" decoding="async">
     <strong>${p.name}</strong>
   </button>`).join('');
-// Rendered picker thumbnails, in memory only for this visit (also the
-// photo-booth snapshot while a pet is still on its placeholder).
-const pickerThumbs = new Map();
 
 // Warm exactly what the tapped pet needs, on touch-down (before the
 // bounce-and-choose beat): the 3D module, or — for a sculpt pet —
 // three.js and the sculpt module too. Nothing is fetched for pets
-// nobody approached (picker thumbnails aside, which warm the same
-// modules in idle time).
+// nobody approached.
 let pet3dModule = null;
 let sculptModule = null;
 function loadPet3d() {
@@ -387,7 +371,7 @@ function loadSculptModule() {
 }
 // One pet's sculpt, defensively: sculpt.js may be absent, still landing,
 // or shaped differently than promised, and every one of those must end
-// on the neutral placeholder (upgradeTo3d reports it), never a broken
+// on the still picture (upgradeTo3d reports it), never a broken
 // stage.
 // Interface (js/sculpt.js): loadSculpts([id]) pre-generates the sculpt,
 // applySculpt(pet, model) dresses the pet3d model in it. A module that
@@ -411,8 +395,8 @@ async function loadSculptFor(petToLoad, pet3d) {
   throw new Error(`no sculpt available for ${petToLoad.id} (${petToLoad.name})`);
 }
 // Let the placeholder actually paint (and bounce) between the heavy
-// synchronous blocks of a pet load — parsing three.js, polygonising a
-// sculpt, compiling WebGL shaders. Those blocks cannot be chunked from
+// synchronous blocks of a pet load — parsing three.js, unpacking a
+// pet's body, compiling WebGL shaders. Those blocks cannot be chunked from
 // here (they live in pet3d.js/sculpt.js), but yielding to paint around
 // each one stops them stacking into one long freeze, and the neutral
 // placeholder stays alive until the living-room swap. The timeout arm
@@ -424,59 +408,6 @@ const yieldToPaint = () => new Promise((resolve) => {
   requestAnimationFrame(() => requestAnimationFrame(finish));
   setTimeout(finish, 120);
 });
-
-// Picker thumbnails from the pets' own sculpt/3D canvas: one pet per
-// idle slice, so polygonising a sculpt never stacks onto first paint
-// or the bounce-and-choose beat, and paused while the stage is open
-// (the picked pet's load owns the main thread then). Generating a
-// sculpt here also warms its geometry cache for the pick. Any failure
-// (no WebGL, module fetch) is reported once and the neutral
-// placeholders stay — the picker never depends on this succeeding.
-let pickerThumbsStarted = false;
-function generatePickerThumbs() {
-  if (pickerThumbsStarted) return;
-  pickerThumbsStarted = true;
-  const idle = (fn) => {
-    if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: 2500 });
-    else setTimeout(fn, 350);
-  };
-  idle(async () => {
-    try {
-      const [pet3d, sculptMod] = await Promise.all([loadPet3d(), loadSculptModule()]);
-      for (const p of PETS) {
-        if (pickerThumbs.has(p.id)) continue;
-        // Wait for the picker to be the screen again; checking once a
-        // second is free and a stage visit must not fight thumbnails.
-        while (picker.hidden) await new Promise((r) => setTimeout(r, 1000));
-        if (isSculptPet(p)) await sculptMod.loadSculpts?.([p.id]);
-        const images = pet3d.renderThumbnails([p], 240, 300, { sculpt: sculptMod });
-        const src = images?.[p.id];
-        if (!src) throw new Error(`no thumbnail rendered for ${p.id}`);
-        pickerThumbs.set(p.id, src);
-        const placeholder = $('pet-grid')
-          .querySelector(`[data-pet="${p.id}"] .pet-thumb-placeholder`);
-        if (placeholder) {
-          const img = document.createElement('img');
-          img.className = 'pet-thumb';
-          img.src = src;
-          img.alt = p.kind;
-          img.width = 240;
-          img.height = 300;
-          img.decoding = 'async';
-          placeholder.replaceWith(img);
-        }
-        await new Promise((r) => idle(r));
-      }
-    } catch (error) {
-      pet3dModule = null; // a pick may retry the download
-      sculptModule = null;
-      warnOnce(`picker-thumbs:${error?.message ?? error}`,
-        'Talking Pets: picker thumbnails could not be rendered; keeping the neutral placeholders.',
-        error);
-    }
-  });
-}
-generatePickerThumbs();
 
 // Warming is triggered by several intent signals (hover, focus,
 // touch-down); do the work once per pet. A failed warm clears the mark
@@ -500,14 +431,9 @@ function warmPet(id, { generate = false } = {}) {
   };
   if (isSculptPet(p)) {
     loadPet3d().catch((error) => { pet3dModule = null; warmFailed('the 3D module')(error); });
-    // Fetch the sculpt module on touch-down, but defer generation to
-    // idle time: polygonising is one synchronous ~250-500ms block and
-    // must not jank the bounce-and-choose beat. If the child picks the
-    // pet before idle fires, upgradeTo3d generates then, behind the
-    // neutral placeholder; the geometry cache makes the second call free.
-    // Hover/focus only fetch modules: sweeping a mouse across the
-    // grid must not polygonise all six sculpts. Generation is
-    // touch-down only (generate), still deferred to idle time.
+    // Hover/focus only fetch code: sweeping a mouse across the grid must
+    // not download all six pets (about 0.8MB each). A touch-down starts
+    // the picked pet's own files, in idle time so the bounce stays smooth.
     if (generate) loadSculptModule()
       .then((mod) => {
         const generateSculpt = () => {
@@ -585,15 +511,14 @@ $('change-pet').addEventListener('click', () => {
   attempt(() => voice?.setEnabled(false));
 });
 
-// The neutral placeholder: an emoji-free silhouette in the pet's own
-// fur colour. It is what a pet starts on while its sculpt/3D view
-// loads and what it keeps if that load fails (no WebGL, sculpt
-// missing) — taps and games still run on its ticker, and its photo
-// snapshot is the sculpt-canvas picker thumbnail when one rendered.
+// The placeholder: a still picture of the same 3D pet. It is what a pet
+// starts on while its 3D view loads and what it keeps if that load fails
+// (no WebGL, offline before the first visit) — taps and games still run
+// on its ticker.
 function placeholderView(petToShow) {
-  holder.innerHTML = `<div class="pet-placeholder" aria-hidden="true"
-    style="--fur:${petToShow.colors.fur};--fur-dark:${petToShow.colors.dark}">
-    <span class="pet-silhouette"></span></div>`;
+  holder.innerHTML = `<div class="pet-placeholder" aria-hidden="true">
+    <img src="${stillPicture(petToShow)}" alt="" draggable="false"></div>`;
+  const still = holder.querySelector('img');
   const nothing = () => {};
   // Without a 3D view there are no frames, so keep games running on a timer.
   let clock = null;
@@ -614,7 +539,7 @@ function placeholderView(petToShow) {
     clearPaint: nothing,
     setTicker: (fn) => (clock = setInterval(() => fn(0.05), 50)),
     dispose: () => clearInterval(clock),
-    snapshot: () => pickerThumbs.get(petToShow.id) ?? null,
+    snapshot: () => still,
     pick: () => 'belly',
   };
 }
@@ -622,7 +547,7 @@ function placeholderView(petToShow) {
 
 
 // The view a pet starts on while its 3D/sculpt view loads, and the
-// one it keeps if that load fails: the neutral placeholder above.
+// one it keeps if that load fails: the still picture above.
 function showPlaceholder(petToShow) {
   view = placeholderView(petToShow);
   stage.dataset.view = 'placeholder';
@@ -646,13 +571,13 @@ function restorePose(targetView) {
 // Load three.js (and, for a sculpt pet, its sculpt) and swap the
 // placeholder for the real 3D view. Every failure — no WebGL, sculpt
 // module missing/still landing, sculpt joints incomplete — keeps or
-// restores the neutral placeholder and reports once. The child always
+// restores the still picture and reports once. The child always
 // has a working pet; a later pick may retry the download.
 async function upgradeTo3d(token, petAtPick) {
   try {
-    // Fetch/parse in the background while the neutral placeholder paints
+    // Fetch/parse in the background while the still picture paints
     // and the arrival bounce plays; only the unavoidable synchronous
-    // blocks (module evaluation, sculpt polygonising, WebGL setup) run
+    // blocks (module evaluation, sculpt unpacking, WebGL setup) run
     // on the main thread, each separated by a yield to paint so the
     // placeholder never freezes for their sum. Marks feed the real-phone
     // check in docs/PERFORMANCE.md (performance.getEntriesByType).
@@ -666,7 +591,7 @@ async function upgradeTo3d(token, petAtPick) {
     await yieldToPaint();
     const pet3d = await pet3dPromise;
     if (token !== viewToken) return; // changed pet while loading
-    await yieldToPaint(); // placeholder animates before polygonising
+    await yieldToPaint(); // placeholder animates before unpacking
     const sculpt = isSculptPet(petAtPick) ? await loadSculptFor(petAtPick, pet3d) : null;
     if (token !== viewToken) return;
     await yieldToPaint(); // and again before WebGL setup/shader compile
@@ -738,7 +663,7 @@ async function upgradeTo3d(token, petAtPick) {
     pet3dModule = null; // a later pick may retry the download
     sculptModule = null;
     console.warn(
-      `Talking Pets: 3D view for ${petAtPick.name} unavailable, keeping the neutral placeholder pet.`,
+      `Talking Pets: 3D view for ${petAtPick.name} unavailable, keeping the still picture.`,
       error,
     );
   }
@@ -882,7 +807,7 @@ function choosePet(id) {
   showPlaceholder(pet);
   // Every pet is sculpt or plain 3D: three.js (and the sculpt) load
   // now, only because this pet was picked, then swap in over the
-  // neutral placeholder, which stays if the load fails. See upgradeTo3d.
+  // still picture, which stays if the load fails. See upgradeTo3d.
   upgradeTo3d(token, pet);
   outfit = savedOutfit(pet.id);
   // Each flourish on its own: a paint or outfit hiccup must not lose the pet.
@@ -898,10 +823,9 @@ function choosePet(id) {
       // than claim a picture was saved when nothing happened.
       allowCardSaveShare: !window.Capacitor?.isNativePlatform?.(),
       // Photo booth snapshot: a 3D/sculpt view renders a frame (data
-      // URL); the neutral placeholder returns its sculpt-canvas picker
-      // thumbnail, or null before one rendered. resolveSnapshot drops
-      // anything that is not a data:/blob: URL or drawable, so a stray
-      // file path can never 404 into the card.
+      // URL); the placeholder returns its still picture. resolveSnapshot
+      // drops anything that is not a data:/blob: URL or drawable, so a
+      // stray file path can never 404 into the card.
       snapshot: () => resolveSnapshot(attempt(() => view?.snapshot?.()), null),
       // Sharing a card always goes through the grown-ups gate first.
       requestShare: (blob, filename) => { pendingShare = { blob, filename }; openGate('share'); },

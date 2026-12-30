@@ -10,42 +10,37 @@ That check is a release gate (§3), not a nice-to-have.
 
 Picking a sculpt pet runs, in order:
 
-1. Hero placeholder (garden picture) shown synchronously — poke/talk/
-   games already work on it. This is also the permanent fallback if
-   anything later fails; it is never removed before the 3D view exists.
+1. A still picture of the pet shows at once — poke/talk/games already
+   work on it. It is also the permanent fallback if anything later
+   fails; it is never removed before the 3D view exists.
 2. `js/pet3d.js` + `vendor/three.*.js` (~2.1MB) dynamic import —
    fetch + parse/evaluate is one main-thread block.
-3. `js/sculpt.js` import, then `loadSculpts([id])` polygonising —
-   one synchronous block (previously estimated ~250–500ms on desktop;
-   unmeasured on a phone).
-4. `createPetView` — geometry upload + shader compile, synchronous.
-5. Garden placeholder crossfades (360ms) into the 3D living room;
+3. `js/sculpt.js` import, then `loadSculpts([id])` downloads that pet's
+   `models/<id>/` files (~0.8MB) and unpacks them.
+4. `createPetView` — geometry and picture upload + shader compile,
+   synchronous.
+5. The still crossfades (360ms) into the 3D living room;
    reduced-motion keeps the instant swap.
 
 Mitigations in `js/app.js` / `sw.js`:
 
 - **Intent warming**: hover or keyboard focus on a card warms that
-  pet's modules, hero layers and garden; touch-down additionally
-  schedules sculpt generation at idle time (hover-sweeping the grid
-  must not polygonise all six sculpts). Deduped per pet; a failed
+  pet's code; touch-down additionally starts that pet's own files
+  (hover-sweeping the grid must not download all six pets). Deduped per pet; a failed
   warm retries on pick. Nothing loads for pets nobody approached,
   and three.js is still never in the picker first load.
 - **Yield to paint between blocks**: `upgradeTo3d` awaits a double-rAF
-  (120ms timeout arm for hidden tabs) before polygonising and again
+  (120ms timeout arm for hidden tabs) before unpacking the pet and again
   before WebGL setup, and starts module fetches before the first
   yield, so the placeholder paints/bounces instead of freezing for
   the sum of blocks 2–4. The blocks themselves are **not** chunked —
-  that would need changes inside `sculpt.js`/`pet3d.js` (e.g. yielding
-  between prims, or a worker) and is the next lever if the phone
-  check shows a freeze.
+  that is the next lever if the phone check shows a freeze.
 - **Crossfade** of a cloned, inert placeholder over the new canvas,
   removed on `transitionend` or after 500ms; pointer-events off.
 - **Service worker**: network-first for code/markup/styles (no mixed
   releases); stale-while-revalidate only for `vendor/` and
-  `js/hero-art/` so repeat picks don't revalidate megabytes first.
-  Hero-art precache at install is sequential, not seven-wide, so it
-  doesn't compete with the first pick. Bump `CACHE` in `sw.js`
-  whenever `vendor/` or hero-art changes.
+  `models/` so repeat picks don't revalidate megabytes first. Bump
+  `CACHE` in `sw.js` whenever either changes.
 - **Timing marks**: each upgrade records
   `talking-pets:pet-load:<petId>` (placeholder → 3D ready) via the
   Performance API; read with
@@ -68,8 +63,7 @@ Re-run later the same day under parallel builder load: 2.29s / 1.20s /
 1.28s — i.e. the copy itself is sub-second; wall time is mostly npm
 startup and machine contention, not app size.
 
-Output: `www/` 6.3MB, 71 files (`js/` ~3.4MB incl. 2.4MB hero-art,
-`vendor/` 2.1MB, `sounds/` 632KB). Not measured: the Android Gradle
+Not measured: the Android Gradle
 build (`npm run android:debug` / `android:release`) — no Android SDK
 timing has been recorded; do not quote the web copy time as an app
 build time.
@@ -84,10 +78,10 @@ and every number below in this file; silence is not a pass.
 - [ ] Cold start → picker interactive; first pick of each of the six
       sculpt pets: tap → placeholder, placeholder → 3D ready
       (`talking-pets:pet-load:*` measures), any visible freeze
-      (long-task >200ms) during the garden → living-room swap.
+      (long-task >200ms) during the still → living-room swap.
 - [ ] Warm pick (second visit, SW active) for the same pets; offline
       pick after one online pick, and offline first-ever pick
-      (hero/emoji fallback, no dead stage).
+      (still picture, no dead stage).
 - [ ] Sustained play 15–20 min: games + dance + songs; frame rate
       (target ≥30fps per `SCULPT_BUDGET`), jank when switching pets
       10×, memory growth across switches.
@@ -99,7 +93,7 @@ and every number below in this file; silence is not a pass.
 - [ ] Mic/voice loop latency on the same devices (repeat-back delay
       a child will tolerate), with Bluetooth headphones if available.
 - [ ] Pass/fail per device with the numbers, and the fix list if
-      failed (first levers: chunk/worker sculpt generation, fewer
+      failed (first levers: fewer
       fur shells on low tier, lower pixel ratio cap).
 
 Until this section is filled in with real devices, do not claim the

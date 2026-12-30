@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<!-- Renders the still pictures in icons/pets/. npm start, open
+     /tools/pets3d/stills.html, then save each picture as WebP. -->
+<html><head><meta charset="utf-8"><title>Pet stills</title></head><body><script type="module">
+import { PETS } from '../../js/pets.js';
+import { renderThumbnails } from '../../js/pet3d.js';
+import * as sculpt from '../../js/sculpt.js';
+await sculpt.loadSculpts();
+window.stills = renderThumbnails(PETS, 480, 600, { sculpt, sculptOptions: { shells: 7 } });
+for (const [id, src] of Object.entries(window.stills)) document.body.append(Object.assign(new Image(), { src, title: id, width: 240 }));
+</script></body></html>

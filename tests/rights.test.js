@@ -50,21 +50,15 @@ test('prototypes and generated sources stay out of the push set', () => {
   }
 });
 
-test('sculpt rights wording is softened and PR #4 provenance is recorded', () => {
+test('the pets\' source and what is still unconfirmed are recorded', () => {
   const assets = read('ASSETS.md');
-  const sculptDoc = read('docs/SCULPT_PETS.md');
-  const provenance = read('docs/ASSET_PROVENANCE.md');
-  // No clearance claims for the sculpt while PR #4 authorship/licence and
-  // the derivative-work position are unverified.
-  assert.doesNotMatch(assets, /not\*\* under the hero-artwork publish gate/);
-  assert.doesNotMatch(sculptDoc, /do not carry the hero-artwork/);
-  assert.doesNotMatch(sculptDoc, /may be used in\s+store screenshots/);
-  assert.match(assets, /PR #4/);
-  assert.match(assets, /claude\/project-thread-vqfcpi/);
-  assert.match(assets, /biscuit\.glb/);
-  assert.match(assets, /not independently verified/);
-  assert.match(provenance, /PR #4/);
-  assert.match(sculptDoc, /not a clearance/);
+  assert.match(assets, /93230.*93235/s, 'names the picture sheets');
+  assert.match(assets, /Gemini/);
+  assert.match(assets, /not legal advice/);
+  assert.match(assets, /not yet confirmed/i);
+  assert.match(assets, /AI-generated/);
+  assert.match(read('docs/SCULPT_PETS.md'), /ASSETS\.md/);
+  assert.match(read('docs/ASSET_PROVENANCE.md'), /ASSETS\.md/);
 });
 
 test('no bundled fonts or webfont downloads', () => {
@@ -73,30 +67,10 @@ test('no bundled fonts or webfont downloads', () => {
   }
 });
 
-test('disconnected Muse-generated artwork stays disconnected', () => {
-  // Rights gate (ASSETS.md): no shipped code may import, precache or
-  // fall back to the generated pet pictures/thumbnails. Pets are their
-  // sculpt/3D models, picker thumbs render from that canvas, and the
-  // loading/failure view is the neutral placeholder.
-  const app = read('js/app.js');
-  const worker = read('sw.js');
-  const styles = read('styles.css');
-  const page = read('index.html');
-  for (const [file, text] of [['js/app.js', app], ['sw.js', worker],
-    ['styles.css', styles], ['index.html', page]]) {
-    assert.doesNotMatch(text, /hero-art|hero-pet|assets\/pets/, `${file} references disconnected artwork`);
+test('the Muse-made pictures are gone and nothing asks for them', () => {
+  for (const gone of ['js/hero-art', 'js/hero-pet.js', 'assets/pets']) assert.ok(!existsSync(gone), gone);
+  for (const [name, text] of [...shippedText(), ['sw.js', read('sw.js')], ['scripts/build-web.js', read('scripts/build-web.js')]]) {
+    if (name.endsWith('.md')) continue;
+    assert.doesNotMatch(text, /hero-art|hero-pet|assets\/pets/, name);
   }
-  for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
-    const source = read(`js/${file}`);
-    assert.doesNotMatch(source, /(?:from|import\()\s*['"][^'"]*(?:hero-art|hero-pet)/,
-      `js/${file} imports disconnected artwork`);
-  }
-  // The stub documents the orphan files awaiting deletion; it loads none.
-  const stub = read('js/hero-pet.js');
-  assert.match(stub, /PET_ARTWORK_DISCONNECTED = true/);
-  assert.doesNotMatch(stub, /^import|data:image/m);
-  // Neutral routes are the ones in use.
-  assert.match(app, /pet-thumb-placeholder/);
-  assert.match(app, /renderThumbnails/);
-  assert.match(app, /placeholderView/);
 });
