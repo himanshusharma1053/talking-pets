@@ -54,7 +54,7 @@ test('studio: layout keeps the photo and stickers inside the card', () => {
 function fakeCtx() {
   const calls = [];
   const ctx = { calls };
-  for (const name of ['fillRect', 'beginPath', 'arc', 'fill', 'rect', 'clip', 'save', 'restore', 'stroke', 'drawImage', 'fillText']) {
+  for (const name of ['fillRect', 'beginPath', 'arc', 'ellipse', 'fill', 'rect', 'clip', 'save', 'restore', 'stroke', 'drawImage', 'fillText']) {
     ctx[name] = (...args) => calls.push([name, ...args]);
   }
   ctx.createLinearGradient = () => ({ addColorStop: (...a) => calls.push(['addColorStop', ...a]) });
@@ -77,11 +77,23 @@ test('studio: drawCard composites snapshot, stickers and words', () => {
   assert.ok(texts.includes('Miso') && texts.includes('Miso loves you!'));
 });
 
-test('studio: drawCard falls back to the pet emoji without a snapshot', () => {
+test('studio: drawCard falls back to an emoji-free neutral silhouette without a snapshot', () => {
   const ctx = fakeCtx();
+  // petEmoji is passed by older callers and must be ignored: the
+  // portrait is the neutral placeholder silhouette, never an emoji.
   drawCard(ctx, { selection: {}, petName: 'Clover', petEmoji: '🐰', image: null });
   assert.equal(ctx.calls.some(([n]) => n === 'drawImage'), false);
-  assert.ok(ctx.calls.some(([n, t]) => n === 'fillText' && t === '🐰'));
+  const texts = ctx.calls.filter(([n]) => n === 'fillText').map(([, t]) => t);
+  assert.ok(!texts.includes('🐰') && !texts.includes('🐾'),
+    `no emoji portrait in ${JSON.stringify(texts)}`);
+  // Head and body ellipses, inside the photo window.
+  const ellipses = ctx.calls.filter(([n]) => n === 'ellipse');
+  assert.equal(ellipses.length, 2);
+  const { photo } = cardLayout();
+  for (const [, cx, cy, rx, ry] of ellipses) {
+    assert.ok(cx - rx >= photo.x && cx + rx <= photo.x + photo.w);
+    assert.ok(cy - ry >= photo.y && cy + ry <= photo.y + photo.h);
+  }
 });
 
 test('bedtime: lullaby reuses a real song and timers are sanitised', () => {

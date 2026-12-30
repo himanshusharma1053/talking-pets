@@ -886,20 +886,20 @@ test('bedtime: lullaby stop/end keeps bedtime active for the caller guard', () =
   assert.equal(ui.getState().bedtime, false);
 });
 
-test('photo booth: hero snapshot uses shipped artwork, not the 404 path/emoji', () => {
-  const heroImg = new FakeElement('img');
-  heroImg.complete = true;
-  heroImg.naturalWidth = 571;
-  // hero-pet snapshot() returns assets/pets/kitten-idle.webp (unshipped).
-  assert.equal(resolveSnapshot('assets/pets/kitten-idle.webp', heroImg), heroImg);
-  assert.equal(resolveSnapshot('data:image/png;base64,AAAA', heroImg), 'data:image/png;base64,AAAA');
-  assert.equal(resolveSnapshot('blob:https://example.invalid/x', heroImg), 'blob:https://example.invalid/x');
-  assert.equal(resolveSnapshot(null, heroImg), heroImg);
+test('photo booth: snapshot uses the rendered frame, not a file path', () => {
+  const fallbackImg = new FakeElement('img');
+  fallbackImg.complete = true;
+  fallbackImg.naturalWidth = 571;
+  // A stray artwork file path (disconnected, unshipped) must not be used.
+  assert.equal(resolveSnapshot('assets/pets/kitten-idle.webp', fallbackImg), fallbackImg);
+  assert.equal(resolveSnapshot('data:image/png;base64,AAAA', fallbackImg), 'data:image/png;base64,AAAA');
+  assert.equal(resolveSnapshot('blob:https://example.invalid/x', fallbackImg), 'blob:https://example.invalid/x');
+  assert.equal(resolveSnapshot(null, fallbackImg), fallbackImg);
   const canvas = new FakeElement('canvas');
-  assert.equal(resolveSnapshot(canvas, heroImg), canvas, 'drawable objects pass through');
+  assert.equal(resolveSnapshot(canvas, fallbackImg), canvas, 'drawable objects pass through');
 
   const { ui, container } = setup({ ui: {
-    snapshot: () => resolveSnapshot('assets/pets/kitten-idle.webp', heroImg),
+    snapshot: () => resolveSnapshot('assets/pets/kitten-idle.webp', fallbackImg),
   } });
   ui.mount(container);
   ui.openStudio();
@@ -1012,7 +1012,7 @@ test('photo booth: tall snapshot is padded contain-fit, head not cropped', () =>
     width: 0, height: 0,
     getContext: () => ({ drawImage: (...args) => draws.push(args) }),
   });
-  const tall = { naturalWidth: 576, naturalHeight: 900 }; // hero cutout
+  const tall = { naturalWidth: 576, naturalHeight: 900 }; // tall pet render
   const padded = padSnapshotForCard(tall, makeCanvas);
   assert.ok(Math.abs(padded.width / padded.height - 774 / 765) < 0.01,
     `padded aspect ${padded.width}x${padded.height} matches the photo window`);
@@ -1028,10 +1028,10 @@ test('photo booth: tall snapshot is padded contain-fit, head not cropped', () =>
 
   // Integration: drawStudio hands drawCard the padded canvas, not the
   // raw tall snapshot that cover-fit used to crop.
-  const heroImg = new FakeElement('img');
-  heroImg.complete = true;
-  heroImg.naturalWidth = 576;
-  heroImg.naturalHeight = 900;
+  const fallbackImg = new FakeElement('img');
+  fallbackImg.complete = true;
+  fallbackImg.naturalWidth = 576;
+  fallbackImg.naturalHeight = 900;
   const cardDraws = [];
   const doc = {
     createElement: (tag) => {
@@ -1048,11 +1048,11 @@ test('photo booth: tall snapshot is padded contain-fit, head not cropped', () =>
     addEventListener() {},
     removeEventListener() {},
   };
-  const { ui, container } = setup({ ui: { document: doc, snapshot: () => heroImg } });
+  const { ui, container } = setup({ ui: { document: doc, snapshot: () => fallbackImg } });
   ui.mount(container);
   ui.openStudio();
-  const intoPad = cardDraws.find(([img]) => img === heroImg);
-  const ontoCard = cardDraws.find(([img]) => img !== heroImg);
+  const intoPad = cardDraws.find(([img]) => img === fallbackImg);
+  const ontoCard = cardDraws.find(([img]) => img !== fallbackImg);
   assert.ok(intoPad, 'snapshot drawn into the padded canvas');
   assert.ok(ontoCard, 'padded canvas drawn onto the card');
   assert.ok(Math.abs(ontoCard[0].width / ontoCard[0].height - 774 / 765) < 0.01,

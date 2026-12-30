@@ -318,7 +318,7 @@ body:has(.picker:not([hidden])) {
 
 @media (hover: hover) {
   .pet-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 11px 0 rgb(47 36 64 / 0.2), var(--lift-big); }
-  .pet-card:hover img, .pet-card:hover .pet-emoji { animation: wiggle 0.6s ease-in-out; }
+  .pet-card:hover img { animation: wiggle 0.6s ease-in-out; }
 }
 
 .pet-card:active {
@@ -335,7 +335,7 @@ body:has(.picker:not([hidden])) {
   filter: drop-shadow(0 10px 8px rgb(47 36 64 / 0.22));
   animation: float 2.8s ease-in-out infinite alternate;
 }
-.pet-card:nth-child(even) img, .pet-card:nth-child(even) .pet-emoji { animation-delay: 1.2s; }
+.pet-card:nth-child(even) img { animation-delay: 1.2s; }
 
 .pet-card strong {
   margin-top: 6px;
@@ -367,7 +367,7 @@ body:has(.picker:not([hidden])) {
 
 /* ---------- Stage ---------- */
 
-body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); }
+body:has(.stage:not([hidden])) { background: linear-gradient(#e2d3b4, #b98a58); } /* warm room tones; park override below */
 
 .stage {
   position: relative;
@@ -465,14 +465,6 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   cursor: pointer;
 }
 
-.pet-emoji { font-size: 5rem; line-height: 1.4; }
-.pet-emoji.big {
-  font-size: min(50vw, 14rem);
-  margin: auto;
-  cursor: pointer;
-  filter: drop-shadow(0 18px 14px rgb(47 36 64 / 0.25));
-  animation: float 2.4s ease-in-out infinite alternate;
-}
 
 /* A soft shadow pool under the pet, so it feels grounded in the room. */
 .arena::after {
@@ -480,11 +472,13 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   position: absolute;
   left: 50%;
   bottom: 7%;
-  width: min(46vw, 300px);
-  height: 34px;
+  width: min(42vw, 280px);
+  height: 32px;
   z-index: 1;
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgb(47 36 64 / 0.22), transparent 70%);
+  background:
+    radial-gradient(ellipse 44% 66% at 50% 50%, rgb(52 30 12 / 0.42), transparent 72%),
+    radial-gradient(ellipse, rgb(52 30 12 / 0.26), transparent 70%);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -541,12 +535,15 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
 .stage[data-scene="night"] .scene-night,
 .stage[data-scene="bath"] .scene-bath { opacity: 1; }
 
-/* Home: a sunny room with wallpaper dots, a window, a picture and a rug. */
+/* Home: the same room the 3D stage paints — warm cream wallpaper, a
+   mid-tone backdrop pool behind the pet (pale coats need a darker wall),
+   oak floor and a rust rug — so fallback/peek matches the sculpt stage. */
 .scene-room .sky {
   background:
-    radial-gradient(circle, rgb(255 255 255 / 0.35) 2px, transparent 3px) 0 0 / 34px 34px,
-    radial-gradient(ellipse 70% 45% at 50% 100%, rgb(255 255 255 / 0.55), transparent),
-    linear-gradient(#d8f3ea, #a9ddd3);
+    radial-gradient(circle, rgb(146 124 90 / 0.28) 2px, transparent 3px) 0 0 / 34px 34px,
+    radial-gradient(ellipse 58% 52% at 50% 72%, rgb(109 89 64 / 0.38), transparent 72%),
+    radial-gradient(ellipse 70% 45% at 50% 100%, rgb(255 240 214 / 0.35), transparent),
+    linear-gradient(#e2d3b4, #c9b48d);
 }
 .scene-room .sky::before {
   left: 9%;
@@ -576,8 +573,8 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   box-shadow: 0 6px 0 rgb(47 36 64 / 0.1);
 }
 .scene-room .ground {
-  border-top: 12px solid #fff7ea;
-  background: repeating-linear-gradient(90deg, transparent 0 88px, rgb(0 0 0 / 0.05) 88px 90px), linear-gradient(#eec089, #d7a063);
+  border-top: 12px solid #f4efe4;
+  background: repeating-linear-gradient(90deg, transparent 0 88px, rgb(70 42 20 / 0.14) 88px 90px), linear-gradient(#b98a58, #96683c);
 }
 .scene-room .ground::before {
   left: 12%;
@@ -585,8 +582,8 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   top: 4%;
   height: 120px;
   border-radius: 50%;
-  background: radial-gradient(ellipse, #ffb3c7 0 55%, #ff8fb0 56% 70%, #ffd0dc 71% 100%);
-  opacity: 0.85;
+  background: radial-gradient(ellipse, #96463e 0 55%, #e4c9a2 56% 62%, #a8564e 63% 100%);
+  opacity: 0.92;
 }
 
 /* The park: sky, sun, clouds and rolling hills. */
@@ -596,7 +593,7 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
     radial-gradient(ellipse 50px 20px at 26% calc(100% - 245px), #fff 99%, transparent),
     radial-gradient(ellipse 80px 26px at 72% calc(100% - 300px), #fff 99%, transparent),
     radial-gradient(circle 46px at 84% calc(100% - 380px), #fff3a8 0 60%, #ffe066 61% 99%, transparent),
-    linear-gradient(#6ec3ff, #d6f2ff 88%);
+    linear-gradient(#4f9fd8, #b9dcee 88%);
 }
 .scene-park .sky::after {
   left: 0;
@@ -604,10 +601,10 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   bottom: 0;
   height: 110px;
   background:
-    radial-gradient(ellipse 55% 100% at 22% 100%, #86d672 99%, transparent),
-    radial-gradient(ellipse 60% 78% at 82% 100%, #6fc660 99%, transparent);
+    radial-gradient(ellipse 55% 100% at 22% 100%, #5f9450 99%, transparent),
+    radial-gradient(ellipse 60% 78% at 82% 100%, #4e8142 99%, transparent);
 }
-.scene-park .ground { background: radial-gradient(ellipse 60% 30% at 50% 0, rgb(255 255 255 / 0.25), transparent), linear-gradient(#79cf68, #55b34c); }
+.scene-park .ground { background: radial-gradient(ellipse 60% 30% at 50% 0, rgb(255 244 200 / 0.18), transparent), linear-gradient(#5da34a, #417a34); }
 
 /* The football pitch: a stand full of people and mown grass. */
 .scene-pitch .sky { background: linear-gradient(#6ec3ff, #cfefff); }
@@ -1569,26 +1566,11 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-/* Realistic hero pets (puppy + kitten sprite rig over garden photo) */
-.hero-stage{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
-.hero-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 62%;transform:scale(1.06) translateX(calc(var(--hero-look-x,0)*-8px));transition:transform .4s ease-out}
-.hero-shadow{position:absolute;left:50%;bottom:5.5%;width:46%;height:5%;background:radial-gradient(ellipse,rgba(60,35,10,.55),transparent 70%);border-radius:50%}
-.hero-pet{position:absolute;left:50%;bottom:4%;height:88%;aspect-ratio:0.64;transform:translateX(-50%);transform-origin:50% 92%;will-change:transform;filter:drop-shadow(0 10px 14px rgba(80,45,10,.28))}
-.hero-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
-.hero-sing,.hero-blink{opacity:0}
-.hero-paint{position:absolute;inset:6% 10%;border-radius:48%;mix-blend-mode:multiply;opacity:0;pointer-events:none}
-.hero-outfit{position:absolute;left:50%;transform:translateX(-50%);font-size:clamp(38px,9vmin,72px);pointer-events:none;text-shadow:0 3px 6px rgba(0,0,0,.25)}
-.hero-outfit-head{top:-4%}.hero-outfit-eyes{top:17%;font-size:clamp(30px,7vmin,54px)}.hero-outfit-neck{top:42%}
-.hero-zzz{position:absolute;right:2%;top:8%;font-size:44px;animation:hero-zzz 2s ease-in-out infinite}
-.hero-swing-rig{position:absolute;left:50%;top:0;width:36%;border-left:3px dashed rgba(120,72,20,.75);border-right:3px dashed rgba(120,72,20,.75);border-bottom:9px solid #b5651d;border-radius:0 0 8px 8px;transform-origin:50% 0;pointer-events:none}
-.hero-bush{position:absolute;top:78%;width:34%;height:44%;transform:translate(-50%,-50%);background:radial-gradient(ellipse at 50% 38%,#5da244 0 55%,#3e7a2e 78%,rgba(62,122,46,0) 100%);border-radius:50%;pointer-events:none}
-.hero-goal-frame{position:absolute;border:5px solid rgba(255,255,255,.92);border-bottom:none;border-radius:6px 6px 0 0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px),repeating-linear-gradient(90deg,rgba(255,255,255,.16) 0 2px,transparent 2px 18px);box-shadow:0 0 0 2px rgba(60,35,10,.25);pointer-events:none}
-@keyframes hero-zzz{50%{transform:translateY(-10px) scale(1.15)}}
-.hero-burst{position:absolute;left:50%;top:42%;pointer-events:none}
-.hero-burst i{position:absolute;font-style:normal;font-size:26px;animation:hero-burst .95s ease-out forwards}
-@keyframes hero-burst{to{transform:rotate(var(--a)) translateY(calc(var(--d)*-1)) scale(1.3);opacity:0}}
-.pet-card img.hero-thumb{object-fit:contain;height:150px}
-@media (prefers-reduced-motion:reduce){.hero-zzz{animation:none}}
+/* The still picture a pet starts on while its 3D view loads. */
+.pet-placeholder{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;transition:transform .25s ease-out}
+.pet-placeholder img{height:min(92%,640px);max-width:100%;object-fit:contain;animation:float 2.4s ease-in-out infinite alternate;filter:drop-shadow(0 18px 14px rgb(47 36 64 / 0.25))}
+.pet-card img.pet-thumb{object-fit:contain}
+@media (prefers-reduced-motion:reduce){.pet-placeholder{transition:none}.pet-placeholder img{animation:none}}
 
 /* Features panel: songs, voice FX, stickers, quests, mood */
 .features-bar{max-height:24dvh;overflow-y:auto;padding:6px 10px;background:rgba(255,248,235,.92);border-top:2px solid rgba(180,120,40,.25)}
@@ -1615,9 +1597,6 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
 .features-lyric-word.is-active{background:#ffd93d;border-radius:6px;padding:0 3px}
 .features-status{text-align:center;opacity:.95;font-weight:700;margin:0}
 .features-bar.is-open .features-status{position:sticky;bottom:0;z-index:2;background:#fff8eb;padding:8px 10px;border-radius:14px;box-shadow:0 -2px 8px rgb(47 36 64/.12)}
-.hero-props{position:absolute;inset:0;pointer-events:none;z-index:3}
-.hero-prop{position:absolute;transform:translate(-50%,-50%);font-size:clamp(36px,9vmin,64px);filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}
-.hero-goal{font-size:clamp(70px,18vmin,130px)}
 .stage[data-state="playing"] .features-bar,.stage[data-state="sleeping"] .features-bar{display:none}
 .features-present,.features-stickers-toggle,.features-replay,.features-stop-song,.features-fx-chip,.features-song,.features-prompt{min-height:48px}
 
@@ -1753,7 +1732,6 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
 }
 /* Pet fills the arena; landscape header floats over the sky instead of
    taking a row of the short screen. */
-.hero-pet{height:94%;bottom:2%}
 @media (orientation:landscape) and (max-height:540px){
   .stage .top{position:absolute;top:max(8px,var(--safe-top,0px));left:14px;right:14px;width:auto;margin:0}
   .controls{margin-top:4px;padding:4px 8px 2px}
@@ -1761,48 +1739,16 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
 }
 .features-bar.is-open{background:#fff8eb}
 @media (orientation:landscape) and (max-height:540px){
-  .hero-pet{transition:left .25s ease-out}
-  .stage:has(.features-bar.is-open) .hero-pet{left:calc(50% - 215px)}
+  .stage:has(.features-bar.is-open) .pet-placeholder{transform:translateX(-215px)}
   .stage:has(.features-bar.is-open) .stage-hint{left:calc(50% - 215px)}
 }
-@media (prefers-reduced-motion:reduce){.hero-pet{transition:none}}
 
-/* ---------- QA2 hero/visual fixes (30 Dec 2026) ----------
-   Talk double-image, hero size consistency, landscape overlap/clipped
-   labels/small pet, confetti spill, copy-me prompt/crop. */
-
-/* Mouth fill: opaque, fur-matched (colours set inline per pet), clipped to
-   the same muzzle ellipse as the sing layer it sits under. */
-.hero-mouth-fill{position:absolute;inset:0;opacity:0;pointer-events:none}
-/* Sing/blink canvases differ a few % from idle (dog/cat): stretch layers to
-   the pet box so face landmarks line up instead of letterboxing offset. */
-.hero-layer{object-fit:fill}
-
-/* Consistent hero size: height capped by arena height AND by width via the
-   pet's own aspect (cqw = arena width), so wide Tangelo is never cropped
-   at the edges, tall Clover stands the same height as everyone, ears clear
-   the hint pill, and copy-me's taller arena can't crop the sides/tail. */
+/* Arena is a size container so stage overlays can cap by arena width. */
 .arena{container-type:inline-size}
-.hero-pet{
-  --hero-aspect:0.64;
-  height:min(86%,calc(100% - 68px),calc(90cqw / var(--hero-aspect)));
-  aspect-ratio:var(--hero-aspect);
-  bottom:2%;
-}
 
 /* Confetti lives inside the arena now: it can never spill over the dock,
    buttons or screen edges. */
 .arena .confetti{inset:0;overflow:hidden;border-radius:inherit;z-index:5}
-
-/* Copy-me persistent instruction pill. */
-.hero-copy-prompt{
-  position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;
-  max-width:94%;padding:9px 18px;border:3px solid #fff;border-radius:999px;
-  background:rgb(255 255 255/.94);box-shadow:0 5px 0 rgb(47 36 64/.16),var(--lift);
-  font-weight:900;font-size:clamp(.95rem,4.2vw,1.15rem);line-height:1.2;text-align:center;
-  pointer-events:none;
-}
-.hero-copy-prompt span{display:block;color:var(--accent-deep,#d9502f);letter-spacing:.15em}
 
 /* Landscape phones (844x390): side dock instead of a bottom dock eating the
    height. Arena keeps the full height (pet ~300px, not 233), labels stay
@@ -1839,7 +1785,7 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
     top:auto;bottom:12px;left:12px;transform:none;
     animation-name:hint-life-landscape;
   }
-  .stage:has(.features-bar.is-open) .hero-pet{left:50%}
+  .stage:has(.features-bar.is-open) .pet-placeholder{transform:none}
   .stage:has(.features-bar.is-open) .stage-hint{left:12px}
   .stage .mic-notice{
     position:absolute;left:14px;bottom:12px;z-index:6;
@@ -1848,7 +1794,6 @@ body.a11y-big-buttons .features-toggle{min-height:64px;font-size:17px}
   }
   .stage .mic-notice.mic-primer span{flex:1 1 100%}
   .stage .mic-notice.mic-primer .chip{flex:1 1 0;min-width:0;white-space:normal}
-  .hero-pet{height:min(92%,calc(100% - 64px),calc(92cqw / var(--hero-aspect)))}
 }
 @keyframes hint-life-landscape{
   0%{opacity:0;transform:translateY(16px) scale(.88)}
@@ -2039,4 +1984,195 @@ body.a11y-big-buttons .games .label { font-size: 0.8rem; }
     top:-6px;margin:-6px -8px 4px;padding:6px 8px 2px;
   }
   .features-board,.features-playtime{padding:0}
+}
+
+/* ---------- Garden stage polish (30 Dec 2026) ----------
+   One warm garden frame for picker -> still picture -> 3D
+   sculpt, so picking Biscuit no longer swaps a patio for cartoon
+   wallpaper peeking round the canvas. The sculpt canvas is opaque and
+   paints its own room, so CSS works the frame around it (stage
+   backdrop in the top/dock margins, cartoon scenes hidden) plus a
+   soft photographic grade over it: sunlight wash, corner vignette and
+   a contact pool at the feet line (~90% of arena height, where the 3D
+   contact shadow sits). Picker cards get the same light and a shadow
+   pool under the thumbnail. Everything here is paint-only
+   (gradients/opacity): no layout, no blend modes, no canvas filter, so
+   the frame loop and tap targets are untouched. */
+
+/* Garden backdrop in the margins the arena does not cover: foliage and
+   string-light glow up top, sunlit patio below. */
+/* Park keeps the garden frame; the room scene gets an interior frame
+   in the 3D room's own tones (cream wall over oak), so the margins
+   no longer promise a garden around an indoor stage. */
+body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="park"])) {
+  background: linear-gradient(#6d9c4c, #e9c48d 62%, #d9a868);
+}
+body:has(.stage:not([hidden]):is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="room"], :not([data-scene]))) {
+  background: linear-gradient(#d8c9ab, #b98a58 78%, #96683c);
+}
+.stage:is([data-view="sculpt-3d"], [data-view="3d"])[data-scene="park"] {
+  background:
+    radial-gradient(circle 240px at 86% -30px, rgb(255 226 140 / 0.8), transparent 70%),
+    radial-gradient(circle, rgb(255 240 190 / 0.45) 2px, transparent 3.5px) 12px 6px / 92px 54px,
+    radial-gradient(ellipse 75% 34% at 12% 4%, rgb(52 96 38 / 0.55), transparent 70%),
+    radial-gradient(ellipse 70% 30% at 92% 10%, rgb(70 118 44 / 0.5), transparent 70%),
+    linear-gradient(#7cab54 0, #9ab868 16%, #d9bd83 46%, #eec48d 68%, #dda96c 100%);
+}
+.stage:is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="room"], :not([data-scene])) {
+  background:
+    radial-gradient(ellipse 62% 40% at 18% 0%, rgb(255 226 170 / 0.55), transparent 70%),
+    radial-gradient(circle, rgb(146 124 90 / 0.22) 2px, transparent 3px) 0 0 / 34px 34px,
+    linear-gradient(#e2d3b4 0, #d8c9ab 52%, #c9a876 74%, #a87c4c 100%);
+}
+/* The cartoon scenes would peek round the garden frame; the 3D room
+   already carries the scene. A 3D pet's game scenes (gym, show, bath,
+   night) are deliberate environments and keep their peek. */
+.stage:is([data-view="sculpt-3d"], [data-view="3d"]):is([data-scene="room"], [data-scene="park"], :not([data-scene])) .scene { opacity: 0; }
+
+/* Photographic grade over the 3D canvas: warm window light raking in
+   from the left (the 3D key's side — never a flat top wash over the
+   pet), corner vignette for depth, and a contact pool under the feet
+   so the sculpt sits in the light instead of on it. The
+   3D contact shadow stays the strong one; this only warms its surround.
+   Sits above the pet (z2) but below hint/confetti/banner/toggle. */
+.arena::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  background:
+    radial-gradient(ellipse 42% 7% at 50% 91%, rgb(62 34 10 / 0.30), rgb(62 34 10 / 0.10) 55%, transparent 72%),
+    radial-gradient(ellipse 88% 60% at 50% 38%, transparent 54%, rgb(43 30 12 / 0.22) 100%),
+    radial-gradient(ellipse 55% 42% at 6% 12%, rgb(255 205 130 / 0.13), transparent 70%),
+    linear-gradient(100deg, rgb(255 205 130 / 0.05), transparent 42%, transparent 80%, rgb(62 34 10 / 0.08));
+}
+.stage[data-view="sculpt-3d"] .arena::before,
+.stage[data-view="3d"] .arena::before { opacity: 1; }
+.stage[data-scene="night"] .arena::before { opacity: 0.5; }
+
+
+/* Picker: same garden light on every card, a shadow pool under the
+   thumbnail, and the sculpt card warmed like the stage it opens. */
+body:has(.picker:not([hidden])) {
+  background:
+    radial-gradient(circle 180px at 88% -40px, rgb(255 227 120 / 0.9), transparent 70%),
+    radial-gradient(circle, rgb(255 255 255 / 0.55) 2px, transparent 3px) 0 0 / 26px 26px,
+    linear-gradient(#bdeaff 0, #f7e3ba 46%, #eec48d 100%);
+}
+.picker::after {
+  background:
+    radial-gradient(ellipse 60% 100% at 18% 115%, rgb(111 174 78 / 0.72) 99%, transparent),
+    radial-gradient(ellipse 65% 90% at 85% 118%, rgb(85 136 60 / 0.68) 99%, transparent);
+}
+.pet-card {
+  background:
+    radial-gradient(circle 150px at 88% -30px, rgb(255 226 140 / 0.55), transparent 70%),
+    radial-gradient(circle at 50% 30%, rgb(255 255 255 / 0.95), transparent 62%),
+    linear-gradient(#fff, var(--card, #fff) 64%, #f0cf9f 100%);
+}
+.pet-card::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 50px;
+  width: 56%;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(74 42 12 / 0.20), transparent 70%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.pet-card[data-view="sculpt-3d"] {
+  background:
+    radial-gradient(circle 170px at 88% -30px, rgb(255 214 110 / 0.75), transparent 70%),
+    radial-gradient(ellipse 80% 42% at 50% 108%, rgb(111 174 78 / 0.35), transparent 70%),
+    radial-gradient(circle at 50% 30%, rgb(255 255 255 / 0.95), transparent 62%),
+    linear-gradient(#fff, var(--card, #fff) 60%, #eec48d 100%);
+}
+.pet-card img.pet-thumb {
+  object-position: center bottom;
+  filter: drop-shadow(0 12px 10px rgb(74 42 12 / 0.28));
+}
+
+/* Small portrait: shadow pool tracks the shorter name pill. */
+@media (max-width: 360px) {
+  .pet-card::before { bottom: 47px; width: 62%; }
+}
+/* Landscape phones: widen the vignette so only the far corners
+   darken, and keep the contact pool proportionate in the short arena. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .arena::before {
+    background:
+      radial-gradient(ellipse 36% 9% at 50% 91%, rgb(62 34 10 / 0.30), rgb(62 34 10 / 0.10) 55%, transparent 72%),
+      radial-gradient(ellipse 118% 94% at 50% 42%, transparent 58%, rgb(43 30 12 / 0.22) 100%),
+      radial-gradient(ellipse 42% 55% at 6% 10%, rgb(255 205 130 / 0.13), transparent 70%),
+      linear-gradient(100deg, rgb(255 205 130 / 0.05), transparent 42%, transparent 80%, rgb(62 34 10 / 0.08));
+  }
+  .pet-card::before { bottom: 50px; width: 48%; }
+}
+
+/* Reduced motion: no grade cross-fade. */
+@media (prefers-reduced-motion: reduce) {
+  .arena::before { transition: none; }
+}
+body.a11y-reduced-motion .arena::before { transition: none; }
+
+/* Forced colours: photographic shading must not muddy system colours. */
+@media (forced-colors: active) {
+  .arena::before,
+  .pet-card::before { display: none; }
+}
+
+/* ---------- PO blockers (30 Dec 2026): face-clear celebrations,
+   mic notice layout, landscape pet/More fun ----------
+   Star-burst/confetti used to spawn at face centre and cover the eyes
+   on arrival/dance (3D burst + particlePose + DOM confetti in JS now
+   fountain/fall beside the pet); DOM pieces get the same treatment
+   here. The mic primer used to sit in
+   flow and crush the arena (360x640: arena 148px; 390x844: 287px);
+   like the More fun sheet it is now an overlay decision sheet over
+   the dock, so the pet stays large. In landscape it overlays the
+   controls column instead of the arena, so the pet is not cropped
+   and the More fun toggle is never clipped behind it. The plain
+   mic-off notice (no dismiss, so it must not cover the dock) stays
+   in flow but as one compact row. */
+.confetti i{width:8px;height:13px;opacity:.92}
+.confetti i:nth-child(3n){width:9px;height:9px}
+.confetti i:nth-child(4n){width:6px;height:16px}
+@keyframes fall{
+  82%{opacity:.92}
+  to{transform:translate(var(--drift),105vh) rotate(var(--spin));opacity:0}
+}
+/* Mic primer: overlay sheet over the dock (portrait). */
+.stage .mic-notice.mic-primer{
+  position:absolute;left:10px;right:10px;bottom:calc(var(--safe-bottom,12px) + 4px);
+  z-index:30;width:auto;max-width:540px;margin:0 auto;
+  padding:12px 14px;gap:8px;font-size:.88rem;line-height:1.35;
+  max-height:calc(100dvh - 24px);overflow-y:auto;
+}
+.stage .mic-notice.mic-primer .chip{min-height:52px;flex:1 1 128px}
+/* Plain mic-off notice: one compact row in flow, dock stays usable. */
+.stage .mic-notice:not(.mic-primer){
+  flex-direction:row;flex-wrap:nowrap;align-items:center;text-align:left;
+  gap:10px;padding:8px 10px 8px 14px;margin-bottom:8px;font-size:.86rem;line-height:1.3;
+}
+.stage .mic-notice:not(.mic-primer) span{flex:1 1 auto;min-width:0}
+.stage .mic-notice:not(.mic-primer) .chip{flex:0 1 auto;min-height:48px;padding:8px 14px;white-space:normal}
+@media (orientation:landscape) and (max-height:540px){
+  /* Primer over the controls column: pet + More fun stay fully clear. */
+  .stage .mic-notice.mic-primer{
+    left:auto;right:10px;bottom:10px;width:min(330px,44vw);max-width:none;margin:0;
+    padding:10px 12px;gap:7px;font-size:.82rem;
+  }
+  /* Plain notice bottom-left, narrow enough to clear More fun. */
+  .stage .mic-notice:not(.mic-primer){
+    position:absolute;left:14px;bottom:12px;z-index:6;margin:0;
+    width:clamp(190px,calc(100vw - 504px),340px);
+    flex-wrap:wrap;max-height:calc(100dvh - 24px);overflow-y:auto;
+  }
+  .stage .mic-notice:not(.mic-primer) span{flex:1 1 100%}
+  .stage .mic-notice:not(.mic-primer) .chip{flex:1 1 auto}
 }

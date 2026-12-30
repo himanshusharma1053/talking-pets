@@ -1,14 +1,22 @@
 // Offline support: use the network when there is one, the saved copy when there isn't.
-// The precache is the picker shell (scripts, styles, thumbnails, sounds)
-// plus every hero pet's layers and the garden, downloaded in the
-// background at install: a hero picked for the first time while offline
-// must be the real pet, not its picker thumbnail stretched over a missing
-// background. The static first load stays light — hero art is still a
-// lazy dynamic import, it is only the offline copy that is fetched ahead.
-// three.js stays runtime-cached by the fetch handler the first time a 3D
-// pet is actually picked, so a hero-only visit never downloads it.
+// The precache is the picker shell only (scripts, styles, sounds and the
+// small still picture of each pet).
+// The lazy 3D chain — js/pet3d.js, js/sculpt.js, vendor/three.module.js +
+// three.core.js (~2.1MB) and the picked pet's files in models/<id>/
+// (~0.8MB) — is NOT precached: that is too much to download for a visit to
+// the picker. The fetch handler runtime-caches it on the first online pick,
+// so later offline picks of that pet work; before that a pet keeps its
+// still picture offline (app.js upgradeTo3d).
+//
+// Fetch strategy: network-first for code/markup/styles (a new release
+// is never mixed with last release's modules), stale-while-revalidate
+// only for the large, rarely-changing trees — vendor/ (three.js) and
+// models/ (the pets) — so a repeat pet pick does not wait on revalidating
+// megabytes before the pet can load. SWR can serve one stale copy after
+// they change, and a pet's files must match each other, so bump CACHE
+// below whenever vendor/ or models/ changes.
 
-const CACHE = 'talking-pets-v22';
+const CACHE = 'talking-pets-v28';
 const SHELL = [
   './',
   'index.html',
@@ -28,9 +36,15 @@ const SHELL = [
   'privacy.html',
   'icons/icon-192.png',
   'icons/icon-512.png',
-  'js/pet3d.js',
-  'js/hero-pet.js',
-  'js/hero-art/thumbs.js',
+  'icons/pets/cat.webp',
+  'icons/pets/dog.webp',
+  'icons/pets/bunny.webp',
+  'icons/pets/panda.webp',
+  'icons/pets/fox.webp',
+  'icons/pets/tangelo.webp',
+  'icons/pets/monkey.webp',
+  'icons/pets/penguin.webp',
+  'icons/pets/unicorn.webp',
   'js/effects.js',
   'js/progress.js',
   'js/needs.js',
@@ -65,31 +79,9 @@ const SHELL = [
   'sounds/goal1.wav',
 ];
 
-// Full hero layers + garden (embedded data URLs, one module per pet).
-// Precached best-effort, file by file: if one fetch fails the shell still
-// installs, that pet falls back to its thumbnail offline, and the fetch
-// handler runtime-caches its art on the next online pick.
-const HERO_ART = [
-  'js/hero-art/dog.js',
-  'js/hero-art/cat.js',
-  'js/hero-art/bunny.js',
-  'js/hero-art/panda.js',
-  'js/hero-art/fox.js',
-  'js/hero-art/tangelo.js',
-  'js/hero-art/garden.js',
-];
-
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then(async (cache) => {
-      await cache.addAll(SHELL);
-      const results = await Promise.allSettled(HERO_ART.map((url) => cache.add(url)));
-      for (const [i, result] of results.entries()) {
-        if (result.status === 'rejected') {
-          console.warn(`Talking Pets: could not precache ${HERO_ART[i]} for offline use.`, result.reason);
-        }
-      }
-    }),
+    caches.open(CACHE).then((cache) => cache.addAll(SHELL)),
   );
   self.skipWaiting();
 });
@@ -103,17 +95,31 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const isStaleWhileRevalidate = (url) => /\/(vendor|models)\//.test(url.pathname);
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const revalidate = fetch(event.request)
+    .then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+      }
+      return response;
+    });
+  if (isStaleWhileRevalidate(new URL(event.request.url))) {
+    // Serve the saved copy at once; refresh it in the background. With
+    // no saved copy (first pick) this is just the network fetch, and
+    // offline with no copy the fetch rejection stands — app.js keeps
+    // the still picture for exactly that case.
+    event.waitUntil(revalidate.catch(() => null));
+    event.respondWith(
+      caches.match(event.request, { ignoreSearch: true })
+        .then((cached) => cached ?? revalidate),
+    );
+    return;
+  }
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request, { ignoreSearch: true })),
+    revalidate.catch(() => caches.match(event.request, { ignoreSearch: true })),
   );
 });

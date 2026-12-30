@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ROUTINE_VERSION, ROUTINE_STORAGE_KEY, PHASES, PHASE_META, EFFECT_KEYS,
-  NEEDS_KEY_FOR_EFFECT, HERO_STATES, HERO_DETAILS, ACTIVITIES, ACTIVITY_IDS,
+  NEEDS_KEY_FOR_EFFECT, PET_STATES, PET_DETAILS, ACTIVITIES, ACTIVITY_IDS,
   CORE_ACTIVITIES, OPTIONAL_ACTIVITIES, CORE_UNIT_COUNT, HISTORY_LIMIT_DAYS,
   activityById, getActivity, isActivityId, activitiesForPhase, routineTimeline,
   routineDateKey, minutesOfDay, phaseForTime, phaseAt, createRoutineState,
@@ -86,10 +86,10 @@ test('phases tile the day: morning, afternoon, evening, night', () => {
     .flatMap((s) => s.activities).some((a) => a.optional));
 });
 
-test('animation maps only to existing hero states/details; sound to real cues/songs', () => {
+test('animation maps only to existing pet-view states/details; sound to real cues/songs', () => {
   for (const a of ACTIVITIES) {
-    assert.ok(HERO_STATES.includes(a.animation.state), `${a.id}: ${a.animation.state}`);
-    assert.ok(a.animation.detail === null || HERO_DETAILS.includes(a.animation.detail),
+    assert.ok(PET_STATES.includes(a.animation.state), `${a.id}: ${a.animation.state}`);
+    assert.ok(a.animation.detail === null || PET_DETAILS.includes(a.animation.detail),
       `${a.id}: ${a.animation.detail}`);
     assert.ok(a.animation.cue, a.id);
     assert.ok(a.sound.cue in RECORDINGS, `${a.id}: sound ${a.sound.cue}`);

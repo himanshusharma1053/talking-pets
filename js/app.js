@@ -11,9 +11,10 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples, clearLastPhrase as clearVoiceLastPhrase } from './voice.js';
 // pet3d.js (and the 2.1MB of three.js behind it) is deliberately NOT a
-// static import: hero-only visits never download it. It loads on demand
-// when a 3D pet is picked (see loadPet3d below).
-import { createHeroPetView, isHeroPet, loadHeroArt, loadHeroBg, petThumb } from './hero-pet.js';
+// static import: the picker shows small still pictures of the 3D pets
+// (icons/pets, rendered by tools/pets3d/stills.html) and 3D loads when a
+// pet is picked — see loadPet3d below; js/sculpt.js likewise only for a
+// sculpt pet (see SCULPT_PETS).
 import { createFeaturesUI, resolveSnapshot } from './features-ui.js';
 import { mount as mountRoutineUI } from './routine-ui.js';
 import { mount as mountBoardUI } from './board-ui.js';
@@ -68,6 +69,16 @@ function reportAttemptFailure(error) {
   if (attemptFailures.size >= 50) attemptFailures.clear();
   attemptFailures.add(signature);
   console.warn('Talking Pets: a flourish failed and was skipped.', error);
+}
+// Report a recoverable failure once per distinct key: warm-up and
+// fallback paths can fire on every tap, and a broken feature must be
+// visible in the console without flooding it (no silent catches).
+const warnedOnce = new Set();
+function warnOnce(key, message, error) {
+  if (warnedOnce.has(key)) return;
+  if (warnedOnce.size >= 50) warnedOnce.clear();
+  warnedOnce.add(key);
+  console.warn(message, error);
 }
 function attempt(fn) {
   try {
@@ -245,7 +256,9 @@ const pianoKeys = [...document.querySelectorAll('.piano button')];
 
 let pet = null;
 let view = null;
-let viewToken = 0; // invalidates a late 3D load after changing pet
+let viewToken = 0; // invalidates a late 3D/sculpt load after changing pet
+let currentLook = { x: 0, y: 0 }; // last look-at target, handed over on a view swap
+let stateStartedAt = 0; // when the current pose began, for mid-beat swaps
 let state = 'idle';
 let detail = null; // the part poked or the button pressed
 let headTaps = [];
@@ -321,46 +334,132 @@ const CARD_COLORS = {
   unicorn: '#eedcff',
 };
 
-// Picker cards use small pre-rendered thumbnails for every pet (heroes
-// and the 3D three): no WebGL, no three.js and no full-size artwork
-// before a pet is picked, so the picker paints straight away even on a
-// device with no GPU. A thumbnail that fails to load falls back to emoji.
+// ----- Which view each pet gets -----
+// SCULPT_PETS: pets with a picture-sheet 3D body in models/<id>/, worn by
+// js/sculpt.js: Biscuit (dog), Miso (cat), Clover (bunny), Dumpling
+// (panda), Rusty (fox) and Tangelo (tangelo). Coco, Pebble and Sparkle
+// open as their plain code-built 3D models. A new pet needs its files from
+// tools/pets3d and its id in SCULPT_IDS (js/sculpt.js) as well as here.
+// A pet whose body or WebGL fails keeps its still picture.
+const SCULPT_PETS = new Set(['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo']);
+const isSculptPet = (petToCheck) => Boolean(petToCheck && SCULPT_PETS.has(petToCheck.id));
+const petViewKind = (petToCheck) => (isSculptPet(petToCheck) ? 'sculpt-3d' : '3d');
+
+// Picker cards show a small still of each 3D pet, so the picker is
+// instant, works offline and needs no GPU. data-view names the view a
+// tap will open, for QA and for anyone reading the DOM.
+const stillPicture = (petToShow) => `icons/pets/${petToShow.id}.webp`;
 $('pet-grid').innerHTML = PETS.map((p) => `
-  <button class="pet-card" type="button" data-pet="${p.id}" style="--card:${CARD_COLORS[p.id]}">
-    <img class="hero-thumb" src="${petThumb(p)}" alt="${p.kind}" width="240" height="300" decoding="async">
+  <button class="pet-card" type="button" data-pet="${p.id}" data-view="${petViewKind(p)}" style="--card:${CARD_COLORS[p.id]}">
+    <img class="pet-thumb" src="${stillPicture(p)}" alt="${p.kind}" width="192" height="300" decoding="async">
     <strong>${p.name}</strong>
   </button>`).join('');
-for (const img of $('pet-grid').querySelectorAll('img')) {
-  img.addEventListener('error', () => {
-    const card = img.closest('[data-pet]');
-    const span = document.createElement('span');
-    span.className = 'pet-emoji';
-    span.textContent = findPet(card?.dataset.pet).emoji;
-    img.replaceWith(span);
-  }, { once: true });
-}
 
 // Warm exactly what the tapped pet needs, on touch-down (before the
-// bounce-and-choose beat): a hero's layers, or the 3D module. Nothing
-// is fetched for pets nobody picked.
+// bounce-and-choose beat): the 3D module, or — for a sculpt pet —
+// three.js and the sculpt module too. Nothing is fetched for pets
+// nobody approached.
 let pet3dModule = null;
+let sculptModule = null;
 function loadPet3d() {
   pet3dModule ??= import('./pet3d.js');
   return pet3dModule;
 }
-function warmPet(id) {
-  const p = findPet(id);
-  if (isHeroPet(p)) {
-    // Warm the lazy art modules; failures surface when the view loads.
-    loadHeroArt(p.id).catch(() => {});
-    loadHeroBg().catch(() => {});
-  } else {
-    loadPet3d().catch(() => { pet3dModule = null; });
+function loadSculptModule() {
+  sculptModule ??= import('./sculpt.js');
+  return sculptModule;
+}
+// One pet's sculpt, defensively: sculpt.js may be absent, still landing,
+// or shaped differently than promised, and every one of those must end
+// on the still picture (upgradeTo3d reports it), never a broken
+// stage.
+// Interface (js/sculpt.js): loadSculpts([id]) pre-generates the sculpt,
+// applySculpt(pet, model) dresses the pet3d model in it. A module that
+// instead resolves loadSculpts() to a { petId: sculpt } map, or exports
+// SCULPTS/getSculpt/buildSculpt, is accepted too via pet3d's
+// resolveSculpt (the one extraction implementation, unit-tested).
+async function loadSculptFor(petToLoad, pet3d) {
+  const mod = await loadSculptModule();
+  let loaded = null;
+  if (typeof mod.loadSculpts === 'function') loaded = await mod.loadSculpts([petToLoad.id]);
+  if (typeof mod.applySculpt === 'function') {
+    if (typeof mod.hasSculpt === 'function' && !mod.hasSculpt(petToLoad.id)) {
+      throw new Error(`no sculpt available for ${petToLoad.id} (${petToLoad.name})`);
+    }
+    return mod;
   }
+  for (const candidate of [loaded, mod.SCULPTS, mod.sculpts, mod.default, mod]) {
+    const sculpt = pet3d.resolveSculpt?.(candidate, petToLoad.id);
+    if (sculpt) return sculpt;
+  }
+  throw new Error(`no sculpt available for ${petToLoad.id} (${petToLoad.name})`);
+}
+// Let the placeholder actually paint (and bounce) between the heavy
+// synchronous blocks of a pet load — parsing three.js, unpacking a
+// pet's body, compiling WebGL shaders. Those blocks cannot be chunked from
+// here (they live in pet3d.js/sculpt.js), but yielding to paint around
+// each one stops them stacking into one long freeze, and the neutral
+// placeholder stays alive until the living-room swap. The timeout arm
+// keeps a hidden/backgrounded tab (where rAF never fires) from hanging
+// the load forever.
+const yieldToPaint = () => new Promise((resolve) => {
+  let done = false;
+  const finish = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(() => requestAnimationFrame(finish));
+  setTimeout(finish, 120);
+});
+
+// Warming is triggered by several intent signals (hover, focus,
+// touch-down); do the work once per pet. A failed warm clears the mark
+// so the next signal — or the pick itself — retries.
+const warmedPets = new Set();
+const sculptWarmedPets = new Set();
+function warmPet(id, { generate = false } = {}) {
+  const alreadyWarmed = warmedPets.has(id);
+  if (alreadyWarmed && (!generate || sculptWarmedPets.has(id))) return;
+  warmedPets.add(id);
+  if (generate) sculptWarmedPets.add(id);
+  const p = findPet(id);
+  const warmFailed = (what) => (error) => {
+    warmedPets.delete(id);
+    sculptWarmedPets.delete(id);
+    warnOnce(
+      `warm:${what}:${error?.message ?? error}`,
+      `Talking Pets: warming ${what} failed; it will retry when the pet is chosen.`,
+      error,
+    );
+  };
+  if (isSculptPet(p)) {
+    loadPet3d().catch((error) => { pet3dModule = null; warmFailed('the 3D module')(error); });
+    // Hover/focus only fetch code: sweeping a mouse across the grid must
+    // not download all six pets (about 0.8MB each). A touch-down starts
+    // the picked pet's own files, in idle time so the bounce stays smooth.
+    if (generate) loadSculptModule()
+      .then((mod) => {
+        const generateSculpt = () => {
+          Promise.resolve(mod.loadSculpts?.([p.id])).catch(warmFailed('the sculpt'));
+        };
+        if (window.requestIdleCallback) requestIdleCallback(generateSculpt, { timeout: 1500 });
+        else setTimeout(generateSculpt, 300);
+      })
+      .catch((error) => { sculptModule = null; warmFailed('the sculpt module')(error); });
+  } else {
+    loadPet3d().catch((error) => { pet3dModule = null; warmFailed('the 3D module')(error); });
+  }
+}
+// Intent signals, earliest first: hover/focus give desktop and keyboard
+// users a head start of seconds; touch-down is the last chance before
+// the bounce-and-choose beat. warmPet dedupes, so firing all three for
+// one card costs nothing. Nothing warms for a card nobody approached.
+for (const intent of ['pointerover', 'focusin']) {
+  $('pet-grid').addEventListener(intent, (e) => {
+    const card = e.target.closest('[data-pet]');
+    if (card) warmPet(card.dataset.pet);
+  });
 }
 $('pet-grid').addEventListener('pointerdown', (e) => {
   const card = e.target.closest('[data-pet]');
-  if (card) warmPet(card.dataset.pet);
+  if (card) warmPet(card.dataset.pet, { generate: true });
 });
 
 $('pet-grid').addEventListener('click', (e) => {
@@ -397,9 +496,11 @@ $('change-pet').addEventListener('click', () => {
   attempt(() => features?.closePanels());
   routineGreeted = false;
   featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
-  viewToken++; // a 3D module still loading must not resurrect this pet
+  viewToken++; // a 3D/sculpt load still in flight must not resurrect this pet
   attempt(() => view?.dispose());
   view = null;
+  currentLook = { x: 0, y: 0 };
+  delete stage.dataset.view;
   choosing = false;
   picker.classList.remove('choosing');
   for (const card of $('pet-grid').querySelectorAll('.picked')) card.classList.remove('picked');
@@ -410,9 +511,14 @@ $('change-pet').addEventListener('click', () => {
   attempt(() => voice?.setEnabled(false));
 });
 
-// Used when the device cannot draw 3D: a big emoji that still reacts to taps.
-function emojiView() {
-  holder.innerHTML = `<span class="pet-emoji big">${pet.emoji}</span>`;
+// The placeholder: a still picture of the same 3D pet. It is what a pet
+// starts on while its 3D view loads and what it keeps if that load fails
+// (no WebGL, offline before the first visit) — taps and games still run
+// on its ticker.
+function placeholderView(petToShow) {
+  holder.innerHTML = `<div class="pet-placeholder" aria-hidden="true">
+    <img src="${stillPicture(petToShow)}" alt="" draggable="false"></div>`;
+  const still = holder.querySelector('img');
   const nothing = () => {};
   // Without a 3D view there are no frames, so keep games running on a timer.
   let clock = null;
@@ -433,10 +539,135 @@ function emojiView() {
     clearPaint: nothing,
     setTicker: (fn) => (clock = setInterval(() => fn(0.05), 50)),
     dispose: () => clearInterval(clock),
+    snapshot: () => still,
     pick: () => 'belly',
   };
 }
 
+
+
+// The view a pet starts on while its 3D/sculpt view loads, and the
+// one it keeps if that load fails: the still picture above.
+function showPlaceholder(petToShow) {
+  view = placeholderView(petToShow);
+  stage.dataset.view = 'placeholder';
+  return view;
+}
+
+// Re-apply the moment to a freshly swapped-in view: bedtime and songs
+// own the pose over the app state, and an action already in progress
+// (dance, feed, a poke) resumes mid-beat instead of restarting, so the
+// placeholder->3D swap never breaks the fun it interrupts.
+function restorePose(targetView) {
+  const featureState = attempt(() => features?.getState());
+  if (featureState?.bedtime) attempt(() => targetView.setState('sleeping', null));
+  else if (featureState?.singing) attempt(() => targetView.setState('acting', 'dance'));
+  else {
+    const elapsed = Math.max(0, (performance.now() - stateStartedAt) / 1000);
+    attempt(() => targetView.setState(state, detail, { t: elapsed }));
+  }
+}
+
+// Load three.js (and, for a sculpt pet, its sculpt) and swap the
+// placeholder for the real 3D view. Every failure — no WebGL, sculpt
+// module missing/still landing, sculpt joints incomplete — keeps or
+// restores the still picture and reports once. The child always
+// has a working pet; a later pick may retry the download.
+async function upgradeTo3d(token, petAtPick) {
+  try {
+    // Fetch/parse in the background while the still picture paints
+    // and the arrival bounce plays; only the unavoidable synchronous
+    // blocks (module evaluation, sculpt unpacking, WebGL setup) run
+    // on the main thread, each separated by a yield to paint so the
+    // placeholder never freezes for their sum. Marks feed the real-phone
+    // check in docs/PERFORMANCE.md (performance.getEntriesByType).
+    attempt(() => performance.mark(`tp-placeholder-${token}`));
+    const pet3dPromise = loadPet3d();
+    const sculptModulePromise = isSculptPet(petAtPick) ? loadSculptModule() : null;
+    // A failed sculpt fetch is reported by loadSculptFor below, which
+    // awaits the same cached promise; this arm only stops an unhandled
+    // rejection while the placeholder is still painting.
+    sculptModulePromise?.catch(() => null);
+    await yieldToPaint();
+    const pet3d = await pet3dPromise;
+    if (token !== viewToken) return; // changed pet while loading
+    await yieldToPaint(); // placeholder animates before unpacking
+    const sculpt = isSculptPet(petAtPick) ? await loadSculptFor(petAtPick, pet3d) : null;
+    if (token !== viewToken) return;
+    await yieldToPaint(); // and again before WebGL setup/shader compile
+    if (token !== viewToken) return;
+    const oldView = view;
+    // Snapshot the placeholder for a short crossfade into the 3D
+    // living room, so the scene change is a fade, not a jump cut.
+    // The clone is inert (no taps, hidden from AT, ids stripped) and is
+    // removed on transitionend or a timeout, whichever comes first;
+    // reduced-motion users keep the instant swap.
+    let fadeClone = null;
+    if (!reducedMotion()) {
+      const placeholder = holder.querySelector('.pet-placeholder');
+      if (placeholder) {
+        fadeClone = placeholder.cloneNode(true);
+        fadeClone.removeAttribute('id');
+        for (const el of fadeClone.querySelectorAll('[id]')) el.removeAttribute('id');
+        fadeClone.setAttribute('aria-hidden', 'true');
+        fadeClone.style.pointerEvents = 'none';
+        fadeClone.style.zIndex = '3';
+        fadeClone.style.transition = 'opacity 360ms ease-out';
+      }
+    }
+    // Paint applied to the placeholder (or saved earlier) rides over.
+    const paint = { ...savedPaint(petAtPick.id), ...(attempt(() => oldView?.getPaint?.()) ?? {}) };
+    // Dispose the placeholder first, in the same beat, so no stale
+    // placeholder node can outlive the swap or wipe the new canvas.
+    // No blank frame is painted in between.
+    attempt(() => oldView?.dispose());
+    let real;
+    try {
+      real = pet3d.createPetView(holder, petAtPick, sculpt ? { sculpt } : {});
+    } catch (error) {
+      // Put the placeholder back exactly as it was, then report below.
+      showPlaceholder(petAtPick);
+      attempt(() => view.setOutfit(outfit));
+      attempt(() => view.setPaint(paint));
+      attempt(() => view.setTicker(tick));
+      applyA11y();
+      attempt(() => view.setLook(currentLook.x, currentLook.y));
+      restorePose(view);
+      if (game) attempt(() => view.setGame({ ...game.state, fx }));
+      throw error;
+    }
+    view = real;
+    stage.dataset.view = real.viewKind ?? (sculpt ? 'sculpt-3d' : '3d');
+    attempt(() => performance.measure(
+      `talking-pets:pet-load:${petAtPick.id}`, `tp-placeholder-${token}`));
+    if (fadeClone && token === viewToken) {
+      holder.append(fadeClone);
+      const removeFade = () => fadeClone.remove();
+      fadeClone.addEventListener('transitionend', removeFade, { once: true });
+      setTimeout(removeFade, 500); // transitionend may never fire if hidden
+      requestAnimationFrame(() => { fadeClone.style.opacity = '0'; });
+    }
+    attempt(() => view.setOutfit(outfit));
+    attempt(() => view.setPaint(paint));
+    attempt(() => view.setTicker(tick));
+    applyA11y(); // reduced motion and friends, on the new view too
+    attempt(() => view.setLook(currentLook.x, currentLook.y)); // still watching the finger
+    restorePose(view);
+    if (game) attempt(() => view.setGame({ ...game.state, fx }));
+    if (state === 'idle' && !featuresBusy) {
+      attempt(() => view.popIn?.());
+      burst('mixed'); // the 3D arrival gets its little celebration
+    }
+  } catch (error) {
+    if (token !== viewToken) return;
+    pet3dModule = null; // a later pick may retry the download
+    sculptModule = null;
+    console.warn(
+      `Talking Pets: 3D view for ${petAtPick.name} unavailable, keeping the still picture.`,
+      error,
+    );
+  }
+}
 
 // ---------- My day / Board games / Playtime games ----------
 // Mounted by features-ui into its panels on every open, disposed on
@@ -572,35 +803,12 @@ function choosePet(id) {
   picker.hidden = true;
   stage.hidden = false;
   const token = ++viewToken;
-  if (isHeroPet(pet)) {
-    try {
-      view = createHeroPetView(holder, pet);
-    } catch {
-      view = emojiView();
-    }
-  } else {
-    // 3D pet: three.js loads now, only because this pet was picked. The
-    // emoji stand-in keeps the stage alive meanwhile and stays for good
-    // if WebGL is unavailable (pet3d probes quietly, no console errors).
-    view = emojiView();
-    loadPet3d()
-      .then(({ createPetView }) => {
-        if (token !== viewToken) return; // changed pet while loading
-        const real = createPetView(holder, pet); // throws without WebGL
-        attempt(() => view?.dispose());
-        view = real;
-        attempt(() => view.setOutfit(outfit));
-        attempt(() => view.setPaint(savedPaint(pet.id)));
-        attempt(() => view.setTicker(tick));
-        attempt(() => view.setState(state, detail));
-        applyA11y();
-        attempt(() => view.popIn?.());
-      })
-      .catch(() => {
-        pet3dModule = null; // a later pick may retry the download
-        // Emoji view already in place: graceful, nothing to announce.
-      });
-  }
+  currentLook = { x: 0, y: 0 };
+  showPlaceholder(pet);
+  // Every pet is sculpt or plain 3D: three.js (and the sculpt) load
+  // now, only because this pet was picked, then swap in over the
+  // still picture, which stays if the load fails. See upgradeTo3d.
+  upgradeTo3d(token, pet);
   outfit = savedOutfit(pet.id);
   // Each flourish on its own: a paint or outfit hiccup must not lose the pet.
   attempt(() => view.setOutfit(outfit));
@@ -614,12 +822,11 @@ function choosePet(id) {
       // plugin, so Save/Share cannot work there — hide them rather
       // than claim a picture was saved when nothing happened.
       allowCardSaveShare: !window.Capacitor?.isNativePlatform?.(),
-      // Photo booth snapshot: 3D view renders a frame (data URL); a
-      // hero view returns its unshipped source path, so resolveSnapshot
-      // falls back to the live hero <img> (shipped data-URL artwork)
-      // instead of 404ing into the emoji portrait.
-      snapshot: () => resolveSnapshot(
-        attempt(() => view?.snapshot?.()), holder.querySelector('.hero-idle')),
+      // Photo booth snapshot: a 3D/sculpt view renders a frame (data
+      // URL); the placeholder returns its still picture. resolveSnapshot
+      // drops anything that is not a data:/blob: URL or drawable, so a
+      // stray file path can never 404 into the card.
+      snapshot: () => resolveSnapshot(attempt(() => view?.snapshot?.()), null),
       // Sharing a card always goes through the grown-ups gate first.
       requestShare: (blob, filename) => { pendingShare = { blob, filename }; openGate('share'); },
       sounds: () => sounds, view: () => view, sayLine,
@@ -947,9 +1154,15 @@ function noteActivity() {
 // a couple of seconds so the pet never stares off-screen for good. The 3D
 // view smooths the motion; this only chooses targets.
 function lookAt(x, y, homeAfter = 2600) {
+  currentLook = { x, y };
   attempt(() => view?.setLook(x, y));
   clearTimeout(lookTimer);
-  if (homeAfter > 0) lookTimer = setTimeout(() => attempt(() => view?.setLook(0, 0)), homeAfter);
+  if (homeAfter > 0) {
+    lookTimer = setTimeout(() => {
+      currentLook = { x: 0, y: 0 };
+      attempt(() => view?.setLook(0, 0));
+    }, homeAfter);
+  }
 }
 
 function scheduleIdle(delay = 26000) {
@@ -969,8 +1182,10 @@ function idleNudge() {
   attentionTimer = setTimeout(() => stage.classList.remove('attention', 'bored'), 2800);
   buzz(8);
   // A little head-tracking wiggle to catch the eye: left, right, centre.
-  lookAt(-0.75, 0.15, 0);
-  setTimeout(() => { if (state === 'idle') lookAt(0.75, 0.15, 0); }, 450);
+  // Reduced motion keeps the pet alive but calm: a smaller, slower sway.
+  const sway = reducedMotion() ? 0.3 : 0.75;
+  lookAt(-sway, 0.15, 0);
+  setTimeout(() => { if (state === 'idle') lookAt(sway, 0.15, 0); }, reducedMotion() ? 700 : 450);
   setTimeout(() => { if (state === 'idle') lookAt(0, 0.1); }, 900);
   // Shut the mic first so the pet never hears (and repeats) its own quip;
   // openMic polls and reopens once the line has finished.
@@ -991,6 +1206,7 @@ function enter(to, payload, line) {
   const cheering = to === 'reacting' && payload === 'cheer';
   if (!cheering && !['idle', 'listening', 'talking'].includes(to)) hideResults();
   state = to;
+  stateStartedAt = performance.now();
   detail = ['reacting', 'acting', 'playing'].includes(to) ? payload : null;
   attempt(() => view.setMouth(0));
   attempt(() => view.setState(to, detail));
@@ -1421,13 +1637,18 @@ function clearConfetti() {
 function throwConfetti(count = 40) {
   if (reducedMotion()) return; // celebration without the rain, if asked
   const box = $('confetti');
+  // Side curtains only (PO blocker): pieces used to fall across the
+  // whole arena, straight over the pet's eyes on arrival/dance. They
+  // now fall in the outer columns (eyes sit around 38–62% of the
+  // arena width) with a small outward drift, never crossing the face.
   box.innerHTML = Array.from({ length: Math.min(70, Math.max(0, count)) }, (_, i) => {
+    const left = i % 2 === 0;
     const style = [
-      `--x:${Math.random() * 100}%`,
+      `--x:${left ? 2 + Math.random() * 14 : 84 + Math.random() * 14}%`,
       `--color:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]}`,
       `--time:${1.6 + Math.random() * 1.4}s`,
       `--wait:${Math.random() * 0.5}s`,
-      `--drift:${Math.random() * 120 - 60}px`,
+      `--drift:${(left ? -1 : 1) * Math.random() * 26}px`,
       `--spin:${Math.random() * 1440 - 720}deg`,
     ].join(';');
     return `<i style="${style}"></i>`;
@@ -2004,7 +2225,9 @@ document.body.classList.add('ready');
 // Register when the browser is idle so the precache never competes with
 // first paint or the picker thumbnails on a slow connection.
 if ('serviceWorker' in navigator && !window.Capacitor) {
-  const register = () => navigator.serviceWorker.register('sw.js').catch(() => {});
+  const register = () => navigator.serviceWorker.register('sw.js').catch((error) => {
+    warnOnce('service-worker', 'Talking Pets: offline support could not register.', error);
+  });
   if (window.requestIdleCallback) requestIdleCallback(register, { timeout: 4000 });
   else setTimeout(register, 1500);
 }

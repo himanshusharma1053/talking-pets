@@ -10,7 +10,7 @@ const read = (path) => readFileSync(path, 'utf8');
 function shippedText() {
   const files = [
     'index.html', 'styles.css', 'README.md', 'ROADMAP.md', 'PLAY_STORE.md',
-    ...readdirSync('js').filter((f) => f.endsWith('.js') && f !== 'hero-assets.js')
+    ...readdirSync('js').filter((f) => f.endsWith('.js'))
       .map((f) => `js/${f}`),
   ];
   return files.map((f) => [f, read(f)]);
@@ -50,8 +50,27 @@ test('prototypes and generated sources stay out of the push set', () => {
   }
 });
 
+test('the pets\' source and what is still unconfirmed are recorded', () => {
+  const assets = read('ASSETS.md');
+  assert.match(assets, /93230.*93235/s, 'names the picture sheets');
+  assert.match(assets, /Gemini/);
+  assert.match(assets, /not legal advice/);
+  assert.match(assets, /not yet confirmed/i);
+  assert.match(assets, /AI-generated/);
+  assert.match(read('docs/SCULPT_PETS.md'), /ASSETS\.md/);
+  assert.match(read('docs/ASSET_PROVENANCE.md'), /ASSETS\.md/);
+});
+
 test('no bundled fonts or webfont downloads', () => {
   for (const [file, text] of shippedText()) {
     assert.doesNotMatch(text, /@font-face|fonts\.googleapis|\.woff2?\b|\.ttf\b|\.otf\b/i, file);
+  }
+});
+
+test('the Muse-made pictures are gone and nothing asks for them', () => {
+  for (const gone of ['js/hero-art', 'js/hero-pet.js', 'assets/pets']) assert.ok(!existsSync(gone), gone);
+  for (const [name, text] of [...shippedText(), ['sw.js', read('sw.js')], ['scripts/build-web.js', read('scripts/build-web.js')]]) {
+    if (name.endsWith('.md')) continue;
+    assert.doesNotMatch(text, /hero-art|hero-pet|assets\/pets/, name);
   }
 });

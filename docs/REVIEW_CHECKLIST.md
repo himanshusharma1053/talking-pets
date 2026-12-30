@@ -100,6 +100,15 @@ the app is not a review.**
 - [ ] GitHub pushes go as a single batch with one approval; no push
       without the owner's go-ahead.
 
+## 8. Real-phone speed and heat (release gate)
+
+- [ ] Before any Play release: the device protocol in
+      [`PERFORMANCE.md`](PERFORMANCE.md) §3 run on real mid/low-end
+      Android phones — cold/warm/offline pet load, 15–20 min sustained
+      play, frame rate, battery and heat/throttling recorded there.
+      Desktop Chromium numbers do not substitute; until recorded, the
+      check is **not done** and must be listed as such.
+
 ## Reviewer sign-off
 
 The reviewer states explicitly: app run in Chromium (version/viewports),
