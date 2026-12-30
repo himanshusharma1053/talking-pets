@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -20,19 +21,17 @@
             </intent-filter>
         </activity>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
-        </provider>
     </application>
+
+    <!-- A microphone makes talk-back work, but every game works without one,
+         so do not exclude devices that have none. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Permissions -->
 
     <!-- The pet repeats what it hears. The sound stays in memory and is never saved or sent. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Normal (no-prompt) permission so recording/playback can route audio correctly. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Everything the app needs is inside it, so it never goes online. Removing

@@ -38,14 +38,30 @@ The microphone only works on `localhost` or over HTTPS, so to use the app on a p
 
 ## Android app
 
-The `android/` folder packages the app for Google Play with Capacitor. It needs Node.js 24.
+The `android/` folder packages the app for Google Play with Capacitor 9
+(app ID `app.talkingpets.kids`, min Android 8 / API 26, target API 37).
+It needs Node.js 24, and JDK 21 plus the Android SDK (via
+[Android Studio](https://developer.android.com/studio)) to compile.
 
 ```bash
-npm run android        # copy the app into the Android project
-npm run android:open   # open it in Android Studio
+npm ci
+npm run android          # build www/ and `cap sync android`
+npm run android:open     # open it in Android Studio; press Run
+npm run android:debug    # sync, then assembleDebug (installable test APK)
+npm run android:release  # sync, then bundleRelease (Play .aab)
 ```
 
-Every push also builds a test APK on GitHub Actions. How to sign it and publish it is in [PLAY_STORE.md](PLAY_STORE.md).
+The release bundle is signed only when the upload-key environment variables
+are set (`TP_KEYSTORE`, `TP_KEYSTORE_PASSWORD`, `TP_KEY_ALIAS`,
+`TP_KEY_PASSWORD`); without them it builds unsigned and cannot be uploaded.
+Bump `versionCode` in `android/app/build.gradle` for every Play upload and
+keep `versionName` in step with `package.json`.
+
+Every push and pull request also runs the tests and builds a debug APK
+(`talking-pets-debug-apk` artifact) on GitHub Actions
+(`.github/workflows/android.yml`); a signed release bundle
+(`talking-pets-play-bundle`) is built only once the upload-key secrets are
+configured. How to sign and publish is in [PLAY_STORE.md](PLAY_STORE.md).
 
 ## Grown-ups
 

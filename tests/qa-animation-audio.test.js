@@ -1,0 +1,172 @@
+// QA coverage for the pure animation and audio helpers (actions.js
+// easing/pose maths, vad.js sample conditioning, voice.js mic-error
+// classification). All import safely in Node; no browser APIs run.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  clampUnit, envelope, easeOutBack, easeInOut, hopPose,
+  smoothLevel as smoothPose, blinkAmount, lookTarget, seededUnit, groove,
+} from '../js/actions.js';
+import { peakLevel, conditionSamples, smoothLevel, rms } from '../js/vad.js';
+import { classifyMicError } from '../js/voice.js';
+import { sayWithDucking } from '../js/speech.js';
+
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
+
+test('qa: clampUnit bounds values and tames junk', () => {
+  assert.equal(clampUnit(-1), 0);
+  assert.equal(clampUnit(0.4), 0.4);
+  assert.equal(clampUnit(2), 1);
+  for (const junk of [NaN, Infinity, -Infinity, undefined]) assert.equal(clampUnit(junk), 0);
+});
+
+test('qa: envelope rises, holds and falls within 0..1', () => {
+  assert.equal(envelope(0), 0);
+  assert.equal(envelope(0.5), 1);
+  assert.equal(envelope(1), 0);
+  for (let p = 0; p <= 1; p += 0.01) {
+    const value = envelope(p);
+    assert.ok(value >= 0 && value <= 1, `p=${p}`);
+  }
+  assert.ok(envelope(0.05) < envelope(0.1)); // still rising
+  assert.ok(envelope(0.95) < envelope(0.8)); // falling away
+});
+
+test('qa: easings start at 0, end at 1 and easeOutBack overshoots', () => {
+  for (const ease of [easeOutBack, easeInOut]) {
+    assert.ok(near(ease(0), 0));
+    assert.ok(near(ease(1), 1));
+    assert.ok(near(ease(-5), 0)); // clamped, not extrapolated
+    assert.ok(near(ease(5), 1));
+  }
+  assert.ok(easeOutBack(0.6) > 1);
+  assert.ok(near(easeInOut(0.5), 0.5));
+  let previous = 0;
+  for (let p = 0; p <= 1; p += 0.05) {
+    assert.ok(easeInOut(p) >= previous, `monotonic at ${p}`);
+    previous = easeInOut(p);
+  }
+});
+
+test('qa: hopPose crouches, peaks mid-hop and squashes on landing', () => {
+  assert.equal(hopPose(0).y, 0);
+  assert.ok(hopPose(0.09).squash > 0 && hopPose(0.09).y === 0); // crouch
+  const peak = hopPose(0.53, 2);
+  assert.ok(near(peak.y, 2, 1e-6));
+  assert.ok(peak.squash < 0); // stretched in the air
+  assert.ok(hopPose(0.94).squash > 0 && hopPose(0.94).y === 0); // landing
+  assert.ok(near(hopPose(1).y, 0) && near(hopPose(1).squash, 0, 1e-9));
+  for (let p = 0; p <= 1; p += 0.01) assert.ok(hopPose(p).y >= 0, `p=${p}`);
+});
+
+test('qa: pose smoothing attacks faster than it releases and ignores junk', () => {
+  const opened = smoothPose(0, 1, 1 / 60);
+  const closed = smoothPose(1, 0, 1 / 60);
+  assert.ok(opened > 0 && opened < 1);
+  assert.ok(1 - closed < opened); // release moves less per frame
+  assert.equal(smoothPose(0.5, 1, 0), 0.5); // no time, no move
+  assert.equal(smoothPose(NaN, 0.7, 1 / 60), 0.7);
+});
+
+test('qa: blinkAmount is shut only mid-blink', () => {
+  assert.equal(blinkAmount(-0.1), 0);
+  assert.equal(blinkAmount(0), 0);
+  assert.ok(near(blinkAmount(0.08), 1));
+  assert.equal(blinkAmount(0.16), 0);
+  assert.equal(blinkAmount(10), 0);
+});
+
+test('qa: lookTarget has a dead zone and never leaves the unit circle', () => {
+  assert.deepEqual(lookTarget(0.01, -0.01), { x: 0, y: 0 });
+  const corner = lookTarget(3, 4);
+  assert.ok(near(Math.hypot(corner.x, corner.y), 1, 1e-9));
+  assert.ok(corner.x > 0 && corner.y > 0);
+  const junk = lookTarget(NaN, Infinity);
+  assert.ok(Number.isFinite(junk.x) && Number.isFinite(junk.y));
+});
+
+test('qa: seededUnit is deterministic, in range and varies with its inputs', () => {
+  assert.equal(seededUnit(7, 3), seededUnit(7, 3));
+  const values = new Set();
+  for (let i = 0; i < 200; i++) {
+    const value = seededUnit(42, i, 1);
+    assert.ok(value >= 0 && value < 1, String(value));
+    values.add(value);
+  }
+  assert.ok(values.size > 190); // not stuck repeating
+  assert.notEqual(seededUnit(1, 2, 0), seededUnit(1, 2, 1));
+});
+
+test('qa: groove bounces on the beat and stays bounded', () => {
+  assert.deepEqual(groove(0), { bounce: 0, sway: 0, lean: 1 });
+  for (let t = 0; t < 4; t += 0.01) {
+    const { bounce, sway, lean } = groove(t);
+    assert.ok(bounce >= 0 && bounce <= 1);
+    assert.ok(Math.abs(sway) <= 1 && Math.abs(lean) <= 1);
+  }
+});
+
+test('qa: peakLevel finds the loudest sample either way up', () => {
+  assert.equal(peakLevel(new Float32Array(0)), 0);
+  assert.ok(near(peakLevel(new Float32Array([0.1, -0.7, 0.3])), 0.7, 1e-6));
+});
+
+test('qa: conditionSamples normalises without clipping or mutating the input', () => {
+  const loud = new Float32Array(4800).map((_, i) => Math.sin(i / 10) * 0.95);
+  const copy = Float32Array.from(loud);
+  const out = conditionSamples(loud, 48000);
+  assert.equal(out.length, loud.length);
+  assert.ok(peakLevel(out) <= 0.9, String(peakLevel(out)));
+  assert.deepEqual(loud, copy);
+  assert.equal(out[0], 0); // fade-in: no click at the start
+
+  const quiet = new Float32Array(4800).map((_, i) => Math.sin(i / 10) * 0.01);
+  assert.ok(rms(conditionSamples(quiet, 48000)) > rms(quiet)); // quiet child boosted
+});
+
+test('qa: conditionSamples survives silence, empties and a bad sample rate', () => {
+  assert.deepEqual([...conditionSamples(new Float32Array(0), 48000)], []);
+  const silence = conditionSamples(new Float32Array(1000), 48000);
+  assert.ok(silence.every((v) => v === 0));
+  assert.ok(conditionSamples(new Float32Array([1, 2, 3]), 0).every((v) => v === 0));
+  const withJunk = conditionSamples(new Float32Array([NaN, 0.5, -0.5, Infinity]), 48000);
+  assert.ok(withJunk.every(Number.isFinite));
+});
+
+test('qa: level smoothing opens faster than it closes and settles at zero', () => {
+  assert.ok(smoothLevel(0, 1, 35) > 0.5);
+  assert.ok(smoothLevel(1, 0, 35) > smoothLevel(0, 1, 35) - 0.2);
+  assert.equal(smoothLevel(0.001, 0, 1000), 0);
+  assert.equal(smoothLevel(NaN, NaN, NaN), 0);
+  assert.ok(smoothLevel(0, 5, 1000) <= 1); // target clamped
+});
+
+test('qa: mic errors classify into stable codes', () => {
+  const named = (name) => Object.assign(new Error('x'), { name });
+  assert.equal(classifyMicError(named('NotAllowedError')).code, 'denied');
+  assert.equal(classifyMicError(named('SecurityError')).code, 'denied');
+  assert.equal(classifyMicError(named('NotFoundError')).code, 'no-device');
+  assert.equal(classifyMicError(named('OverconstrainedError')).code, 'no-device');
+  assert.equal(classifyMicError(named('NotReadableError')).code, 'busy');
+  assert.equal(classifyMicError(named('NotSupportedError')).code, 'unsupported');
+  assert.equal(classifyMicError(new Error('needs HTTPS')).code, 'insecure');
+  assert.equal(classifyMicError(new Error('???')).code, 'unknown');
+  assert.equal(classifyMicError(null).code, 'unknown');
+  assert.equal(classifyMicError(undefined).code, 'unknown');
+  for (const name of ['NotAllowedError', 'NotFoundError']) {
+    const info = classifyMicError(named(name));
+    assert.equal(info.retryable, true);
+    assert.ok(info.message.length > 10);
+  }
+  assert.equal(classifyMicError(new Error('needs HTTPS')).retryable, false);
+});
+
+test('qa: ducking only when speech starts (no speechSynthesis in Node/Android WebView)', () => {
+  const calls = [];
+  const sounds = { setDucked: (on) => calls.push(on) };
+  // say() returns false here (no synth), so nothing must be ducked.
+  assert.equal(sayWithDucking('hello', { speech: {} }, sounds), false);
+  assert.deepEqual(calls, []);
+  assert.equal(sayWithDucking('', null, sounds), false);
+  assert.deepEqual(calls, []);
+});

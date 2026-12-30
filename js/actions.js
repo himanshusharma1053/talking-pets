@@ -104,3 +104,107 @@ export function headPoke(recent, now) {
 export function pickLine(lines, random = Math.random()) {
   return lines[Math.min(lines.length - 1, Math.floor(random * lines.length))];
 }
+
+// ---------- Animation helpers (pure, shared by the 3D view) ----------
+// Kept here, with no browser or three.js dependency, so they can be unit
+// tested directly and reused by any future 2D fallback.
+
+export const clampUnit = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
+const smoothstep = (p) => { const x = clampUnit(p); return x * x * (3 - 2 * x); };
+
+// Rise smoothly, hold, then fall smoothly. `p` is progress from 0 to 1.
+export function envelope(p, attack = 0.15, release = 0.35) {
+  const x = clampUnit(p);
+  const up = attack > 0 ? smoothstep(x / attack) : 1;
+  const down = release > 0 ? smoothstep((1 - x) / release) : 1;
+  return Math.min(up, down);
+}
+
+// Overshoot easing: shoots past 1, then settles back. The backbone of
+// pop-ins and happy reactions. easeOutBack(0) = 0, easeOutBack(1) = 1.
+export function easeOutBack(p, overshoot = 1.70158) {
+  const x = clampUnit(p) - 1;
+  return 1 + (overshoot + 1) * x * x * x + overshoot * x * x;
+}
+
+export function easeInOut(p) {
+  const x = clampUnit(p);
+  return x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2;
+}
+
+// A hop that crouches first (anticipation), leaves the ground, then lands
+// with a squash. Returns { y, squash } for progress p in 0..1, scaled by
+// `height`; squash is positive when squashed flat, negative when stretched.
+export function hopPose(p, height = 1) {
+  const x = clampUnit(p);
+  if (x < 0.18) { // crouch
+    const k = Math.sin((x / 0.18) * Math.PI);
+    return { y: 0, squash: 0.16 * k };
+  }
+  if (x > 0.88) { // landing squash
+    const k = Math.sin(((x - 0.88) / 0.12) * Math.PI);
+    return { y: 0, squash: 0.18 * k };
+  }
+  const air = (x - 0.18) / 0.7;
+  return { y: Math.sin(air * Math.PI) * height, squash: -0.07 * Math.sin(air * Math.PI) };
+}
+
+// Frame-rate independent smoothing with a fast attack and slower release:
+// a mouth snaps open on a loud syllable but closes gently, so speech does
+// not look like chattering teeth. Rates are per second.
+export function smoothLevel(current, target, dt, attack = 30, release = 12) {
+  if (!Number.isFinite(current)) return clampUnit(target);
+  if (!(dt > 0)) return current;
+  const goal = Number.isFinite(target) ? target : 0;
+  const rate = goal > current ? attack : release;
+  return current + (goal - current) * (1 - Math.exp(-rate * dt));
+}
+
+// How closed the eyes are, `since` seconds after a blink starts (0 = open,
+// 1 = shut). Smooth both ways instead of snapping.
+export function blinkAmount(since, duration = 0.16) {
+  if (!(since >= 0) || since >= duration) return 0;
+  return Math.sin((since / duration) * Math.PI);
+}
+
+// Clamp a look direction to the unit circle with a small dead zone, so a
+// pointer resting near the middle does not make the pet stare off-centre
+// and corners do not twist its head further than edges do.
+export function lookTarget(x, y, deadZone = 0.04) {
+  let lx = Number.isFinite(x) ? x : 0;
+  let ly = Number.isFinite(y) ? y : 0;
+  const mag = Math.hypot(lx, ly);
+  if (mag <= deadZone) return { x: 0, y: 0 };
+  const scaled = Math.min(1, (mag - deadZone) / (1 - deadZone)) / mag;
+  lx *= scaled; ly *= scaled;
+  return { x: lx, y: ly };
+}
+
+// Deterministic 0..1 pseudo-random from integers: particle bursts look
+// scattered but need no stored state and no Math.random in the frame loop.
+export function seededUnit(seed, index, salt = 0) {
+  let h = (seed * 374761393 + index * 668265263 + salt * 2246822519) >>> 0;
+  h = (h ^ (h >> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+}
+
+// One dance beat: bounce peaks on the beat, sway crosses zero on it.
+// `t` is seconds; the default tempo matches the dance music cue (2 beats/s
+// of bounce, one full side-to-side sway per second).
+export function groove(t, beatsPerSecond = 2) {
+  const phase = t * beatsPerSecond * Math.PI;
+  return { bounce: Math.abs(Math.sin(phase)), sway: Math.sin(phase / 2), lean: Math.cos(phase / 2) };
+}
+
+// Lip-sync mouth shape for an openness 0..1: quiet speech is a wide
+// smile-open, mid is a plain open mouth, loud rounds into an "O".
+// Returns width/height multipliers and how far the jaw drops.
+export function mouthShape(open, out = {}) {
+  const o = clampUnit(open);
+  out.wide = o < 0.45 ? 0.88 + o * 0.55 : 1.13 - (o - 0.45) * 0.6;
+  out.tall = Math.max(0.12, o * (o > 0.7 ? 1.12 : 1));
+  out.jaw = o * 0.075;
+  return out;
+}

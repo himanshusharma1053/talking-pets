@@ -63,5 +63,6 @@ iPhone and iPad can use the same Capacitor project later (`npx cap add ios`), wh
 ## Known gaps to close before any launch
 
 - Talk-back, sounds and spoken lines have not been tested on real phones across brands.
+- Play launch admin still needs the owner: upload keystore + GitHub secrets, a contact email in `privacy.html` and its public hosting, store screenshots/feature graphic, and (if Play Console asks for it) the 12-tester/14-day closed test. Checklist and draft listing copy: [PLAY_STORE.md](PLAY_STORE.md).
 - On the web version, the 3D library is large and the first load on a slow connection is slow. The Android app has everything on the phone already.
 - No tests yet for the 3D code or the audio path.

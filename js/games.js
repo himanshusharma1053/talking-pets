@@ -1,6 +1,25 @@
 // The rules of the mini-games. Pure logic, no browser APIs: the app feeds in
 // time and taps, and draws whatever `state` says.
 
+// One frame's worth of time, made safe: a stalled tab, a backgrounded phone
+// or a corrupt clock must never teleport a game to its end (or backwards).
+// Anything unusable counts as no time passing; a long gap counts as a
+// slightly slow frame, so the game simply carries on where it left off.
+export const MAX_STEP = 0.1; // seconds; about six frames at 60fps
+export function stepDt(dt) {
+  return Number.isFinite(dt) ? Math.min(MAX_STEP, Math.max(0, dt)) : 0;
+}
+
+// A random source made safe the same way: always a number in [0, 1), even
+// if the one handed in misbehaves, so a spawn can never land off the board.
+function roller(random) {
+  return () => {
+    const r = typeof random === 'function' ? random() : NaN;
+    return Number.isFinite(r) ? Math.min(0.999999, Math.max(0, r)) : 0.5;
+  };
+}
+const whole = (n) => Number.isInteger(n);
+
 export const BOXING = {
   seconds: 30,
   slots: 6, // places a pad can appear
@@ -12,7 +31,8 @@ export const BOXING = {
 
 // Pads pop up one at a time; tap one before it vanishes to score.
 export function createBoxing(random = Math.random) {
-  const g = { kind: 'boxing', seconds: BOXING.seconds, time: 0, left: BOXING.seconds, score: 0, streak: 0, target: null, wait: 0.6, lastSlot: -1, over: false };
+  random = roller(random);
+  const g = { kind: 'boxing', seconds: BOXING.seconds, time: 0, left: BOXING.seconds, score: 0, streak: 0, bestStreak: 0, target: null, wait: 0.6, lastSlot: -1, over: false };
 
   function spawn() {
     // Never the same place twice in a row.
@@ -26,6 +46,7 @@ export function createBoxing(random = Math.random) {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'spawn', 'miss', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -56,6 +77,7 @@ export function createBoxing(random = Math.random) {
       if (g.over || g.target?.slot !== slot) return false;
       g.score += 1;
       g.streak += 1;
+      g.bestStreak = Math.max(g.bestStreak, g.streak);
       g.target = null;
       g.wait = BOXING.gap;
       return true;
@@ -79,7 +101,7 @@ export const SWING = {
 
 // A pendulum you push. Each forward swing that goes high enough scores.
 export function createSwing() {
-  const g = { kind: 'swing', seconds: SWING.seconds, time: 0, left: SWING.seconds, angle: 0, speed: 0, score: 0, cooldown: 0, over: false };
+  const g = { kind: 'swing', seconds: SWING.seconds, time: 0, left: SWING.seconds, angle: 0, speed: 0, score: 0, streak: 0, perfects: 0, cooldown: 0, over: false };
 
   function advance(dt, events) {
     const before = g.speed;
@@ -93,10 +115,14 @@ export function createSwing() {
     if (before > 0 && g.speed <= 0 && g.angle > 0) {
       if (g.angle >= SWING.bellAngle) {
         g.score += 2;
+        g.streak += 1;
         events.push('bell');
       } else if (g.angle >= SWING.starAngle) {
         g.score += 1;
+        g.streak += 1;
         events.push('star');
+      } else {
+        g.streak = 0; // a swing that never got high breaks the run
       }
     }
   }
@@ -105,6 +131,7 @@ export function createSwing() {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'star', 'bell', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -123,6 +150,7 @@ export function createSwing() {
     push() {
       if (g.over || g.cooldown > 0 || Math.abs(g.angle) > SWING.reach) return null;
       const perfect = Math.abs(g.angle) < SWING.perfectZone;
+      if (perfect) g.perfects += 1;
       g.speed += (g.speed < 0 ? -1 : 1) * (perfect ? SWING.perfect : SWING.push);
       g.cooldown = SWING.cooldown;
       return perfect ? 'perfect' : 'push';
@@ -150,13 +178,15 @@ export const YUCKS = ['🧦', '🥾', '🐛'];
 
 // Food falls from the sky; steer the pet under it. Yucky things cost a star.
 export function createCatch(random = Math.random) {
-  const g = { kind: 'catch', seconds: CATCH.seconds, time: 0, left: CATCH.seconds, score: 0, petX: 0, targetX: 0, items: [], wait: 0.8, nextId: 0, over: false };
+  random = roller(random);
+  const g = { kind: 'catch', seconds: CATCH.seconds, time: 0, left: CATCH.seconds, score: 0, streak: 0, petX: 0, targetX: 0, items: [], wait: 0.8, nextId: 0, over: false };
   const pick = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
 
   return {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'catch', 'yuck', 'drop', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -186,11 +216,15 @@ export function createCatch(random = Math.random) {
         const atPaws = item.y <= CATCH.catchY && item.y > CATCH.catchY - CATCH.catchDepth;
         if (atPaws && Math.abs(item.x - g.petX) < CATCH.reach) {
           g.score = Math.max(0, g.score + (item.yuck ? -1 : 1));
+          g.streak = item.yuck ? 0 : g.streak + 1;
           events.push(item.yuck ? 'yuck' : 'catch');
           return false;
         }
         if (item.y <= 0) {
-          if (!item.yuck) events.push('drop');
+          if (!item.yuck) {
+            g.streak = 0;
+            events.push('drop');
+          }
           return false;
         }
         return true;
@@ -199,6 +233,7 @@ export function createCatch(random = Math.random) {
     },
     // Send the pet towards this sideways position.
     steer(x) {
+      if (!Number.isFinite(x)) return; // a stray touch must not lose the pet
       g.targetX = Math.max(-CATCH.range, Math.min(CATCH.range, x));
     },
   };
@@ -218,7 +253,8 @@ export const POP = {
 
 // The pet blows bubbles; tap them before they float away.
 export function createPop(random = Math.random) {
-  const g = { kind: 'pop', seconds: POP.seconds, time: 0, left: POP.seconds, score: 0, bubbles: [], wait: 0.5, nextId: 0, over: false };
+  random = roller(random);
+  const g = { kind: 'pop', seconds: POP.seconds, time: 0, left: POP.seconds, score: 0, streak: 0, bubbles: [], wait: 0.5, nextId: 0, over: false };
 
   function place(bubble) {
     bubble.y = POP.mouthY + POP.rise * (bubble.golden ? 1.4 : 1) * bubble.age;
@@ -229,6 +265,7 @@ export function createPop(random = Math.random) {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'blow', 'escape', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -260,6 +297,7 @@ export function createPop(random = Math.random) {
         bubble.age += dt;
         place(bubble);
         if (bubble.y < POP.top) return true;
+        g.streak = 0;
         events.push('escape');
         return false;
       });
@@ -271,6 +309,7 @@ export function createPop(random = Math.random) {
       if (g.over || !bubble) return null;
       g.bubbles = g.bubbles.filter((b) => b !== bubble);
       g.score += bubble.golden ? 3 : 1;
+      g.streak += 1;
       return bubble.golden ? 'gold' : 'pop';
     },
   };
@@ -293,8 +332,9 @@ export const PENALTY = {
 
 // You take penalties; the pet is in goal.
 export function createPenalty(random = Math.random) {
+  random = roller(random);
   const g = {
-    kind: 'penalty', seconds: PENALTY.seconds, time: 0, left: PENALTY.seconds, score: 0,
+    kind: 'penalty', seconds: PENALTY.seconds, time: 0, left: PENALTY.seconds, score: 0, streak: 0,
     phase: 'ready', shot: null, keeperX: 0, outcome: null, result: null, over: false,
   };
   const within = (value, most) => Math.max(-most, Math.min(most, value));
@@ -303,6 +343,7 @@ export function createPenalty(random = Math.random) {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'goal', 'save', 'miss', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -317,7 +358,12 @@ export function createPenalty(random = Math.random) {
       if (g.phase === 'flying' && g.shot.t >= PENALTY.flight) {
         g.phase = 'result';
         g.result = g.outcome;
-        if (g.result === 'goal') g.score += 1;
+        if (g.result === 'goal') {
+          g.score += 1;
+          g.streak += 1;
+        } else {
+          g.streak = 0;
+        }
         events.push(g.result);
       } else if (g.phase === 'result' && g.shot.t >= PENALTY.flight + PENALTY.recover) {
         Object.assign(g, { phase: 'ready', shot: null, result: null, outcome: null, keeperX: 0 });
@@ -326,7 +372,7 @@ export function createPenalty(random = Math.random) {
     },
     // Kick the ball at this point of the goal mouth. Returns whether a shot was taken.
     shoot(x, y) {
-      if (g.over || g.phase !== 'ready') return false;
+      if (g.over || g.phase !== 'ready' || !Number.isFinite(x) || !Number.isFinite(y)) return false;
       const onTarget = Math.abs(x) <= PENALTY.halfWidth + PENALTY.margin && y >= 0 && y <= PENALTY.height + PENALTY.margin;
       // The keeper guesses: sometimes right, sometimes not.
       g.keeperX = random() < PENALTY.guess ? within(x, PENALTY.keeperRange) : (random() * 2 - 1) * PENALTY.keeperRange;
@@ -352,11 +398,12 @@ export const TUNES = [
 // Any key plays a note. The key that comes next in the tune is lit up, and
 // pressing it scores a star.
 export function createPiano() {
-  const g = { kind: 'piano', seconds: PIANO.seconds, time: 0, left: PIANO.seconds, score: 0, tune: 0, at: 0, next: TUNES[0][0], over: false };
+  const g = { kind: 'piano', seconds: PIANO.seconds, time: 0, left: PIANO.seconds, score: 0, streak: 0, tune: 0, at: 0, next: TUNES[0][0], over: false };
 
   return {
     state: g,
     update(dt) {
+      dt = stepDt(dt);
       if (g.over) return [];
       g.time += dt;
       g.left = Math.max(0, PIANO.seconds - g.time);
@@ -367,9 +414,13 @@ export function createPiano() {
     // Returns 'right' for the lit key, 'tune' when that finished a tune,
     // 'free' for any other key, or null once the game is over.
     press(key) {
-      if (g.over) return null;
-      if (key !== g.next) return 'free';
+      if (g.over || !whole(key) || key < 0 || key >= PIANO.keys) return null;
+      if (key !== g.next) {
+        g.streak = 0;
+        return 'free';
+      }
       g.score += 1;
+      g.streak += 1;
       g.at += 1;
       const finished = g.at === TUNES[g.tune].length;
       if (finished) {
@@ -394,15 +445,17 @@ export const HIDE = {
 
 // The pet hides behind one of three things and peeks out now and then.
 export function createHide(random = Math.random) {
+  random = roller(random);
   const spots = HIDE.spotX.length;
   // Never the same hiding place twice in a row.
   const choose = (last) => (Math.max(0, last) + (last < 0 ? Math.floor(random() * spots) : 1 + Math.floor(random() * (spots - 1)))) % spots;
-  const g = { kind: 'hide', seconds: HIDE.seconds, time: 0, left: HIDE.seconds, score: 0, phase: 'hiding', t: 0, spot: choose(-1), peek: 0, wrong: null, over: false };
+  const g = { kind: 'hide', seconds: HIDE.seconds, time: 0, left: HIDE.seconds, score: 0, streak: 0, phase: 'hiding', t: 0, spot: choose(-1), peek: 0, wrong: null, over: false };
 
   return {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'hidden', 'peek', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -430,12 +483,14 @@ export function createHide(random = Math.random) {
     },
     // Look behind this hiding place. Returns 'found', 'wrong', or null if it isn't hiding yet.
     guess(spot) {
-      if (g.over || g.phase !== 'hidden') return null;
+      if (g.over || g.phase !== 'hidden' || !whole(spot) || spot < 0 || spot >= spots) return null;
       if (spot !== g.spot) {
+        g.streak = 0;
         g.wrong = { spot, t: 0 };
         return 'wrong';
       }
       g.score += 1;
+      g.streak += 1;
       Object.assign(g, { phase: 'found', t: 0, peek: 0, wrong: null });
       return 'found';
     },
@@ -455,9 +510,10 @@ export const SIMON = {
 // The pet touches its head, tummy and feet in some order; copy it. Each
 // finished round earns a star and the next round is one move longer.
 export function createSimon(random = Math.random) {
+  random = roller(random);
   const part = () => SIMON.parts[Math.min(SIMON.parts.length - 1, Math.floor(random() * SIMON.parts.length))];
   const g = {
-    kind: 'simon', seconds: SIMON.seconds, time: 0, left: SIMON.seconds, score: 0,
+    kind: 'simon', seconds: SIMON.seconds, time: 0, left: SIMON.seconds, score: 0, streak: 0,
     sequence: Array.from({ length: SIMON.startLength }, part),
     phase: 'ready', t: 0, index: 0, showing: null, shown: -1, over: false,
   };
@@ -467,6 +523,7 @@ export function createSimon(random = Math.random) {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'show' (see state.showing), 'go', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -504,14 +561,17 @@ export function createSimon(random = Math.random) {
     // The player touched this part. Returns 'right', 'round' when that finished
     // the sequence, 'wrong', or null if it isn't the player's turn.
     tap(touched) {
-      if (g.over || g.phase !== 'copy') return null;
+      // A tap somewhere that is not a move at all is ignored, not punished.
+      if (g.over || g.phase !== 'copy' || !SIMON.parts.includes(touched)) return null;
       if (touched !== g.sequence[g.index]) {
+        g.streak = 0;
         enter('wrong');
         return 'wrong';
       }
       g.index += 1;
       if (g.index < g.sequence.length) return 'right';
       g.score += 1;
+      g.streak += 1;
       enter('right');
       return 'round';
     },
@@ -529,6 +589,7 @@ export const FACES = ['🐱', '🐶', '🐰', '🐼', '🦊', '🐵', '🐧', '�
 
 // Cards lie face down. Turn over two; if they match they stay.
 export function createMatch(random = Math.random) {
+  random = roller(random);
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
       const j = Math.min(i, Math.floor(random() * (i + 1)));
@@ -540,7 +601,7 @@ export function createMatch(random = Math.random) {
     const faces = shuffle([...FACES]).slice(0, pairs);
     return shuffle([...faces, ...faces]).map((face) => ({ face, up: false, matched: false }));
   };
-  const g = { kind: 'match', seconds: MATCH.seconds, time: 0, left: MATCH.seconds, score: 0, pairs: MATCH.firstPairs, cards: deal(MATCH.firstPairs), open: [], wait: 0, cleared: 0, over: false };
+  const g = { kind: 'match', seconds: MATCH.seconds, time: 0, left: MATCH.seconds, score: 0, streak: 0, pairs: MATCH.firstPairs, cards: deal(MATCH.firstPairs), open: [], wait: 0, cleared: 0, over: false };
 
   function turnBack() {
     for (const i of g.open) g.cards[i].up = false;
@@ -552,6 +613,7 @@ export function createMatch(random = Math.random) {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'deal', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -573,6 +635,7 @@ export function createMatch(random = Math.random) {
     // Turn over card `i`. Returns 'flip' for the first of a pair, 'match' or
     // 'miss' for the second, or null if that card can't be turned.
     flip(i) {
+      if (!whole(i)) return null;
       const card = g.cards[i];
       if (g.over || !card || card.matched) return null;
       if (g.wait > 0) turnBack(); // no need to wait for the last two to turn back
@@ -582,12 +645,14 @@ export function createMatch(random = Math.random) {
       if (g.open.length === 1) return 'flip';
       const [first, second] = g.open.map((index) => g.cards[index]);
       if (first.face !== second.face) {
+        g.streak = 0;
         g.wait = MATCH.showTime;
         return 'miss';
       }
       first.matched = second.matched = true;
       g.open = [];
       g.score += 1;
+      g.streak += 1;
       if (g.cards.every((each) => each.matched)) g.cleared = MATCH.clearTime;
       return 'match';
     },
@@ -640,6 +705,9 @@ export const SLOTS = [['head', '🎩'], ['eyes', '👓'], ['neck', '🧣']];
 
 // Keep only real clothes in real places, e.g. from an outfit saved long ago.
 export function cleanOutfit(saved) {
+  // Anything that is not a plain object (an old save, a corrupt one, a
+  // string) simply means "wearing nothing", never a crash.
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
   const outfit = {};
   for (const [slot] of SLOTS) {
     const id = saved?.[slot];
@@ -658,7 +726,8 @@ export function createDress(wearing) {
     },
     // Look at another part of the wardrobe.
     choose(slot) {
-      if (slot in WARDROBE) g.slot = slot;
+      // hasOwn, not `in`: 'toString' is not a place to wear anything.
+      if (Object.hasOwn(WARDROBE, slot)) g.slot = slot;
     },
     // Put this on, or take it off if it is already on. Returns 'on', 'off' or null.
     wear(id) {
@@ -693,6 +762,7 @@ export function createBath() {
     state: g,
     // Move time on by dt seconds. Returns what happened: 'clean', 'end'.
     update(dt) {
+      dt = stepDt(dt);
       const events = [];
       if (g.over) return events;
       g.time += dt;
@@ -716,9 +786,10 @@ export function createBath() {
     // Use the chosen tool on this part for dt seconds. The shower falls on
     // everything, so it needs no part. Returns whether it did anything.
     rub(zone, dt) {
-      if (g.clean || g.over) return false;
+      dt = stepDt(dt);
+      if (g.clean || g.over || dt === 0) return false;
       const amount = dt / BATH.rubTime;
-      const p = g.zones[zone];
+      const p = Object.hasOwn(g.zones, zone) ? g.zones[zone] : null;
       if (g.tool === 'shower') {
         for (const each of parts()) {
           each.foam = Math.max(0, each.foam - amount);
@@ -744,5 +815,7 @@ export function createBath() {
 
 // Compare a finished game's score with the best so far.
 export function newRecord(score, best) {
-  return score > 0 && score > (best ?? 0);
+  // A corrupt best score counts as none, so a real score still celebrates.
+  const previous = Number.isFinite(best) && best > 0 ? best : 0;
+  return Number.isFinite(score) && score > 0 && score > previous;
 }

@@ -6,7 +6,7 @@ Steps marked **(you)** need your accounts, money, identity or secret keys and ca
 
 ## 1. Build and try it on a phone
 
-Every push to GitHub builds a test APK: open the repository's **Actions** tab, pick the latest **Android** run and download `talking-pets-debug-apk`. Copy it to an Android phone and open it (allow "install unknown apps" when asked).
+Every push to GitHub builds a test APK: open the repository's **Actions** tab, pick the latest **Android** run and download the `talking-pets-debug-apk` artifact. Copy it to an Android phone and open it (allow "install unknown apps" when asked).
 
 To build on your own computer instead, you need Node.js 24 and [Android Studio](https://developer.android.com/studio):
 
@@ -45,7 +45,7 @@ Never commit this file. To let GitHub build the store bundle for you, add four r
 | `TP_KEY_ALIAS` | `upload` |
 | `TP_KEY_PASSWORD` | the key password |
 
-The next **Android** run then also produces `talking-pets-play-bundle` (an `.aab`), which is what you upload to Play. To build it locally instead, set the same four names as environment variables, with `TP_KEYSTORE` pointing at the `.jks` file, and run `./gradlew bundleRelease` in `android/`.
+The next **Android** run then also produces a signed `talking-pets-play-bundle` artifact (an `.aab`), which is what you upload to Play. Before the secrets exist, CI builds only the debug APK and skips the bundle. To build it locally instead, set the same four names as environment variables, with `TP_KEYSTORE` pointing at the `.jks` file, and run `./gradlew bundleRelease` in `android/`.
 
 Raise `versionCode` in `android/app/build.gradle` by one for every upload.
 
@@ -54,7 +54,7 @@ Raise `versionCode` in `android/app/build.gradle` by one for every upload.
 You already have a Play Console account (Still Launcher is published from it), so there is no sign-up or fee.
 
 1. **Create app** → name "Talking Pets", type **Game**, **Free**. Choosing Free cannot be changed to paid later, which suits a no-purchases app.
-2. Personal accounts created after 13 November 2023 must run a **closed test with at least 12 testers for 14 days in a row** for each app before it can go to production. Reuse Still Launcher's tester list or Google Group so the same people opt in to this app as well; they need to keep it installed for the 14 days.
+2. **Closed testing gate:** new personal developer accounts (created after 13 November 2023) must run a closed test with **at least 12 testers opted in for 14 continuous days** before applying for production access. Because Still Launcher is already published from this account, check the Play Console dashboard first — it will say whether the requirement still applies to this app or has already been satisfied. If it applies, reuse Still Launcher's tester list or Google Group so the same people opt in to this app too, and recruit a few spares (13–15) in case someone drops out; testers must stay opted in for the full 14 days.
 3. Use the closed test to try the app on the testers' phones too.
 
 ## 5. Host the privacy policy (you)
@@ -63,26 +63,87 @@ Play needs a public web address for it. The text is in `privacy.html`; first rep
 
 ## 6. Store forms for a children's app (you, using these answers)
 
-- **Target audience and content:** pick the age groups you are aiming at (for example 5 and under, 6–8). Including under-13s puts the app under the **Families policy**. The app is built to meet it: no ads, no tracking or analytics SDKs, no accounts, no purchases, no links out, a grown-up question in front of the settings, and the microphone can be switched off.
-- **Data safety:** "No data collected" and "No data shared". The microphone is used on the device only and nothing leaves it, which Google's form does not count as collection.
-- **Permissions declaration:** the app uses `RECORD_AUDIO` only to play the child's voice back in the pet's voice; audio stays in memory and is discarded.
-- **Ads:** "No, my app does not contain ads".
-- **Content rating (IARC questionnaire):** no violence beyond cartoon boxing pads, no user communication, no sharing, no purchases. Expect an "Everyone / PEGI 3" rating.
+- **Category:** Game → Educational (or Casual). **Tags:** kids, animals, voice.
+- **Target audience and content:** pick the age groups you are aiming at (for example 5 and under, 6–8). Including under-13s puts the app under the **Families policy**. The app is built to meet it: no ads, no tracking or analytics SDKs, no accounts, no purchases, no links out, a grown-up question in front of the settings, and the microphone can be switched off. Answer "appeals to children: yes", and that the store listing is aimed at parents.
+- **Data safety:** "Does your app collect or share any of the required user data types?" → **No**. Nothing is collected, shared, or transmitted: microphone audio is processed in memory on the device and discarded (Google does not count on-device-only processing that never leaves the device as collection), scores/outfits/settings stay in local storage, and the app has no internet permission at all. Security practices: data is not encrypted in transit because no data is transmitted; there is no account, so no account-deletion URL is needed.
+- **Permissions declaration:** the only sensitive permission is `RECORD_AUDIO`, used solely so the pet can repeat the child's voice back; audio stays in memory and is discarded. (`MODIFY_AUDIO_SETTINGS` is a normal, no-prompt permission for audio routing.)
+- **Ads:** "No, my app does not contain ads". **In-app purchases:** none. **App access:** all functionality is available without login or special access — say so, no test credentials needed.
+- **Content rating (IARC questionnaire):** category Game; no violence beyond cartoon boxing pads (answer the mild/cartoon-violence question honestly if asked), no sexual content, no language, no controlled substances, no gambling, no user communication, no sharing of location or personal info, no purchases. Expect "Everyone / PEGI 3".
+- **Other declarations:** not a news, health, finance, government or COVID app; no foreground-service, exact-alarm, photo/video or notification permissions are requested.
 - **Teacher Approved** (optional): apps that meet Families get considered automatically for the Kids tab.
 
 ## 7. Store listing (you)
 
-- **Name:** check it isn't someone's trademark. "Talking Pets" is generic and similar names already exist; a more distinctive name ranks and protects better.
-- **Icon** 512×512 (`icons/icon-512.png`), **feature graphic** 1024×500, at least 4 phone **screenshots**, ideally tablet screenshots and a short video.
-- Short and full description. Say "No ads. No in-app purchases. Nothing leaves the device." early: it's the main thing parents look for.
+- **Name:** check it isn't someone's trademark. "Talking Pets" is generic and similar names already exist; a more distinctive name ranks and protects better. Title limit is 30 characters.
+- **Icon:** 512×512 PNG, 32-bit with alpha, max 1 MB (`icons/icon-512.png`).
+- **Feature graphic:** 1024×500 PNG/JPEG, no alpha, max 15 MB — keep text/pets away from the edges (it gets cropped on some surfaces).
+- **Phone screenshots:** 2–8, PNG/JPEG, 16:9 or 9:16, each side 320–3840 px (use real-device shots at e.g. 1080×1920; at least 4, ideally 6: pet picker, talk-back, two games, dress-up, bath). **Tablet screenshots** (7" and 10") are strongly recommended for a kids' app and help featuring; same aspect rules. A short preview video (YouTube link) is optional.
+- **Contact details:** a support email parents can write to (same address as the privacy policy) and optionally a website. This email is shown publicly on the listing.
+
+### Draft listing copy
+
+**Title (30 chars max):** `Talking Pets: Funny Voice` (25) — or plain `Talking Pets`.
+
+**Short description (80 chars max):**
+`A friendly pet repeats what you say in a funny voice. No ads, no tracking.` (74)
+
+**Full description (4000 chars max):**
+
+> Meet your new talking pet! Pick a cat, dog, bunny, panda, fox, monkey,
+> penguin or unicorn, say something, and your pet repeats it back in a silly
+> voice.
+>
+> No ads. No in-app purchases. No accounts. Nothing your child says ever
+> leaves the device — the app cannot even connect to the internet.
+>
+> PLAY TOGETHER
+> • Talk back: your pet listens and repeats you in its own funny voice
+> • Poke its head, belly, tail and feet — each one does something different
+> • Nine mini-games: boxing, the swing, catch the food, bubbles, football
+>   penalties, piano, hide and seek, memory match and copy-me
+> • Paint your pet any colour, dress it up in hats and glasses, and give it
+>   a bath when it gets muddy
+> • Feed it, bounce it on a trampoline, make it dance — or put it to sleep
+>
+> MADE FOR YOUNG CHILDREN
+> • Big, simple buttons and a pet that speaks aloud, so there is nothing to read
+> • Works completely offline — perfect for car journeys and flights
+> • A grown-up question guards the settings, where the microphone, spoken
+>   lines and volume can be turned off
+>
+> PRIVATE BY DESIGN
+> The microphone is used only so the pet can repeat what it hears. Sound is
+> held in memory for a few seconds, played back once, and thrown away. It is
+> never saved, never sent anywhere, and never shared. Best scores, outfits
+> and paint colours stay on the device.
 
 ## 8. Release
 
-Upload the `.aab` to the closed testing track, invite the 12+ testers, wait the 14 days, then apply for production access and promote the release. Google's review of children's apps usually takes a few days.
+Upload the signed `.aab` to the closed testing track, invite the 12+ testers,
+wait the 14 days (if the gate applies — §4), then apply for production access
+and promote the release, ideally as a staged rollout (e.g. 20% → 50% → 100%).
+Google's review of children's apps usually takes a few days. Enrol in **Play
+App Signing** when prompted (default for new apps): Google holds the app
+signing key, your keystore is only the upload key, and a lost upload key can
+be reset through Play Console support — but still back it up, with its
+passwords, somewhere that is not this repository.
+
+### Release checklist
+
+- [ ] `versionCode` bumped, `versionName` matches `package.json`
+- [ ] CI run green; `talking-pets-play-bundle` artifact present (built only when key secrets are set)
+- [ ] Debug APK tried on two real phones (talk-back, mic deny path, games, Grown-ups gate, rotation, tablet if available)
+- [ ] `[CONTACT EMAIL]` replaced in `privacy.html`; policy hosted at a public URL and that URL entered in Play Console
+- [ ] Upload keystore created/reused, backed up, four GitHub secrets set
+- [ ] Listing: title, short/full description, icon, feature graphic, phone (+ tablet) screenshots, category, contact email
+- [ ] Forms: target audience/Families, data safety (no collection/sharing), ads (none), content rating, app access (no login)
+- [ ] Closed test: 12+ testers opted in for 14 continuous days, if the dashboard requires it
+- [ ] Production release notes written; staged rollout chosen
 
 ## Requirements already handled in the code
 
-- Targets Android API 37, above Play's current minimum (API 36 from 31 August 2026).
-- Internet permission removed; microphone permission asked only when a pet is chosen, and can be turned off by a grown-up.
+- Targets Android API 37, above Play's current minimum (API 36 from 31 August 2026); minimum Android 8 (API 26).
+- Internet permission removed and cleartext traffic disabled; microphone permission asked only when a pet is chosen, can be turned off by a grown-up, and is not required hardware (`uses-feature` not required), so mic-less devices are not excluded.
+- Backups disabled (`allowBackup=false`), so nothing is copied to cloud backup or device transfer; the unused Capacitor FileProvider is not declared in the manifest.
 - No third-party SDKs at all; the only library is three.js, bundled.
-- Release builds are minified and signed with the upload key.
+- Release builds are minified/resource-shrunk and signed with the upload key when the secrets are present; without them CI skips the bundle.

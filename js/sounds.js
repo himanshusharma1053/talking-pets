@@ -8,6 +8,17 @@
 // To change a sound, replace its file in sounds/ (see sounds/LICENSE.txt).
 export const RECORDINGS = { punch: 3, kick: 2, appear: 2, pop: 3, catch: 2, star: 1, bell: 1, miss: 1, tune: 1, win: 1, goal: 1 };
 
+// A playback rate nudged by up to `amount` (e.g. 0.03 = ±3%), so repeated
+// taps and pops do not sound mechanically identical. Pure/testable: pass a
+// fixed `random` in tests.
+export function variedRate(base = 1, amount = 0.03, random = Math.random) {
+  const spread = Math.min(0.25, Math.max(0, amount));
+  return base * (1 + (random() * 2 - 1) * spread);
+}
+
+// Longer musical recordings keep their pitch; only short effects vary.
+const STEADY = new Set(['tune', 'win', 'goal', 'bell']);
+
 // `output` is where everything ends up: the speakers, or a volume control in front of them.
 export function createSounds(ctx, output = ctx.destination) {
   // Everything passes through a gentle limiter, so stacked sounds never get harsh.
@@ -15,7 +26,10 @@ export function createSounds(ctx, output = ctx.destination) {
   master.gain.value = 0.7;
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -14;
+  limiter.knee.value = 18;
   limiter.ratio.value = 6;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.25;
   master.connect(limiter).connect(output);
 
   // A short room echo. A little of it makes thin beeps sound like real objects.
@@ -30,38 +44,80 @@ export function createSounds(ctx, output = ctx.destination) {
   roomLevel.gain.value = 0.22;
   room.connect(roomLevel).connect(master);
 
-  // Every sound plays through the bus, so swapping it silences whatever is playing.
-  let bus = newBus();
+  // Sounds play through layered buses, so swapping them silences whatever
+  // is playing, and music/ambience can be ducked under the pet's voice
+  // (see duck/setDucked) without touching effects or the voice itself.
+  //   sfx     taps, pops, game effects
+  //   music   dance tune, twinkles, fanfares
+  //   ambient snoring and other background loops
+  //   voice   the pet's own wordless calls; never ducked
+  let buses;
+  let ducked = false;
+  let duckTimer = null;
+  let disposed = false;
   function newBus() {
     const gain = ctx.createGain();
     gain.connect(master);
     gain.connect(room);
     return gain;
   }
+  function newBuses() {
+    buses = { sfx: newBus(), music: newBus(), ambient: newBus(), voice: newBus() };
+    applyDuck(0);
+  }
+  // Ramp music/ambience down (and effects a little) while the pet speaks
+  // or repeats the child, then back up. Ramps avoid clicks and pumping.
+  function applyDuck(seconds = 0.18) {
+    const t = ctx.currentTime;
+    const targets = ducked
+      ? { sfx: 0.55, music: 0.22, ambient: 0.3, voice: 1 }
+      : { sfx: 1, music: 1, ambient: 1, voice: 1 };
+    for (const [name, level] of Object.entries(targets)) {
+      const param = buses[name].gain;
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(level, t + Math.max(0.01, seconds));
+    }
+  }
+  newBuses();
+  const bus = () => buses.sfx;
 
   // Load the recordings in the background. Until one has arrived (or if it
   // never does), its generated stand-in plays instead.
   const recorded = {};
+  const lastTake = {};
+  const loading = typeof AbortController !== 'undefined' ? new AbortController() : null;
   for (const [name, takes] of Object.entries(RECORDINGS)) {
     for (let take = 1; take <= takes; take++) {
-      fetch(`sounds/${name}${take}.wav`)
+      fetch(`sounds/${name}${take}.wav`, loading ? { signal: loading.signal } : undefined)
         .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject()))
         .then((bytes) => ctx.decodeAudioData(bytes))
-        .then((sound) => (recorded[name] ??= []).push(sound))
+        .then((sound) => {
+          if (!disposed) (recorded[name] ??= []).push(sound);
+        })
         .catch(() => {});
     }
   }
 
   // Play a recording. Returns false if it isn't loaded, so the caller can fall back.
-  function play(name, { gain = 0.6, rate = 1 } = {}) {
+  // Takes rotate without repeating the previous one, and short effects get a
+  // slight random pitch so repeats stay lively.
+  function play(name, { gain = 0.6, rate = 1, into = 'sfx' } = {}) {
     const takes = recorded[name];
-    if (!takes?.length) return false;
+    if (disposed || !takes?.length) return false;
+    let index = Math.floor(Math.random() * takes.length);
+    if (takes.length > 1 && index === lastTake[name]) index = (index + 1) % takes.length;
+    lastTake[name] = index;
     const source = ctx.createBufferSource();
-    source.buffer = takes[Math.floor(Math.random() * takes.length)];
-    source.playbackRate.value = rate;
+    source.buffer = takes[index];
+    source.playbackRate.value = STEADY.has(name) ? rate : variedRate(rate, 0.03);
     const level = ctx.createGain();
     level.gain.value = gain;
-    source.connect(level).connect(bus);
+    source.connect(level).connect(buses[into] ?? bus());
+    source.onended = () => {
+      source.disconnect();
+      level.disconnect();
+    };
     source.start();
     return true;
   }
@@ -71,19 +127,24 @@ export function createSounds(ctx, output = ctx.destination) {
   for (let i = 0; i < noiseData.length; i++) noiseData[i] = Math.random() * 2 - 1;
 
   // Loudness over time: a quick rise, then a fade. `attack` softens the start.
-  function envelope(at, duration, gain, attack = Math.min(0.03, duration / 3)) {
+  function envelope(at, duration, gain, attack = Math.min(0.03, duration / 3), into = 'sfx') {
     const t = ctx.currentTime + at;
     const node = ctx.createGain();
+    // Exponential ramps cannot touch zero, so floor the level.
+    const peak = Math.max(0.0002, gain);
     node.gain.setValueAtTime(0.0001, t);
-    node.gain.exponentialRampToValueAtTime(gain, t + attack);
-    node.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    node.connect(bus);
+    node.gain.exponentialRampToValueAtTime(peak, t + Math.max(0.001, attack));
+    node.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(duration, attack + 0.001));
+    node.connect(buses[into] ?? bus());
     return { node, t };
   }
 
   // A single pitched voice. `cutoff` takes the edge off bright waves.
-  function tone({ wave = 'sine', from, to = from, at = 0, duration = 0.2, gain = 0.25, vibrato = 0, rate = 9, cutoff = 2600, attack }) {
-    const { node, t } = envelope(at, duration, gain, attack);
+  function tone({ wave = 'sine', from, to = from, at = 0, duration = 0.2, gain = 0.25, vibrato = 0, rate = 9, cutoff = 2600, attack, into }) {
+    if (disposed) return;
+    const { node, t } = envelope(at, duration, gain, attack, into);
+    from = Math.max(20, from);
+    to = Math.max(20, to);
     const osc = ctx.createOscillator();
     osc.type = wave;
     osc.frequency.setValueAtTime(from, t);
@@ -106,8 +167,9 @@ export function createSounds(ctx, output = ctx.destination) {
   }
 
   // A burst of filtered noise: crunches, whooshes, thuds.
-  function hiss({ at = 0, duration = 0.1, gain = 0.2, freq = 1000, q = 1, attack }) {
-    const { node, t } = envelope(at, duration, gain, attack);
+  function hiss({ at = 0, duration = 0.1, gain = 0.2, freq = 1000, q = 1, attack, into }) {
+    if (disposed) return;
+    const { node, t } = envelope(at, duration, gain, attack, into);
     const source = ctx.createBufferSource();
     source.buffer = noiseBuffer;
     source.loop = true;
@@ -122,9 +184,9 @@ export function createSounds(ctx, output = ctx.destination) {
 
   // Several pure tones sounded together, each fading at its own pace. The
   // recipe of [pitch multiple, loudness, length] decides what it sounds like.
-  function strike(freq, recipe, { at = 0, gain = 0.2, length = 1 } = {}) {
+  function strike(freq, recipe, { at = 0, gain = 0.2, length = 1, into } = {}) {
     for (const [multiple, level, fade] of recipe) {
-      tone({ from: freq * multiple, at, duration: fade * length, gain: gain * level, attack: 0.004, cutoff: 9000 });
+      tone({ from: freq * multiple, at, duration: fade * length, gain: gain * level, attack: 0.004, cutoff: 9000, into });
     }
   }
   // A glockenspiel-like chime: bright, ringing, never shrill.
@@ -142,26 +204,26 @@ export function createSounds(ctx, output = ctx.destination) {
 
   // The pet's own wordless voice, shaped by its wave and pitch.
   const calls = {
-    happy: (wave, p, at) => tone({ wave, from: p * 0.9, to: p * 1.4, at, duration: 0.22, gain: 0.18, cutoff: 1800 }),
-    ouch: (wave, p, at) => tone({ wave, from: p * 1.6, to: p * 0.7, at, duration: 0.35, gain: 0.18, cutoff: 1800 }),
+    happy: (wave, p, at) => tone({ wave, from: p * 0.9, to: p * 1.4, at, duration: 0.22, gain: 0.18, cutoff: 1800, into: 'voice' }),
+    ouch: (wave, p, at) => tone({ wave, from: p * 1.6, to: p * 0.7, at, duration: 0.35, gain: 0.18, cutoff: 1800, into: 'voice' }),
     yowl: (wave, p, at) => {
-      tone({ wave, from: p * 1.1, to: p * 2, at, duration: 0.25, gain: 0.18, cutoff: 1800 });
-      tone({ wave, from: p * 2, to: p * 0.9, at: at + 0.25, duration: 0.45, gain: 0.18, vibrato: p * 0.06, cutoff: 1800 });
+      tone({ wave, from: p * 1.1, to: p * 2, at, duration: 0.25, gain: 0.18, cutoff: 1800, into: 'voice' });
+      tone({ wave, from: p * 2, to: p * 0.9, at: at + 0.25, duration: 0.45, gain: 0.18, vibrato: p * 0.06, cutoff: 1800, into: 'voice' });
     },
     giggle: (wave, p, at) => {
       for (let i = 0; i < 6; i++) {
-        tone({ wave, from: p * (1.3 + (i % 2) * 0.3), to: p * 1.1, at: at + i * 0.12, duration: 0.09, gain: 0.16, cutoff: 1800 });
+        tone({ wave, from: p * (1.3 + (i % 2) * 0.3), to: p * 1.1, at: at + i * 0.12, duration: 0.09, gain: 0.16, cutoff: 1800, into: 'voice' });
       }
     },
     woozy: (wave, p, at) => {
-      tone({ wave, from: p * 1.2, to: p * 0.6, at, duration: 1.6, gain: 0.14, vibrato: p * 0.25, rate: 3, cutoff: 1500 });
+      tone({ wave, from: p * 1.2, to: p * 0.6, at, duration: 1.6, gain: 0.14, vibrato: p * 0.25, rate: 3, cutoff: 1500, into: 'voice' });
     },
   };
 
   let snoreTimer = null;
   function snoreOnce() {
-    hiss({ duration: 1.1, gain: 0.2, freq: 180, q: 2, attack: 0.4 });
-    tone({ from: 95, to: 70, at: 1.3, duration: 1.0, gain: 0.16, attack: 0.2 });
+    hiss({ duration: 1.1, gain: 0.2, freq: 180, q: 2, attack: 0.4, into: 'ambient' });
+    tone({ from: 95, to: 70, at: 1.3, duration: 1.0, gain: 0.16, attack: 0.2, into: 'ambient' });
   }
 
   const TUNE = [C5, E5, G5, E5, A5, G5, E5, C5];
@@ -169,7 +231,30 @@ export function createSounds(ctx, output = ctx.destination) {
 
   return {
     call(pet, mood, at = 0) {
-      calls[mood](pet.voice.wave, pet.voice.pitch, at);
+      const make = calls[mood] ?? calls.happy;
+      make(pet?.voice?.wave ?? 'sine', pet?.voice?.pitch ?? 600, at);
+    },
+
+    // Duck music/ambience (and effects a little) under the pet's voice or
+    // its repeat of the child. `duckFor(ms)` restores itself; `setDucked`
+    // stays until cleared, for speech whose length is not known up front.
+    // Both are safe to call repeatedly; the latest call wins.
+    duckFor(ms = 1500) {
+      if (disposed) return;
+      ducked = true;
+      applyDuck();
+      clearTimeout(duckTimer);
+      duckTimer = setTimeout(() => {
+        ducked = false;
+        applyDuck(0.35);
+      }, Math.max(0, ms));
+    },
+    setDucked(on) {
+      if (disposed) return;
+      clearTimeout(duckTimer);
+      duckTimer = null;
+      ducked = Boolean(on);
+      applyDuck(on ? 0.15 : 0.35);
     },
 
     // ----- Eating and drinking -----
@@ -219,7 +304,7 @@ export function createSounds(ctx, output = ctx.destination) {
       tone({ from: 720, to: 300, at: at + 0.1, duration: 0.45, gain: 0.26, vibrato: 70, rate: 18 });
     },
     twinkle() {
-      for (let i = 0; i < 9; i++) chime(1400 + ((i * 577) % 1100), { at: 0.15 + i * 0.26, gain: 0.07, length: 0.5 });
+      for (let i = 0; i < 9; i++) chime(1400 + ((i * 577) % 1100), { at: 0.15 + i * 0.26, gain: 0.07, length: 0.5, into: 'music' });
     },
     // A springy boing on every landing.
     bounces(interval, count) {
@@ -232,11 +317,11 @@ export function createSounds(ctx, output = ctx.destination) {
     // Five seconds of beat, bass and tune to dance to.
     dance() {
       for (let i = 0; i < 10; i++) {
-        tone({ from: 140, to: 48, at: i * 0.5, duration: 0.18, gain: 0.45 }); // drum
-        hiss({ at: i * 0.5 + 0.25, duration: 0.05, gain: 0.08, freq: 6000, q: 1 }); // shaker
-        tone({ wave: 'triangle', from: BASS[Math.floor(i / 2) % BASS.length], at: i * 0.5, duration: 0.4, gain: 0.2 });
+        tone({ from: 140, to: 48, at: i * 0.5, duration: 0.18, gain: 0.45, into: 'music' }); // drum
+        hiss({ at: i * 0.5 + 0.25, duration: 0.05, gain: 0.08, freq: 6000, q: 1, into: 'music' }); // shaker
+        tone({ wave: 'triangle', from: BASS[Math.floor(i / 2) % BASS.length], at: i * 0.5, duration: 0.4, gain: 0.2, into: 'music' });
       }
-      for (let i = 0; i < 20; i++) piano(TUNE[i % TUNE.length], { at: i * 0.25, gain: 0.16, length: 0.5 });
+      for (let i = 0; i < 20; i++) piano(TUNE[i % TUNE.length], { at: i * 0.25, gain: 0.16, length: 0.5, into: 'music' });
     },
 
     // ----- Game sounds -----
@@ -253,15 +338,17 @@ export function createSounds(ctx, output = ctx.destination) {
     // A soft wooden tap as something appears.
     blip() {
       if (play('appear', { gain: 0.35 })) return;
-      tone({ from: 520, to: 700, duration: 0.06, gain: 0.08 });
+      const vary = variedRate(1, 0.05);
+      tone({ from: 520 * vary, to: 700 * vary, duration: 0.06, gain: 0.08 });
     },
     miss() {
       if (play('miss', { gain: 0.4 })) return;
-      tone({ wave: 'triangle', from: 230, to: 150, duration: 0.2, gain: 0.14 });
+      const vary = variedRate(1, 0.04);
+      tone({ wave: 'triangle', from: 230 * vary, to: 150 * vary, duration: 0.2, gain: 0.14 });
     },
     ding() {
       if (play('star', { gain: 0.5 })) return;
-      chime(E5 * 2, { gain: 0.18 });
+      chime(E5 * 2 * variedRate(1, 0.015), { gain: 0.18 });
     },
     bell() {
       if (play('bell', { gain: 0.6 })) return;
@@ -278,40 +365,67 @@ export function createSounds(ctx, output = ctx.destination) {
     },
     // A finished tune on the piano.
     flourish() {
-      if (play('tune', { gain: 0.45 })) return;
+      if (play('tune', { gain: 0.45, into: 'music' })) return;
       chime(C6, { gain: 0.2, length: 1.3 });
       chime(E5 * 2, { at: 0.09, gain: 0.16, length: 1.3 });
     },
     fanfare() {
-      if (play('win', { gain: 0.6 })) return;
+      if (play('win', { gain: 0.6, into: 'music' })) return;
       [C5, E5, G5, C6].forEach((note, i) => piano(note, { at: i * 0.13, gain: 0.2, length: i === 3 ? 1.2 : 0.5 }));
       [C5, E5, G5].forEach((note) => chime(note * 2, { at: 0.52, gain: 0.08, length: 1.2 }));
     },
     bloop() {
       if (play('appear', { gain: 0.25, rate: 0.8 })) return;
-      tone({ from: 420, to: 780, duration: 0.12, gain: 0.09 });
+      const vary = variedRate(1, 0.06);
+      tone({ from: 420 * vary, to: 780 * vary, duration: 0.12, gain: 0.09 });
     },
     pop() {
       if (play('pop', { gain: 0.6 })) return;
-      tone({ from: 1500, to: 600, duration: 0.06, gain: 0.2 });
-      hiss({ duration: 0.04, gain: 0.15, freq: 2500, q: 1 });
+      const vary = variedRate(1, 0.08);
+      tone({ from: 1500 * vary, to: 600 * vary, duration: 0.06, gain: 0.2 });
+      hiss({ duration: 0.04, gain: 0.15, freq: 2500 * vary, q: 1 });
     },
     // One piano key, with the pet humming along underneath.
     note(freq, pet) {
       piano(freq, { gain: 0.3 });
-      tone({ wave: pet.voice.wave, from: freq, duration: 0.3, gain: 0.05, cutoff: 1200, attack: 0.05 });
+      tone({ wave: pet?.voice?.wave ?? 'sine', from: freq, duration: 0.3, gain: 0.05, cutoff: 1200, attack: 0.05, into: 'voice' });
     },
 
     startSnoring() {
+      if (disposed || snoreTimer) return; // never stack two snore loops
       snoreOnce();
       snoreTimer = setInterval(snoreOnce, 2800);
     },
-    // Cut off everything that is playing or scheduled.
+    // Cut off everything that is playing or scheduled, and un-duck.
     stopAll() {
       clearInterval(snoreTimer);
       snoreTimer = null;
-      bus.disconnect();
-      bus = newBus();
+      clearTimeout(duckTimer);
+      duckTimer = null;
+      ducked = false;
+      if (disposed) return;
+      for (const node of Object.values(buses)) node.disconnect();
+      newBuses();
+    },
+    // Release everything this module created: timers, buses, the room echo,
+    // the limiter, and any recordings still loading. The shared
+    // AudioContext and the app's output node are not touched. Safe to call
+    // more than once; afterwards every sound is a no-op.
+    dispose() {
+      if (disposed) return;
+      clearInterval(snoreTimer);
+      snoreTimer = null;
+      clearTimeout(duckTimer);
+      duckTimer = null;
+      ducked = false;
+      disposed = true;
+      loading?.abort();
+      for (const node of Object.values(buses)) node.disconnect();
+      room.disconnect();
+      roomLevel.disconnect();
+      master.disconnect();
+      limiter.disconnect();
+      for (const name of Object.keys(recorded)) delete recorded[name];
     },
   };
 }

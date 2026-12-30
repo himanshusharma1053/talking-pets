@@ -32,6 +32,22 @@ export function writeSettings(storage, settings) {
   }
 }
 
+// Saved paint regions are named like "head:fur"; keep only believable
+// region/colour pairs however the save got that way. Pure, so the
+// save/reload round-trip is unit-tested.
+export function parseSavedPaint(raw) {
+  let saved;
+  try { saved = JSON.parse(raw); } catch { return null; }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
+  const paint = {};
+  for (const [region, color] of Object.entries(saved).slice(0, 40)) {
+    if (/^[a-zA-Z][\w:-]{0,30}$/.test(region) && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
+      paint[region] = color;
+    }
+  }
+  return paint;
+}
+
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 // A sum written out in words, such as "seven times four", so a child who

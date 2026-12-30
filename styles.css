@@ -1,12 +1,48 @@
+/* Talking Pets — kid-friendly design system.
+   Vanilla CSS, no external fonts or assets: everything below works offline.
+   Chunky "toy" buttons: a bright face, a darker underside edge, and a soft
+   shadow. Pressing a button squashes the edge, so it feels physical. */
+
 :root {
-  --ink: #2f2440;
-  --paper: #fff6e9;
-  --accent: #ff7a59;
+  /* Palette */
+  --ink: #2f2440;              /* text */
+  --ink-soft: #6b5f80;         /* secondary text (grown-up screens) */
+  --paper: #fff6e9;            /* warm background */
+  --accent: #ff7a59;           /* coral */
+  --accent-deep: #d9502f;      /* coral underside */
   --gold: #ffc93c;
+  --gold-light: #fff0a8;
   --gold-edge: #d9961c;
-  --edge: #cfc4e6; /* the underside of a raised button */
-  --lift: 0 10px 18px rgb(47 36 64 / 0.16); /* the soft shadow under anything raised */
-  --ease: cubic-bezier(0.2, 0.9, 0.3, 1.2); /* a little overshoot, for things that pop in */
+  --mint: #6bcb77;
+  --mint-deep: #3f9e4d;
+  --sky: #4d96ff;
+  --grape: #9b72f2;
+  --pink: #ff7ac3;
+  --edge: #cfc4e6;             /* the underside of a plain raised button */
+  --face: linear-gradient(#ffffff, #f1ebfb);   /* plain button face */
+  --face-gold: linear-gradient(var(--gold-light), var(--gold));
+  --face-accent: linear-gradient(#ff9a7a, var(--accent));
+  --focus: #1a73e8;            /* keyboard focus ring */
+
+  /* Shape, depth, motion */
+  --radius-s: 14px;
+  --radius-m: 20px;
+  --radius-l: 28px;
+  --radius-pill: 999px;
+  --lift: 0 10px 18px rgb(47 36 64 / 0.16);        /* soft shadow under anything raised */
+  --lift-big: 0 18px 34px rgb(47 36 64 / 0.28);    /* modals, results */
+  --dock: rgb(255 255 255 / 0.55);                 /* frosted panel behind the buttons */
+  --dock-border: rgb(255 255 255 / 0.85);
+  --ease: cubic-bezier(0.2, 0.9, 0.3, 1.2);        /* a little overshoot, for things that pop in */
+  --ease-press: cubic-bezier(0.34, 1.56, 0.64, 1); /* springy press/release */
+  --tap: 48px;                                     /* minimum touch target */
+
+  /* Safe areas (notch / home indicator), with a sensible floor */
+  --safe-top: max(14px, env(safe-area-inset-top));
+  --safe-bottom: max(12px, env(safe-area-inset-bottom));
+  --safe-left: max(14px, env(safe-area-inset-left));
+  --safe-right: max(14px, env(safe-area-inset-right));
+
   font-family: ui-rounded, "Segoe UI Rounded", "Arial Rounded MT Bold", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
 }
@@ -27,7 +63,9 @@ html, body {
 }
 
 body {
-  background: var(--paper);
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.5) 2px, transparent 3px) 0 0 / 26px 26px,
+    linear-gradient(#ffe9c4, #ffd3a8);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -36,29 +74,111 @@ button {
   color: inherit;
   cursor: pointer;
   border: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Every interactive thing gets a clear ring for keyboard / switch users. */
+:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 3px;
 }
 
 [hidden] { display: none !important; }
+
+/* Reusable helpers (also handy for anything JS adds later). */
+.btn-3d {
+  min-height: var(--tap);
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge), var(--lift);
+  font-weight: 800;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
+}
+.btn-3d:active { transform: translateY(4px) scale(0.98); box-shadow: 0 1px 0 var(--edge), 0 3px 6px rgb(47 36 64 / 0.16); }
+.wiggle { animation: wiggle 0.6s ease-in-out; }
+.float { animation: float 2.6s ease-in-out infinite alternate; }
+.shimmer {
+  background: linear-gradient(100deg, var(--gold) 30%, #fff3c4 50%, var(--gold) 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
 
 /* ---------- Loading screen ---------- */
 
 .splash {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 60;
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 8px;
-  background: radial-gradient(circle at 50% 35%, #fff3d6, #ffd9a0);
+  gap: 10px;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  text-align: center;
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.55) 2px, transparent 3px) 0 0 / 26px 26px,
+    radial-gradient(circle at 50% 32%, #fff8e6, #ffe3ae 55%, #ffc98a);
   transition: opacity 0.5s, visibility 0.5s;
 }
 
-.splash-paw { font-size: 5rem; animation: bounce 0.7s ease-in-out infinite alternate; }
-.splash h1 { margin: 0; font-size: 2.4rem; letter-spacing: -0.02em; }
-body.ready .splash { opacity: 0; visibility: hidden; }
+.splash-paw {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  border: 5px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #fff, #ffe9c9 72%);
+  box-shadow: 0 8px 0 rgb(217 150 28 / 0.45), var(--lift-big);
+  font-size: 4.2rem;
+  animation: bounce 0.7s ease-in-out infinite alternate;
+}
 
-@keyframes bounce { to { transform: translateY(-18px) rotate(8deg); } }
+.splash h1 {
+  margin: 6px 0 0;
+  font-size: clamp(2.4rem, 10vw, 3.4rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 3px 0 var(--accent), 0 6px 0 var(--accent-deep), 0 12px 16px rgb(47 36 64 / 0.25);
+}
+
+.splash-sub { margin: 0; font-weight: 700; color: #8a5a2b; }
+
+/* A little loading bar that shimmers while the app wakes up. */
+.splash-bar {
+  width: min(220px, 60vw);
+  height: 16px;
+  margin-top: 8px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: rgb(47 36 64 / 0.14);
+  box-shadow: inset 0 2px 4px rgb(47 36 64 / 0.18);
+  overflow: hidden;
+}
+.splash-bar i {
+  display: block;
+  width: 55%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(100deg, var(--accent) 25%, var(--gold) 50%, var(--accent) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.1s linear infinite, loading-slide 1.3s ease-in-out infinite alternate;
+}
+
+body.ready .splash { opacity: 0; visibility: hidden; pointer-events: none; }
+
+@keyframes bounce { to { transform: translateY(-16px) rotate(7deg); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes loading-slide { from { transform: translateX(-30%); } to { transform: translateX(115%); } }
+@keyframes float { to { transform: translateY(-12px) rotate(4deg); } }
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-6deg) scale(1.06); }
+  55% { transform: rotate(5deg) scale(1.06); }
+  80% { transform: rotate(-3deg); }
+}
 
 /* ---------- Screens ---------- */
 
@@ -69,51 +189,120 @@ body.ready .splash { opacity: 0; visibility: hidden; }
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   animation: screen-in 0.35s ease-out; /* plays each time a screen is shown */
 }
 
 @keyframes screen-in { from { opacity: 0; transform: scale(0.97); } }
 
-/* ---------- Pet picker ---------- */
+/* ---------- Pet picker (the welcome screen) ---------- */
 
 body:has(.picker:not([hidden])) {
   background:
+    radial-gradient(circle 180px at 88% -40px, rgb(255 227 120 / 0.9), transparent 70%),
     radial-gradient(circle, rgb(255 255 255 / 0.55) 2px, transparent 3px) 0 0 / 26px 26px,
-    linear-gradient(#ffe9c4, #ffd3a8);
+    linear-gradient(#bdeaff 0, #ffe9c4 46%, #ffd3a8 100%);
 }
 
 .picker {
   position: relative;
   overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
+  scrollbar-width: none;
+}
+.picker::-webkit-scrollbar { display: none; }
+
+/* Soft hills along the bottom of the welcome screen. */
+.picker::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 90px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 100% at 18% 115%, rgb(134 214 114 / 0.75) 99%, transparent),
+    radial-gradient(ellipse 65% 90% at 85% 118%, rgb(111 198 96 / 0.7) 99%, transparent);
 }
 
 .picker h1 {
-  margin: 10px 0 18px;
-  font-size: clamp(2.1rem, 9vw, 3rem);
+  margin: 14px 0 6px;
+  font-size: clamp(2.3rem, 10vw, 3.4rem);
+  font-weight: 900;
   letter-spacing: -0.02em;
   color: #fff;
-  text-shadow: 0 3px 0 var(--accent), 0 6px 0 #d9502f, 0 10px 14px rgb(47 36 64 / 0.25);
+  text-shadow: 0 3px 0 var(--accent), 0 6px 0 var(--accent-deep), 0 12px 16px rgb(47 36 64 / 0.28);
+  animation: drop-in 0.55s var(--ease) backwards;
 }
 
+/* "Tap a friend…" — the one line of onboarding a pre-reader's grown-up needs. */
+.picker-subtitle {
+  align-self: center;
+  margin: 0 0 18px;
+  padding: 8px 18px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.78);
+  box-shadow: 0 4px 0 rgb(47 36 64 / 0.14), var(--lift);
+  font-size: clamp(0.95rem, 4vw, 1.1rem);
+  font-weight: 800;
+  animation: pop-in 0.5s var(--ease) 0.12s backwards;
+}
+
+/* Decorative drifting friends behind the cards. */
+.floaters { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.floaters span {
+  position: absolute;
+  font-size: 2rem;
+  opacity: 0.5;
+  animation: float 3s ease-in-out infinite alternate;
+}
+.floaters span:nth-child(1) { top: 12%; left: 4%; }
+.floaters span:nth-child(2) { top: 8%; right: 6%; animation-delay: 0.6s; }
+.floaters span:nth-child(3) { top: 46%; left: 1%; animation-delay: 1.1s; }
+.floaters span:nth-child(4) { top: 58%; right: 2%; animation-delay: 0.3s; }
+.floaters span:nth-child(5) { top: 84%; left: 6%; animation-delay: 0.9s; }
+@media (max-width: 420px) { .floaters span:nth-child(n+3) { display: none; } }
+
 .pet-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding: 0 4px 16px;
+  gap: 16px;
+  padding: 4px 4px 22px;
 }
 
 .pet-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 10px 14px;
-  border-radius: 26px;
-  background: linear-gradient(#fff, var(--card, #fff) 70%);
-  box-shadow: 0 6px 0 rgb(47 36 64 / 0.18), var(--lift);
-  transition: transform 0.12s, box-shadow 0.12s;
-  animation: pop-in 0.45s var(--ease) backwards;
+  min-height: var(--tap);
+  padding: 14px 10px 16px;
+  border: 4px solid #fff;
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at 50% 30%, rgb(255 255 255 / 0.95), transparent 62%),
+    linear-gradient(#fff, var(--card, #fff) 72%);
+  box-shadow: 0 7px 0 rgb(47 36 64 / 0.2), var(--lift);
+  overflow: hidden;
+  transition: transform 0.14s var(--ease-press), box-shadow 0.14s;
+  animation: pop-in 0.5s var(--ease) backwards;
+}
+
+/* A faint paw watermark in the corner of each card. */
+.pet-card::after {
+  content: "🐾";
+  position: absolute;
+  right: -8px;
+  bottom: -14px;
+  font-size: 3.4rem;
+  opacity: 0.14;
+  transform: rotate(-18deg);
+  pointer-events: none;
 }
 
 /* The cards arrive one after another. */
@@ -125,63 +314,132 @@ body:has(.picker:not([hidden])) {
 .pet-card:nth-child(7) { animation-delay: 0.3s; }
 .pet-card:nth-child(8) { animation-delay: 0.35s; }
 
-@keyframes pop-in { from { opacity: 0; transform: translateY(24px) scale(0.9); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(26px) scale(0.88); } }
 
-.pet-card:active {
-  transform: translateY(5px) scale(0.98);
-  box-shadow: 0 1px 0 rgb(47 36 64 / 0.18), 0 3px 6px rgb(47 36 64 / 0.16);
+@media (hover: hover) {
+  .pet-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 11px 0 rgb(47 36 64 / 0.2), var(--lift-big); }
+  .pet-card:hover img, .pet-card:hover .pet-emoji { animation: wiggle 0.6s ease-in-out; }
 }
 
-.pet-card img { width: auto; max-width: 100%; height: 140px; object-fit: contain; pointer-events: none; }
-.pet-card strong { font-size: 1.25rem; margin-top: 4px; }
+.pet-card:active {
+  transform: translateY(6px) scale(0.97);
+  box-shadow: 0 1px 0 rgb(47 36 64 / 0.2), 0 3px 6px rgb(47 36 64 / 0.16);
+}
+
+.pet-card img {
+  width: auto;
+  max-width: 100%;
+  height: 140px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 8px rgb(47 36 64 / 0.22));
+  animation: float 2.8s ease-in-out infinite alternate;
+}
+.pet-card:nth-child(even) img, .pet-card:nth-child(even) .pet-emoji { animation-delay: 1.2s; }
+
+.pet-card strong {
+  margin-top: 6px;
+  padding: 3px 16px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: inset 0 -2px 0 rgb(47 36 64 / 0.08);
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+/* The discreet grown-ups lock, top corner of the picker. */
+.grown-ups {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 12px;
+  z-index: 3;
+  width: var(--tap);
+  height: var(--tap);
+  border: 3px solid rgb(255 255 255 / 0.8);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.65);
+  box-shadow: 0 4px 0 rgb(47 36 64 / 0.16), var(--lift);
+  font-size: 1.25rem;
+  opacity: 0.85;
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s, opacity 0.12s;
+}
+.grown-ups:active { transform: translateY(3px) scale(0.95); box-shadow: 0 1px 0 rgb(47 36 64 / 0.16); opacity: 1; }
 
 /* ---------- Stage ---------- */
+
+body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); }
 
 .stage {
   position: relative;
   max-width: none;
   overflow: hidden;
+  padding-bottom: var(--safe-bottom);
 }
 
+/* Top bar: back chip, the pet's name in a pill, listening badge. */
 .top {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
 }
 
 .top h2 {
   margin: 0;
-  padding: 4px 16px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.75);
-  font-size: 1.3rem;
+  padding: 7px 22px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: 0 4px 0 rgb(47 36 64 / 0.16), var(--lift);
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.top h2:empty { visibility: hidden; }
 
-.chip-spacer { width: 64px; text-align: right; }
+.chip-spacer { width: 64px; display: flex; justify-content: flex-end; }
 
-/* Shown while the pet is listening. */
+/* Shown while the pet is listening: a mic badge with a pulsing ring. */
 .mic-dot {
-  display: inline-block;
-  font-size: 1.6rem;
-  animation: pulse 0.7s ease-in-out infinite alternate;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--face-accent);
+  box-shadow: 0 4px 0 var(--accent-deep), var(--lift);
+  font-size: 1.45rem;
+  animation: pulse 0.7s ease-in-out infinite alternate, pulse-ring 1.4s ease-out infinite;
 }
 
-@keyframes pulse { to { transform: scale(1.35); } }
+@keyframes pulse { to { transform: scale(1.14) rotate(-5deg); } }
+@keyframes pulse-ring {
+  0% { box-shadow: 0 4px 0 var(--accent-deep), 0 0 0 0 rgb(255 122 89 / 0.55); }
+  100% { box-shadow: 0 4px 0 var(--accent-deep), 0 0 0 16px rgb(255 122 89 / 0); }
+}
 
 .chip {
-  min-width: 64px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 4px 0 var(--edge), var(--lift);
-  font-weight: 700;
-  transition: transform 0.1s, box-shadow 0.1s;
+  min-width: 60px;
+  min-height: var(--tap);
+  padding: 9px 16px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge), var(--lift);
+  font-weight: 800;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
 }
-
-.chip:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+@media (hover: hover) { .chip:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--edge), var(--lift); } }
+.chip:active { transform: translateY(4px) scale(0.97); box-shadow: 0 1px 0 var(--edge), 0 2px 4px rgb(47 36 64 / 0.14); }
 
 /* ---------- The arena: scenery, the pet, and things that pop up over it ---------- */
 
@@ -208,10 +466,60 @@ body:has(.picker:not([hidden])) {
 }
 
 .pet-emoji { font-size: 5rem; line-height: 1.4; }
-.pet-emoji.big { font-size: min(50vw, 14rem); margin: auto; cursor: pointer; }
+.pet-emoji.big {
+  font-size: min(50vw, 14rem);
+  margin: auto;
+  cursor: pointer;
+  filter: drop-shadow(0 18px 14px rgb(47 36 64 / 0.25));
+  animation: float 2.4s ease-in-out infinite alternate;
+}
+
+/* A soft shadow pool under the pet, so it feels grounded in the room. */
+.arena::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 7%;
+  width: min(46vw, 300px);
+  height: 34px;
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(47 36 64 / 0.22), transparent 70%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.pet-holder { z-index: 2; }
+
+/* Welcome hint: pops in when a pet is chosen, then politely leaves.
+   Pure CSS (no JS hook), never blocks a tap. */
+.stage-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 4;
+  max-width: calc(100% - 32px);
+  padding: 9px 18px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 5px 0 rgb(47 36 64 / 0.16), var(--lift);
+  font-weight: 900;
+  font-size: clamp(0.9rem, 4vw, 1.05rem);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: hint-life 5s var(--ease) 0.35s both;
+}
+@keyframes hint-life {
+  0% { opacity: 0; transform: translate(-50%, -22px) scale(0.85); }
+  10%, 82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; visibility: hidden; transform: translate(-50%, -16px) scale(0.92); }
+}
 
 /* Each scene is a sky (or wall) above a ground, meeting a little above the
-   pet's feet so it stands on the ground. Scenes cross-fade into one another. */
+   pet's feet so it stands on the ground. Scenes cross-fade into one another.
+   NOTE: the 24% / 76% meeting line is load-bearing — the 3D pet's feet and
+   every scene's furniture are placed against it. */
 .scene {
   position: absolute;
   inset: 0;
@@ -233,8 +541,13 @@ body:has(.picker:not([hidden])) {
 .stage[data-scene="night"] .scene-night,
 .stage[data-scene="bath"] .scene-bath { opacity: 1; }
 
-/* Home: a sunny room with a window, a picture and a rug. */
-.scene-room .sky { background: radial-gradient(ellipse 70% 45% at 50% 100%, rgb(255 255 255 / 0.55), transparent), linear-gradient(#cfeee6, #a9ddd3); }
+/* Home: a sunny room with wallpaper dots, a window, a picture and a rug. */
+.scene-room .sky {
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.35) 2px, transparent 3px) 0 0 / 34px 34px,
+    radial-gradient(ellipse 70% 45% at 50% 100%, rgb(255 255 255 / 0.55), transparent),
+    linear-gradient(#d8f3ea, #a9ddd3);
+}
 .scene-room .sky::before {
   left: 9%;
   bottom: 150px;
@@ -247,7 +560,7 @@ body:has(.picker:not([hidden])) {
     radial-gradient(ellipse 26% 11% at 62% 46%, #fff 99%, transparent),
     radial-gradient(circle at 76% 22%, #ffe066 0 12%, transparent 13%),
     linear-gradient(#8fd3ff, #d8f3ff);
-  box-shadow: 0 8px 0 rgb(47 36 64 / 0.1);
+  box-shadow: 0 8px 0 rgb(47 36 64 / 0.1), inset 0 0 0 3px rgb(255 255 255 / 0.6);
 }
 .scene-room .sky::after {
   right: 10%;
@@ -311,7 +624,7 @@ body:has(.picker:not([hidden])) {
 }
 .scene-pitch .ground { border-top: 6px solid #fff; background: repeating-linear-gradient(90deg, #62bf5e 0 64px, #57b153 64px 128px); }
 
-/* The gym: warm spotlight on a coloured wall, a ring-rope edge to the floor. */
+/* The gym: warm spotlight on a coloured wall, bunting, a ring-rope floor edge. */
 .scene-gym .sky { background: radial-gradient(ellipse 60% 40% at 50% 100%, rgb(255 233 168 / 0.9), transparent), linear-gradient(#5a4bc4, #7d6ee0); }
 .scene-gym .sky::after {
   left: 0;
@@ -331,6 +644,7 @@ body:has(.picker:not([hidden])) {
 .scene-night .sky {
   background:
     radial-gradient(circle 34px at 78% calc(100% - 330px), #fff7cf 99%, transparent),
+    radial-gradient(circle 60px at 78% calc(100% - 330px), rgb(255 247 207 / 0.25), transparent),
     radial-gradient(circle, #fff 1.5px, transparent 2px) 0 0 / 90px 70px,
     radial-gradient(circle, #fff 1px, transparent 1.5px) 40px 30px / 70px 110px,
     linear-gradient(#141b45, #36407f);
@@ -360,7 +674,7 @@ body:has(.picker:not([hidden])) {
 }
 
 /* Text over the darker scenes stays readable. */
-.stage:is([data-scene="gym"], [data-scene="show"], [data-scene="night"]) .top h2 { background: rgb(255 255 255 / 0.9); }
+.stage:is([data-scene="gym"], [data-scene="show"], [data-scene="night"]) .top h2 { background: rgb(255 255 255 / 0.94); }
 
 /* ---------- Things that pop up over the arena ---------- */
 
@@ -368,14 +682,14 @@ body:has(.picker:not([hidden])) {
 .banner {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 6;
   display: grid;
   place-items: center;
   pointer-events: none;
   font-size: clamp(5rem, 30vw, 9rem);
   font-weight: 900;
   color: #fff;
-  text-shadow: 0 5px 0 var(--accent), 0 10px 0 #d9502f, 0 16px 20px rgb(47 36 64 / 0.35);
+  text-shadow: 0 5px 0 var(--accent), 0 10px 0 var(--accent-deep), 0 18px 22px rgb(47 36 64 / 0.35);
 }
 
 .banner span { animation: count 0.45s var(--ease); }
@@ -386,57 +700,80 @@ body:has(.picker:not([hidden])) {
 .results {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 6;
   display: grid;
   place-items: start center;
-  padding-top: 4%;
+  padding-top: 5%;
   pointer-events: none;
 }
 
 .results-card {
   pointer-events: auto;
-  min-width: 230px;
-  padding: 14px 22px 16px;
-  border-radius: 28px;
-  background: linear-gradient(#fff, #fff4dc);
-  box-shadow: 0 7px 0 var(--gold-edge), 0 18px 30px rgb(47 36 64 / 0.3);
+  min-width: 248px;
+  max-width: calc(100vw - 48px);
+  padding: 18px 24px 20px;
+  border: 4px solid #fff;
+  border-radius: 32px;
+  background:
+    radial-gradient(circle, rgb(255 201 60 / 0.16) 2px, transparent 3px) 0 0 / 22px 22px,
+    linear-gradient(#fff, #fff4dc);
+  box-shadow: 0 8px 0 var(--gold-edge), var(--lift-big);
   text-align: center;
-  animation: drop-in 0.5s var(--ease);
+  animation: modal-pop 0.55s var(--ease);
 }
 
+@keyframes modal-pop {
+  0% { opacity: 0; transform: translateY(36px) scale(0.75); }
+  60% { opacity: 1; transform: translateY(-6px) scale(1.04); }
+  100% { transform: translateY(0) scale(1); }
+}
 @keyframes drop-in { from { opacity: 0; transform: translateY(-60px) scale(0.8); } }
 
 .results-ribbon {
   display: inline-block;
-  margin: -30px 0 4px;
-  padding: 5px 16px;
-  border-radius: 999px;
-  background: linear-gradient(#ff8f6b, var(--accent));
-  box-shadow: 0 4px 0 #d9502f;
+  margin: -36px 0 6px;
+  padding: 7px 20px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: var(--face-accent);
+  box-shadow: 0 5px 0 var(--accent-deep), var(--lift);
   color: #fff;
-  font-weight: 800;
-  font-size: 0.95rem;
+  font-weight: 900;
+  font-size: 1rem;
+  animation: wiggle 0.7s ease-in-out 0.35s;
 }
+.results-ribbon:empty { display: none; }
 
-.results-stars { margin: 4px 0 0; font-size: 3rem; font-weight: 900; line-height: 1.1; }
-.results-best { margin: 2px 0 12px; font-size: 0.95rem; font-weight: 700; opacity: 0.7; }
-.results-actions { display: flex; justify-content: center; gap: 14px; }
+.results-stars {
+  margin: 4px 0 0;
+  font-size: 3.2rem;
+  font-weight: 900;
+  line-height: 1.1;
+  animation: star-pop 0.5s var(--ease) 0.15s backwards;
+}
+@keyframes star-pop { from { opacity: 0; transform: scale(0.4) rotate(-14deg); } }
+
+.results-best { margin: 2px 0 14px; font-size: 0.98rem; font-weight: 800; color: var(--ink-soft); }
+.results-actions { display: flex; justify-content: center; gap: 16px; }
 
 .results-actions button {
-  width: 62px;
-  height: 56px;
-  border-radius: 18px;
-  background: linear-gradient(#fff, #f1ebfb);
-  box-shadow: 0 5px 0 var(--edge), var(--lift);
-  font-size: 1.7rem;
-  transition: transform 0.1s, box-shadow 0.1s;
+  width: 68px;
+  height: 60px;
+  min-height: var(--tap);
+  border: 3px solid #fff;
+  border-radius: var(--radius-m);
+  background: var(--face);
+  box-shadow: 0 6px 0 var(--edge), var(--lift);
+  font-size: 1.8rem;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
 }
+.results-actions button.again { background: var(--face-gold); box-shadow: 0 6px 0 var(--gold-edge), var(--lift); }
+@media (hover: hover) { .results-actions button:hover { transform: translateY(-3px) scale(1.05); } }
+.results-actions button:active { transform: translateY(5px) scale(0.95); box-shadow: 0 1px 0 var(--edge); }
 
-.results-actions button.again { background: linear-gradient(#ffe680, var(--gold)); box-shadow: 0 5px 0 var(--gold-edge), var(--lift); }
-.results-actions button:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--edge); }
-
-/* Confetti falls over the whole stage. */
-.confetti { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+/* Confetti falls over the whole stage. JS sets --x/--color/--time/--wait/
+   --drift/--spin per piece; shapes alternate for variety. */
+.confetti { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; }
 
 .confetti i {
   position: absolute;
@@ -446,8 +783,12 @@ body:has(.picker:not([hidden])) {
   height: 16px;
   border-radius: 3px;
   background: var(--color);
+  will-change: transform;
   animation: fall var(--time) linear var(--wait) forwards;
 }
+.confetti i:nth-child(3n) { border-radius: 50%; width: 11px; height: 11px; }
+.confetti i:nth-child(4n) { width: 7px; height: 20px; border-radius: 4px; }
+.confetti i:nth-child(5n) { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
 
 @keyframes fall { to { transform: translate(var(--drift), 105vh) rotate(var(--spin)); } }
 
@@ -455,26 +796,34 @@ body:has(.picker:not([hidden])) {
 
 .hud {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
   margin: 10px auto 0;
+  padding: 7px 9px;
+  border: 3px solid var(--dock-border);
+  border-radius: var(--radius-pill);
+  background: var(--dock);
+  box-shadow: var(--lift);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   animation: slide-down 0.35s var(--ease);
 }
 
 @keyframes slide-down { from { opacity: 0; transform: translateY(-30px); } }
 
 .hud-score {
-  min-width: 82px;
-  padding: 6px 14px;
-  border-radius: 999px;
+  min-width: 88px;
+  padding: 7px 16px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
   background: linear-gradient(#fff, #fff4dc);
-  box-shadow: 0 4px 0 var(--gold-edge), var(--lift);
-  font-size: 1.3rem;
-  font-weight: 800;
+  box-shadow: 0 4px 0 var(--gold-edge);
+  font-size: 1.35rem;
+  font-weight: 900;
   text-align: center;
 }
 
@@ -484,11 +833,11 @@ body:has(.picker:not([hidden])) {
 
 .hud-time {
   flex: 1;
-  height: 18px;
+  height: 22px;
   border: 3px solid #fff;
-  border-radius: 999px;
-  background: rgb(47 36 64 / 0.25);
-  box-shadow: var(--lift);
+  border-radius: var(--radius-pill);
+  background: rgb(47 36 64 / 0.28);
+  box-shadow: inset 0 3px 5px rgb(47 36 64 / 0.3);
   overflow: hidden;
 }
 
@@ -496,17 +845,28 @@ body:has(.picker:not([hidden])) {
   display: block;
   height: 100%;
   width: 100%;
-  border-radius: 999px;
-  background: linear-gradient(#8ee07a, #4fc04a);
+  border-radius: var(--radius-pill);
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.28) 0 12px, transparent 12px 24px),
+    linear-gradient(#8ee07a, #4fc04a);
+  background-size: 34px 100%, 100% 100%;
+  animation: barber 0.9s linear infinite;
   transform-origin: left;
 }
+@keyframes barber { to { background-position: 34px 0, 0 0; } }
 
 /* The last few seconds. */
-.hud-time.low i { background: linear-gradient(#ff8f6b, #f0483e); animation: pulse-bar 0.4s ease-in-out infinite alternate; }
+.hud-time.low i {
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.3) 0 12px, transparent 12px 24px),
+    linear-gradient(#ff8f6b, #f0483e);
+  background-size: 34px 100%, 100% 100%;
+  animation: barber 0.45s linear infinite, pulse-bar 0.4s ease-in-out infinite alternate;
+}
 
 @keyframes pulse-bar { to { filter: brightness(1.3); } }
 
-.hud .chip { min-width: 0; }
+.hud .chip { min-width: var(--tap); padding-inline: 12px; }
 
 /* Free play has no score and no clock. Bath time keeps the bar, to show how clean the pet is. */
 .stage:is([data-detail="paint"], [data-detail="dress"], [data-detail="bath"]) .hud-score,
@@ -515,29 +875,39 @@ body:has(.picker:not([hidden])) {
 /* While a game is on, the buttons step aside to give it the whole screen. */
 .stage[data-state="playing"] .controls,
 .stage[data-state="playing"] .mic-notice { display: none; }
+/* visibility, not display: display:none would restart the hint animation
+   when a game ends and replay it behind the results card. */
+.stage[data-state="playing"] .stage-hint { visibility: hidden; }
 
-.mic-notice {
+/* Toasts: gentle notices that sit above the dock (e.g. microphone is off). */
+.toast, .mic-notice {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   margin: 0 auto 10px;
-  max-width: 420px;
-  padding: 10px 14px;
-  border-radius: 18px;
-  background: #fff6d6;
-  box-shadow: var(--lift);
-  font-size: 0.9rem;
+  max-width: 440px;
+  padding: 12px 16px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-m);
+  background: linear-gradient(#fffbe8, #fff3c4);
+  box-shadow: 0 5px 0 rgb(217 150 28 / 0.5), var(--lift);
+  font-size: 0.92rem;
+  font-weight: 600;
   text-align: center;
+  animation: toast-in 0.4s var(--ease);
 }
+@keyframes toast-in { from { opacity: 0; transform: translateY(24px) scale(0.94); } }
+.mic-notice .chip { background: var(--face-accent); box-shadow: 0 5px 0 var(--accent-deep), var(--lift); color: #fff; }
+.mic-notice .chip:active { box-shadow: 0 1px 0 var(--accent-deep); }
 
 /* ---------- Game boards that sit below the arena ---------- */
 
 .board, .palette, .piano, .wardrobe, .tools {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: none;
   width: 100%;
   margin: 0 auto;
@@ -552,40 +922,63 @@ body:has(.picker:not([hidden])) {
 .stage[data-state="playing"][data-detail="dress"] .wardrobe,
 .stage[data-state="playing"][data-detail="bath"] .tools { display: grid; }
 
+/* Frosted tray behind the smaller boards, matching the dock. */
+.palette, .wardrobe, .tools, .board {
+  padding: 12px;
+  border: 3px solid var(--dock-border);
+  border-radius: var(--radius-l);
+  background: var(--dock);
+  box-shadow: var(--lift);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
 /* Dressing up: a row of tabs (hats, glasses, neck) over the things in that drawer. */
-.wardrobe { gap: 10px; max-width: 460px; }
+.wardrobe { gap: 10px; max-width: 480px; }
 .wardrobe .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.wardrobe .items { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; min-height: 58px; }
+.wardrobe .items {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(var(--tap), 1fr));
+  gap: 8px;
+  min-height: 62px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scrollbar-width: none;
+}
+.wardrobe .items::-webkit-scrollbar { display: none; }
 
 .wardrobe button {
+  min-height: 54px;
   padding: 6px 0;
+  border: 3px solid #fff;
   border-radius: 16px;
-  background: linear-gradient(#fff, #f1ebfb);
+  background: var(--face);
   box-shadow: 0 4px 0 var(--edge), var(--lift);
   font-size: 1.7rem;
   line-height: 1.2;
-  transition: transform 0.1s var(--ease);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s;
 }
-
-.wardrobe .tab { font-size: 1.4rem; opacity: 0.7; }
-.wardrobe .tab.on { opacity: 1; background: linear-gradient(#fff0a8, var(--gold)); box-shadow: 0 4px 0 var(--gold-edge), var(--lift); }
-.wardrobe .item.on { transform: scale(1.1); box-shadow: 0 0 0 4px var(--accent), var(--lift); }
+.wardrobe button:active { transform: translateY(3px) scale(0.96); box-shadow: 0 1px 0 var(--edge); }
+.wardrobe .tab { font-size: 1.4rem; opacity: 0.65; }
+.wardrobe .tab.on { opacity: 1; background: var(--face-gold); box-shadow: 0 4px 0 var(--gold-edge), var(--lift); }
+.wardrobe .item.on { transform: scale(1.1); box-shadow: 0 0 0 4px var(--accent), var(--lift); animation: pop-in 0.25s var(--ease); }
 
 /* Bath time: soap, shower, towel. */
-.tools { grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 360px; }
+.tools { grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 380px; }
 
 .tools button {
   display: grid;
   place-items: center;
-  height: 68px;
-  border-radius: 20px;
+  height: 72px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-m);
   background: linear-gradient(#fff, #e9f6fb);
   box-shadow: 0 5px 0 #b9d9e6, var(--lift);
   font-size: 2.2rem;
-  transition: transform 0.1s var(--ease);
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s;
 }
-
-.tools button.on { transform: scale(1.08); box-shadow: 0 0 0 4px #4d96ff, var(--lift); }
+.tools button:active { transform: translateY(4px) scale(0.96); box-shadow: 0 1px 0 #b9d9e6; }
+.tools button.on { transform: scale(1.08); box-shadow: 0 0 0 4px var(--sky), var(--lift); }
 .tools button.next:not(.on) { animation: nudge 0.5s ease-in-out infinite alternate; } /* "try this one next" */
 
 /* There is no towel emoji, so this one is drawn. */
@@ -600,39 +993,51 @@ body:has(.picker:not([hidden])) {
 
 /* Memory match: the cards. */
 .board {
-  grid-template-columns: repeat(var(--columns, 4), 1fr);
+  grid-template-columns: repeat(var(--columns, 4), minmax(var(--tap), 1fr));
   gap: 8px;
-  max-width: 460px;
+  max-width: 480px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.board::-webkit-scrollbar { display: none; }
 
 .card {
   aspect-ratio: 1;
+  min-height: var(--tap);
   max-height: 14vh;
+  border: 3px solid #fff;
   border-radius: 16px;
-  background: linear-gradient(135deg, #ffc46b, #ff9d4a);
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.4) 2px, transparent 3px) 0 0 / 18px 18px,
+    linear-gradient(135deg, #ffc46b, #ff9d4a);
   box-shadow: 0 5px 0 #d97a26, var(--lift);
   font-size: clamp(1.4rem, 7vw, 2.4rem);
   touch-action: none;
-  transition: transform 0.1s;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
 }
 
-.card.down { color: rgb(255 255 255 / 0.85); }
-.card.down:active { transform: translateY(3px); }
+.card.down { color: rgb(255 255 255 / 0.9); }
+.card.down:active { transform: translateY(4px) scale(0.96); box-shadow: 0 1px 0 #d97a26; }
 .card.up, .card.matched { background: linear-gradient(#fff, #f4f0fb); box-shadow: 0 5px 0 var(--edge), var(--lift); animation: turn 0.22s ease-out; }
-.card.matched { background: linear-gradient(#e4fbe0, #c4f0bd); box-shadow: 0 2px 0 #8fd487; transform: translateY(3px); }
+.card.matched { background: linear-gradient(#e4fbe0, #c4f0bd); box-shadow: 0 2px 0 #8fd487, 0 0 0 3px rgb(107 203 119 / 0.55); transform: translateY(3px); }
 
 @keyframes turn { from { transform: scaleX(0.05); } }
 
 /* Painting: the colours. */
 .palette {
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, minmax(var(--tap), 1fr));
   gap: 10px;
-  max-width: 460px;
+  max-width: 480px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.palette::-webkit-scrollbar { display: none; }
 
 .swatch {
   aspect-ratio: 1;
   width: 100%;
+  min-width: var(--tap);
+  min-height: var(--tap);
   max-width: 9vh;
   max-height: 9vh;
   justify-self: center;
@@ -641,28 +1046,37 @@ body:has(.picker:not([hidden])) {
   background: radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.55), transparent 42%), var(--color, #fff);
   box-shadow: 0 4px 0 rgb(47 36 64 / 0.22), var(--lift);
   font-size: 1.5rem;
-  transition: transform 0.12s var(--ease);
+  transition: transform 0.14s var(--ease-press), box-shadow 0.14s;
 }
-
+.swatch:active { transform: scale(0.92); }
 .swatch.on { transform: scale(1.2); box-shadow: 0 0 0 4px var(--ink), var(--lift); }
+.swatch.wash { background: radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.7), transparent 42%), #ffe9a8; }
 
-/* The piano keyboard. */
+/* The piano keyboard. Keys are tall, so they stay easy to hit even when
+   narrow phones make each key a little under 48px wide. */
 .piano {
   grid-template-columns: repeat(8, 1fr);
   gap: 6px;
-  max-width: 640px;
-  height: clamp(110px, 22vh, 190px);
+  max-width: 660px;
+  height: clamp(116px, 22vh, 190px);
+  padding: 10px 10px 14px;
+  border: 3px solid var(--dock-border);
+  border-bottom-width: 6px;
+  border-radius: var(--radius-l);
+  background: linear-gradient(#4a3a63, #2f2440);
+  box-shadow: var(--lift-big);
 }
 
 .piano button {
-  border-radius: 6px 6px 18px 18px;
-  background: linear-gradient(rgb(255 255 255 / 0.35), transparent 30%), var(--key);
-  box-shadow: 0 7px 0 rgb(47 36 64 / 0.28), var(--lift);
+  min-height: var(--tap);
+  border-radius: 8px 8px 18px 18px;
+  background: linear-gradient(rgb(255 255 255 / 0.4), transparent 32%), var(--key);
+  box-shadow: 0 7px 0 rgb(0 0 0 / 0.35), inset 0 -10px 0 rgb(0 0 0 / 0.08);
   touch-action: none;
-  transition: transform 0.06s, box-shadow 0.06s;
+  transition: transform 0.06s, box-shadow 0.06s, filter 0.06s;
 }
 
-.piano button:active { transform: translateY(6px); box-shadow: 0 1px 0 rgb(47 36 64 / 0.28); }
+.piano button:active { transform: translateY(6px); box-shadow: 0 1px 0 rgb(0 0 0 / 0.35); filter: brightness(1.12); }
 .piano button:nth-child(1) { --key: #ff6b6b; }
 .piano button:nth-child(2) { --key: #ff9f43; }
 .piano button:nth-child(3) { --key: #ffd93d; }
@@ -675,102 +1089,161 @@ body:has(.picker:not([hidden])) {
 /* The key to press next glows and bobs. */
 .piano button.next {
   background: radial-gradient(circle at 50% 70%, #fff 0 18%, var(--key) 42%);
+  box-shadow: 0 7px 0 rgb(0 0 0 / 0.35), 0 0 22px 4px var(--key);
   animation: nudge 0.5s ease-in-out infinite alternate;
 }
 
 @keyframes nudge { to { transform: translateY(-8px); } }
 
-/* ---------- Buttons: games on top, everything else underneath ---------- */
+/* ---------- Bottom dock: games on top, everything else underneath ----------
+   Each row is a swipeable strip of chunky buttons (min 58px wide, so every
+   target clears 48px even on small phones); on wide screens the buttons
+   stretch to fill the row and nothing needs swiping. */
 
 .controls {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
   width: 100%;
-  max-width: 520px;
-  margin: 0 auto;
-  animation: slide-up 0.4s var(--ease);
+  max-width: 560px;
+  margin: 10px auto 0;
+  padding: 10px 10px 6px;
+  border: 3px solid var(--dock-border);
+  border-radius: 30px;
+  background: var(--dock);
+  box-shadow: 0 6px 0 rgb(47 36 64 / 0.12), var(--lift-big);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: slide-up 0.45s var(--ease);
 }
 
 .games,
 .actions {
-  display: grid;
+  display: flex;
   gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  /* Room for the buttons' undersides and press bounce inside the scroll area. */
+  padding: 4px 2px 9px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
-
-.games { grid-template-columns: repeat(6, 1fr); }
-.games .label { font-size: 0.58rem; white-space: nowrap; }
-.actions { grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.games::-webkit-scrollbar, .actions::-webkit-scrollbar { display: none; }
 
 .controls button {
+  flex: 1 0 58px;
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 6px 0 5px;
-  border-radius: 16px;
-  background: linear-gradient(#fff, #f1ebfb);
-  box-shadow: 0 4px 0 var(--edge), 0 8px 12px rgb(47 36 64 / 0.14);
-  font-size: 0.68rem;
-  font-weight: 700;
-  transition: transform 0.1s, box-shadow 0.1s;
+  justify-content: center;
+  gap: 1px;
+  min-height: 58px;
+  padding: 7px 2px 6px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-m);
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge), 0 9px 13px rgb(47 36 64 / 0.15);
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.15;
+  transition: transform 0.12s var(--ease-press), box-shadow 0.12s, filter 0.12s;
+}
+
+@media (hover: hover) {
+  .controls button:hover:not(:disabled) { transform: translateY(-3px); filter: brightness(1.04); }
+  .controls button:hover:not(:disabled) .emoji { animation: wiggle 0.55s ease-in-out; }
 }
 
 .controls button:active:not(:disabled) {
-  transform: translateY(4px);
-  box-shadow: 0 0 0 var(--edge);
+  transform: translateY(5px) scale(0.94);
+  box-shadow: 0 0 0 var(--edge), 0 2px 4px rgb(47 36 64 / 0.14);
 }
 
-.controls button:disabled { opacity: 0.45; cursor: default; }
+.controls button:disabled { opacity: 0.45; cursor: default; filter: saturate(0.4); }
 
-/* Games stand out from the other buttons. */
+/* Games stand out in gold from the everyday buttons. */
 .controls button.game {
-  background: linear-gradient(#fff0a8, var(--gold));
-  box-shadow: 0 4px 0 var(--gold-edge), 0 8px 12px rgb(47 36 64 / 0.16);
+  min-height: 66px;
+  background: var(--face-gold);
+  box-shadow: 0 5px 0 var(--gold-edge), 0 9px 13px rgb(47 36 64 / 0.17);
 }
+.controls button.game:active:not(:disabled) { box-shadow: 0 0 0 var(--gold-edge), 0 2px 4px rgb(47 36 64 / 0.14); }
 
-.actions button { border-radius: 12px; box-shadow: 0 3px 0 var(--edge), 0 6px 10px rgb(47 36 64 / 0.12); }
-.controls .emoji { line-height: 1.2; }
-.actions .emoji { font-size: 1.25rem; }
-.games .emoji { font-size: 1.7rem; }
-.actions .label { display: none; } /* phones show pictures only for the small buttons */
+/* A rainbow of undersides for the action row, left to right. */
+.actions button:nth-child(1) { box-shadow: 0 5px 0 #f0a35e, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(2) { box-shadow: 0 5px 0 #a8c8ec, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(3) { box-shadow: 0 5px 0 #8fd487, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(4) { box-shadow: 0 5px 0 #f2b8c6, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(5) { box-shadow: 0 5px 0 #b8a6ec, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(6) { box-shadow: 0 5px 0 #f6d365, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(7) { box-shadow: 0 5px 0 #a6d8d2, 0 9px 13px rgb(47 36 64 / 0.15); }
+.actions button:nth-child(8) { box-shadow: 0 5px 0 #8b93c9, 0 9px 13px rgb(47 36 64 / 0.15); }
+
+.controls .emoji { line-height: 1.2; pointer-events: none; }
+.actions .emoji { font-size: 1.45rem; }
+.games .emoji { font-size: 1.85rem; }
+.controls .label { white-space: nowrap; pointer-events: none; }
+.games .label { font-size: 0.62rem; }
+.actions .label { font-size: 0.62rem; color: var(--ink-soft); }
 
 /* ---------- Tablets and wide screens ---------- */
 
 @media (min-width: 700px) {
-  .controls { max-width: 760px; }
-  .actions { gap: 8px; }
-  .controls button { font-size: 0.8rem; }
-  .games .label { font-size: 0.8rem; }
-  .actions .label { display: inline; }
-  .controls .emoji { font-size: 1.7rem; }
-  .games .emoji { font-size: 2rem; }
-  .actions button { border-radius: 16px; }
-  .picker { max-width: 900px; }
-  .pet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .controls { max-width: 820px; padding: 12px 14px 8px; }
+  .controls button { flex-basis: 72px; min-height: 68px; font-size: 0.8rem; border-radius: 22px; }
+  .controls button.game { min-height: 78px; }
+  .games .label, .actions .label { font-size: 0.78rem; }
+  .controls .emoji { font-size: 1.8rem; }
+  .games .emoji { font-size: 2.15rem; }
+  .picker { max-width: 920px; }
+  .pet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  .pet-card img { height: 160px; }
+  .top h2 { font-size: 1.55rem; }
 }
 
-/* People who ask their device for less motion get the same app without the flourishes. */
-@media (prefers-reduced-motion: reduce) {
-  .screen, .pet-card, .hud, .controls, .board, .palette, .piano, .results-card, .banner span { animation: none; }
-  .confetti { display: none; }
+/* ---------- Landscape phones: one compact dock row, arena keeps the height ---------- */
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .screen { padding-top: max(8px, env(safe-area-inset-top)); }
+  .arena { min-height: 0; }
+  .top h2 { font-size: 1.1rem; padding: 4px 16px; }
+  .chip, .mic-dot { min-height: var(--tap); }
+  .hud { margin-top: 6px; padding-block: 4px; }
+  .controls {
+    flex-direction: row;
+    align-items: stretch;
+    max-width: none;
+    margin-top: 6px;
+    padding: 6px 8px 2px;
+  }
+  .games, .actions { flex: 1; padding-bottom: 7px; }
+  .controls button, .controls button.game { flex-basis: 54px; min-height: 54px; }
+  .games .emoji { font-size: 1.45rem; }
+  .actions .emoji { font-size: 1.25rem; }
+  .controls .label { display: none; }
+  .piano { height: clamp(84px, 30vh, 140px); }
+  .picker h1 { margin-top: 2px; font-size: 2rem; }
+  .picker-subtitle { margin-bottom: 10px; }
+  .pet-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pet-card img { height: 96px; }
+  .stage-hint { top: 6px; }
+}
+
+/* Very small portrait phones: keep the picker two-up but tighter. */
+@media (max-width: 360px) {
+  .pet-grid { gap: 11px; }
+  .pet-card img { height: 112px; }
+  .pet-card strong { font-size: 1.1rem; }
+  .top h2 { font-size: 1.15rem; padding-inline: 14px; }
+  .chip-spacer { width: 52px; }
+  .hud-score { min-width: 74px; font-size: 1.15rem; }
 }
 
 /* ---------- Grown-ups: the question to get in, and the settings ---------- */
-
-.grown-ups {
-  position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  right: 12px;
-  z-index: 3;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.6);
-  font-size: 1.2rem;
-  opacity: 0.7;
-}
 
 .sheet {
   position: fixed;
@@ -778,65 +1251,90 @@ body:has(.picker:not([hidden])) {
   z-index: 50;
   display: grid;
   place-items: center;
-  padding: 16px;
-  background: rgb(47 36 64 / 0.45);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: rgb(47 36 64 / 0.5);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   -webkit-user-select: text;
   user-select: text;
+  animation: fade-in 0.25s ease-out;
 }
+@keyframes fade-in { from { opacity: 0; } }
 
 .sheet[hidden] { display: none; }
 
 .sheet-card {
   position: relative;
-  width: min(440px, 100%);
+  width: min(460px, 100%);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  padding: 22px 20px 20px;
-  border-radius: 24px;
-  background: #fff;
-  box-shadow: var(--lift);
+  overscroll-behavior: contain;
+  padding: 26px 22px 22px;
+  border: 4px solid #fff;
+  border-radius: 32px;
+  background:
+    radial-gradient(circle, rgb(155 114 242 / 0.1) 2px, transparent 3px) 0 0 / 24px 24px,
+    linear-gradient(#fff, #f7f2ff);
+  box-shadow: 0 8px 0 rgb(47 36 64 / 0.25), var(--lift-big);
   text-align: center;
-  animation: slide-up 0.3s var(--ease);
+  animation: modal-pop 0.45s var(--ease);
 }
 
-.sheet-card h2 { margin: 0 0 8px; }
+.sheet-card h2 { margin: 0 44px 10px; font-size: 1.45rem; font-weight: 900; }
+.sheet-card p { line-height: 1.45; }
 
 .sheet-close {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 40px;
-  height: 40px;
+  top: 12px;
+  right: 12px;
+  width: var(--tap);
+  height: var(--tap);
+  border: 3px solid #fff;
   border-radius: 50%;
-  background: #f3eefc;
+  background: var(--face);
+  box-shadow: 0 4px 0 var(--edge), var(--lift);
+  font-size: 1.1rem;
+  font-weight: 800;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
 }
+.sheet-close:active { transform: translateY(3px) scale(0.94); box-shadow: 0 1px 0 var(--edge); }
 
+/* Parental gate keypad. */
 .gate-typed {
-  min-height: 2.2rem;
-  margin: 4px 0 10px;
-  font-size: 1.8rem;
-  font-weight: 700;
+  min-height: 3.4rem;
+  margin: 6px auto 14px;
+  padding: 6px 18px;
+  max-width: 280px;
+  border: 3px dashed var(--edge);
+  border-radius: var(--radius-m);
+  background: rgb(255 255 255 / 0.8);
+  font-size: 1.9rem;
+  font-weight: 900;
   letter-spacing: 0.3em;
+  text-indent: 0.3em; /* optically centres the letter-spaced digits */
 }
+.gate-typed:empty::after { content: "· · ·"; color: var(--edge); }
 
 .gate-keys {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  max-width: 280px;
+  gap: 11px;
+  max-width: 292px;
   margin: 0 auto;
 }
 
 .gate-keys button {
-  height: 52px;
-  border-radius: 14px;
-  background: #f3eefc;
-  box-shadow: 0 4px 0 var(--edge);
-  font-size: 1.4rem;
-  font-weight: 700;
+  height: 58px;
+  min-height: var(--tap);
+  border: 3px solid #fff;
+  border-radius: 18px;
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge), var(--lift);
+  font-size: 1.45rem;
+  font-weight: 900;
+  transition: transform 0.1s var(--ease-press), box-shadow 0.1s;
 }
-
-.gate-keys button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+.gate-keys button:active { transform: translateY(4px) scale(0.95); box-shadow: 0 1px 0 var(--edge); }
 
 .gate.shake .sheet-card { animation: shake 0.35s; }
 
@@ -845,25 +1343,228 @@ body:has(.picker:not([hidden])) {
   75% { transform: translateX(10px); }
 }
 
+/* Settings rows: chunky cards with proper switches. */
 .setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 12px 0;
-  border-bottom: 1px solid #eee6f7;
+  gap: 16px;
+  min-height: 64px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-m);
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: 0 4px 0 rgb(47 36 64 / 0.1);
   text-align: left;
+  cursor: pointer;
 }
+.setting b { font-size: 1.02rem; }
+.setting small { display: block; margin-top: 3px; color: var(--ink-soft); font-size: 0.84rem; line-height: 1.4; }
 
-.setting small { display: block; margin-top: 2px; color: #6b5f80; font-size: 0.82rem; }
-.setting input[type="checkbox"] { width: 26px; height: 26px; flex: none; accent-color: var(--accent); }
-.setting input[type="range"] { flex: 1; max-width: 200px; accent-color: var(--accent); }
-.setting-note { margin: 14px 0; font-size: 0.85rem; color: #6b5f80; }
+.setting input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 62px;
+  height: 36px;
+  margin: 0;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: #d9d2ea;
+  box-shadow: inset 0 3px 5px rgb(47 36 64 / 0.22), 0 3px 0 rgb(47 36 64 / 0.12);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.setting input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #e9e2f7);
+  box-shadow: 0 3px 5px rgb(47 36 64 / 0.3);
+  transition: transform 0.22s var(--ease-press);
+}
+.setting input[type="checkbox"]:checked { background: linear-gradient(#8ee07a, var(--mint-deep)); }
+.setting input[type="checkbox"]:checked::after { transform: translateX(26px); }
+
+.setting input[type="range"] {
+  flex: 1;
+  max-width: 210px;
+  height: var(--tap);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.setting-note { margin: 16px 4px 12px; font-size: 0.88rem; font-weight: 700; color: var(--ink-soft); }
 
 .privacy {
   width: 100%;
   height: 50dvh;
-  margin-top: 12px;
-  border: 1px solid #eee6f7;
-  border-radius: 12px;
+  margin-top: 14px;
+  border: 3px solid #eee6f7;
+  border-radius: var(--radius-m);
+  background: #fff;
+}
+
+/* ---------- Less motion, forced colours ---------- */
+
+/* People who ask their device for less motion get the same app, calmer:
+   no bouncing, floating, confetti or auto-hiding hint. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .confetti, .stage-hint, .floaters { display: none; }
+  .splash-bar i { width: 100%; }
+}
+
+@media (forced-colors: active) {
+  .pet-card, .controls button, .chip, .sheet-card, .results-card, .hud {
+    border: 2px solid ButtonText;
+    box-shadow: none;
+  }
+  :focus-visible { outline-color: Highlight; }
+}
+
+/* ---------- Animation states driven from JS (class hooks) ---------- */
+
+/* A pet card has been tapped: it celebrates, the others step back. */
+.pet-card.picked {
+  z-index: 2;
+  box-shadow: 0 7px 0 var(--gold-edge), 0 0 0 5px var(--gold), var(--lift-big);
+  animation: picked-bounce 0.45s var(--ease);
+}
+@keyframes picked-bounce {
+  35% { transform: translateY(-14px) scale(1.07) rotate(-2deg); }
+  65% { transform: translateY(2px) scale(0.98) rotate(1deg); }
+}
+.picker.choosing .pet-card:not(.picked) { opacity: 0.55; transform: scale(0.96); filter: saturate(0.6); }
+
+/* The pet has just arrived, or is asking for attention. The holder (not the
+   canvas) moves, so the 3D view itself is untouched. */
+.stage.pet-celebrate .pet-holder { animation: celebrate 0.75s var(--ease) 2; transform-origin: 50% 88%; }
+@keyframes celebrate {
+  30% { transform: translateY(-26px) scale(1.03) rotate(-1.5deg); }
+  55% { transform: translateY(0) scale(0.99, 0.96); }
+  75% { transform: translateY(-12px) rotate(1.5deg); }
+}
+.stage.attention .pet-holder, .stage.bored .pet-holder { animation: attention-sway 0.55s ease-in-out 4 alternate; transform-origin: 50% 88%; }
+@keyframes attention-sway { from { transform: rotate(-2.2deg); } to { transform: rotate(2.2deg) translateY(-6px); } }
+
+/* Poke combos: the name pill celebrates and a badge shows the streak. */
+.stage.combo .top h2 { background: var(--face-gold); animation: wiggle 0.5s ease-in-out; }
+.stage.combo[data-combo]::after {
+  content: "🔥 ×" attr(data-combo);
+  position: absolute;
+  top: calc(var(--safe-top) + 58px);
+  right: var(--safe-right);
+  z-index: 6;
+  padding: 6px 14px;
+  border: 3px solid #fff;
+  border-radius: var(--radius-pill);
+  background: var(--face-accent);
+  box-shadow: 0 4px 0 var(--accent-deep), var(--lift);
+  color: #fff;
+  font-weight: 900;
+  pointer-events: none;
+  animation: pop-in 0.3s var(--ease);
+}
+
+/* First run: keep the welcome hint up a little longer. */
+.stage[data-hint="talk"] .stage-hint { animation-duration: 9s; }
+
+/* Countdown numbers vs. the big "Go!". */
+.banner.count span { animation: count 0.45s var(--ease); }
+.banner.go { color: #eaffea; text-shadow: 0 5px 0 var(--mint-deep), 0 10px 0 #2c7a38, 0 18px 22px rgb(47 36 64 / 0.35); }
+.banner.go span { animation: go-pop 0.55s var(--ease); }
+@keyframes go-pop {
+  0% { opacity: 0; transform: scale(0.3) rotate(10deg); }
+  55% { opacity: 1; transform: scale(1.25) rotate(-3deg); }
+  100% { transform: scale(1); }
+}
+
+/* Microphone primer (grown-up explanation) and its "Not now" button,
+   which JS adds to the notice. */
+.mic-notice.mic-primer {
+  background: linear-gradient(#f2f9ff, #d9efff);
+  box-shadow: 0 5px 0 rgb(77 150 255 / 0.45), var(--lift);
+  text-align: left;
+}
+.mic-notice .mic-skip {
+  background: var(--face);
+  box-shadow: 0 5px 0 var(--edge), var(--lift);
+  color: var(--ink);
+}
+.mic-notice .mic-skip:active { box-shadow: 0 1px 0 var(--edge); }
+
+/* Integration hooks from app logic: floating score, urgent timer, records. */
+.hud-score { position: relative; }
+.score-pop {
+  position: absolute; left: 50%; top: -6px; transform: translateX(-50%);
+  font-weight: 900; color: var(--mint-deep, #1d9e57); pointer-events: none;
+  text-shadow: 0 2px 0 #fff; animation: score-float 0.9s ease-out forwards; z-index: 7;
+}
+@keyframes score-float {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.7); }
+  25% { opacity: 1; transform: translate(-50%, -8px) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(1); }
+}
+.hud-time.urgent { animation: pulse 0.5s ease-in-out infinite alternate; }
+.results.record { animation: celebrate 0.7s var(--ease) 2; }
+.stage.streak[data-streak]::before {
+  content: "⭐ ×" attr(data-streak); position: absolute;
+  top: calc(var(--safe-top) + 58px); left: var(--safe-left); z-index: 6;
+  padding: 6px 14px; border: 3px solid #fff; border-radius: var(--radius-pill);
+  background: var(--face-gold); box-shadow: 0 4px 0 var(--gold-deep, #d99a00), var(--lift);
+  font-weight: 900; pointer-events: none; animation: pop-in 0.3s var(--ease);
+}
+#pet-holder.no-touch-scroll { touch-action: none; }
+@media (prefers-reduced-motion: reduce) {
+  .score-pop, .hud-time.urgent, .results.record { animation: none; }
+}
+
+/* ---------- Review fixes: every game/action visible on phones ----------
+   No hidden side-scrolling: games wrap 6+6, actions fit one row of 8. */
+.games, .actions { overflow-x: visible; scroll-snap-type: none; }
+.games { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.actions { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.controls button { flex: none; min-width: 0; }
+@media (max-width: 560px) {
+  .controls { padding: 8px 6px 4px; gap: 2px; }
+  .games, .actions { gap: 4px; padding: 3px 1px 7px; }
+  .controls button { min-height: 52px; padding: 5px 1px 4px; border-width: 2px; border-radius: 14px; }
+  .controls button.game { min-height: 56px; }
+  .games .emoji { font-size: 1.35rem; }
+  .actions .emoji { font-size: 1.1rem; }
+  .games .label, .actions .label { font-size: 0.52rem; letter-spacing: -0.02em; }
+}
+/* Short screens (e.g. 360x640): mic explanation must not push dock off. */
+@media (max-height: 700px) {
+  .mic-notice { max-height: 26dvh; overflow-y: auto; padding: 8px 12px; gap: 6px; margin-bottom: 6px; font-size: 0.82rem; }
+  .arena { min-height: 0; }
+}
+/* Mic primer: buttons side by side and always visible (no scroll-to-find
+   them) on short screens, e.g. 360x640 portrait and 860x412 landscape. */
+.mic-notice.mic-primer { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.mic-notice.mic-primer span { flex: 1 1 100%; }
+.mic-notice.mic-primer .chip { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+@media (max-height: 700px) {
+  .mic-notice.mic-primer { max-height: none; overflow: visible; padding: 8px 10px; gap: 6px; font-size: 0.8rem; line-height: 1.3; }
+  .mic-notice.mic-primer .chip { padding: 8px 6px; font-size: 0.85rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .mic-notice.mic-primer { max-width: 640px; flex-wrap: nowrap; }
+  .mic-notice.mic-primer span { flex: 2 1 0; }
+  .mic-notice.mic-primer .chip { flex: 1 1 0; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .games { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
