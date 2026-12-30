@@ -1,2 +1,13 @@
 node_modules/
 www/
+
+# Local-only working material — not part of the published app and not to be
+# pushed. See ASSETS.md ("Excluded from the repository / push set").
+# Prototypes explore third-party models and preview renders; assets-src/
+# holds the raw generated-image sources, which stay local until the
+# generated-image commercial-rights gate in ASSETS.md is cleared.
+prototype-hero/
+prototype-hero-3d/
+assets-src/
+preview-heroes.jpg
+preview-heroes2.jpg

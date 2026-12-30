@@ -6,15 +6,21 @@ import {
 } from './actions.js';
 import {
   POP, PENALTY, SCALE, PALETTE, WARDROBE, SLOTS, createBoxing, createSwing, createCatch, createPop, createPenalty,
-  createPiano, createHide, createSimon, createMatch, createPaint, createDress, createBath, cleanOutfit, newRecord,
+  createPiano, createHide, createCopyMe, createMatch, createPaint, createDress, createBath, cleanOutfit, newRecord,
 } from './games.js';
 import { createSounds } from './sounds.js';
-import { createVoice, playSamples } from './voice.js';
-import { createPetView, renderThumbnails } from './pet3d.js';
-import { createHeroPetView, isHeroPet, HERO_ASSETS } from './hero-pet.js';
+import { createVoice, playSamples, clearLastPhrase as clearVoiceLastPhrase } from './voice.js';
+// pet3d.js (and the 2.1MB of three.js behind it) is deliberately NOT a
+// static import: hero-only visits never download it. It loads on demand
+// when a 3D pet is picked (see loadPet3d below).
+import { createHeroPetView, isHeroPet, loadHeroArt, loadHeroBg, petThumb } from './hero-pet.js';
 import { createFeaturesUI } from './features-ui.js';
+import { mount as mountRoutineUI } from './routine-ui.js';
+import { mount as mountBoardUI } from './board-ui.js';
+import { mount as mountPlaytimeUI } from './playtime-ui.js';
 import { canSpeak, sayWithDucking, hush, isSpeaking, setSpeech } from './speech.js';
-import { readSettings, writeSettings, gateQuestion, parseSavedPaint } from './settings.js';
+import { readSettings, writeSettings, gateQuestion, parseSavedPaint, createSafeStorage } from './settings.js';
+import { A11Y_STORAGE_KEY, parseA11y, serializeA11y, applyAgeMode, a11yClasses } from './studio.js';
 
 const MIC_REOPEN_MS = 350; // keep the mic shut briefly after the pet makes a sound
 
@@ -22,24 +28,10 @@ const MIC_REOPEN_MS = 350; // keep the mic shut briefly after the pet makes a so
 // One broken feature (a sound, a save, a 3D hiccup) should never take the
 // whole pet down with it, and a corrupt save should heal itself quietly.
 
-// Storage that cannot throw: private browsing, a full disk or a blocked
-// origin falls back to memory, so settings and outfits still work for the
-// visit even when they cannot be kept.
-const storage = (() => {
-  try {
-    const real = window.localStorage;
-    real.setItem('talking-pets:probe', '1');
-    real.removeItem('talking-pets:probe');
-    return real;
-  } catch {
-    const memory = new Map();
-    return {
-      getItem: (key) => memory.get(key) ?? null,
-      setItem: (key, value) => memory.set(key, String(value)),
-      removeItem: (key) => memory.delete(key),
-    };
-  }
-})();
+// Storage that cannot throw (see createSafeStorage in settings.js, where
+// the throwing-storage fallback is unit-tested): private browsing, a full
+// disk or a blocked origin falls back to memory for the visit.
+const storage = createSafeStorage(() => window.localStorage);
 
 function safeGet(key) {
   try {
@@ -66,17 +58,38 @@ const readFlag = (key) => safeGet(key) === '1';
 const writeFlag = (key) => safeSet(key, '1');
 
 // Run one flourish (a sound, a line, a view update) on its own: if it fails,
-// the rest of the moment still happens.
+// the rest of the moment still happens. Failures are reported, not masked
+// (review rule: no silent catch) — but only once per distinct failure, so a
+// flourish that runs every frame cannot flood the console.
+const attemptFailures = new Set();
+function reportAttemptFailure(error) {
+  const signature = `${error?.name ?? 'Error'}: ${error?.message ?? error}`;
+  if (attemptFailures.has(signature)) return;
+  if (attemptFailures.size >= 50) attemptFailures.clear();
+  attemptFailures.add(signature);
+  console.warn('Talking Pets: a flourish failed and was skipped.', error);
+}
 function attempt(fn) {
   try {
     const result = fn();
     // Async flourishes too: a rejected resume/connect must not surface as
     // an unhandled rejection and trip the error boundary.
-    if (result && typeof result.catch === 'function') result.catch(() => {});
+    if (result && typeof result.catch === 'function') result.catch(reportAttemptFailure);
     return result;
-  } catch {
+  } catch (error) {
+    reportAttemptFailure(error);
     return undefined;
   }
+}
+
+// Forget the retained phrase everywhere it is held: features-ui's copy
+// (for the replay button) and voice.js's copy (playSamples remember).
+// Both are the same heard phrase; clearing only one would keep it alive
+// past the privacy promise. features.clearLastPhrase already drops
+// both; the explicit voice clear covers "features not created yet".
+function forgetPhrase() {
+  attempt(() => features?.clearLastPhrase());
+  attempt(() => clearVoiceLastPhrase());
 }
 
 // A gentle buzz on phones that support it; silently nothing elsewhere.
@@ -87,7 +100,8 @@ function buzz(pattern = 10) {
 }
 const stopBuzz = () => attempt(() => navigator.vibrate?.(0));
 
-const reducedMotion = () => attempt(() => matchMedia('(prefers-reduced-motion: reduce)').matches) ?? false;
+const reducedMotion = () => document.body.classList.contains('a11y-reduced-motion')
+  || (attempt(() => matchMedia('(prefers-reduced-motion: reduce)').matches) ?? false);
 
 // Never say the same line twice in a row when there is a choice: small
 // children notice, and variety is half the charm.
@@ -99,6 +113,7 @@ function freshLine(lines) {
 function sayLine(text) {
   if (!pet || !text) return;
   lastLine = text;
+  attempt(() => features?.showCaption(text)); // captions mode: words on screen
   attempt(() => sayWithDucking(text, pet, sounds));
   flapMouth(text);
 }
@@ -219,17 +234,18 @@ const micNotice = $('mic-notice');
 const actionButtons = [...document.querySelectorAll('.controls button')];
 const NEW_GAME = {
   boxing: createBoxing, swing: createSwing, catch: createCatch, pop: createPop,
-  penalty: createPenalty, piano: createPiano, hide: createHide, simon: createSimon,
+  penalty: createPenalty, piano: createPiano, hide: createHide, 'copy-me': createCopyMe,
   match: createMatch, paint: createPaint, bath: createBath,
   dress: () => createDress(outfit),
 };
-// In Simon says: the part of the pet you tap, the move it stands for, and its note.
-const SIMON_MOVE = { head: 'head', belly: 'tummy', feet: 'feet' };
-const SIMON_NOTE = { head: SCALE[7], tummy: SCALE[4], feet: SCALE[0] };
+// In Copy me: the part of the pet you tap, the move it stands for, and its note.
+const COPY_ME_MOVE = { head: 'head', belly: 'tummy', feet: 'feet' };
+const COPY_ME_NOTE = { head: SCALE[7], tummy: SCALE[4], feet: SCALE[0] };
 const pianoKeys = [...document.querySelectorAll('.piano button')];
 
 let pet = null;
 let view = null;
+let viewToken = 0; // invalidates a late 3D load after changing pet
 let state = 'idle';
 let detail = null; // the part poked or the button pressed
 let headTaps = [];
@@ -237,6 +253,14 @@ let outfit = cleanOutfit(); // what the pet is wearing
 let bathTouch = null; // where a finger is scrubbing, during bath time
 let scrubbed = 0; // seconds of scrubbing since the last scrubbing sound
 let settings = readSettings(storage);
+let a11y = parseA11y(safeGet(A11Y_STORAGE_KEY));
+let pendingShare = null; // card blob waiting behind the parental gate
+function applyA11y() {
+  document.body.classList.remove('a11y-big-buttons', 'a11y-high-contrast', 'a11y-reduced-motion', 'a11y-captions');
+  document.body.classList.add(...a11yClasses(a11y));
+  attempt(() => view?.setReducedMotion(a11y.reducedMotion ? true : null));
+  attempt(() => features?.setAccessibility(a11y));
+}
 setSpeech({ enabled: settings.speech, volume: settings.volume });
 let ctx = null;
 let output = null; // the app's volume control, in front of the speakers
@@ -269,7 +293,13 @@ let recoveries = []; // times the error boundary had to step in
 let stateWatchdog = null; // no animation state may outstay its welcome
 let lookTimer = null;
 let features = null;
-let featuresBusy = false; // song/replay playing: mic stays shut // head/eyes drift back to centre when left alone
+let featuresBusy = false; // song/replay playing: mic stays shut
+let panelOpen = null; // 'routine' | 'board' | 'playtime': mic stays shut while open
+let routineUI = null;
+let boardUI = null;
+let playtimeUI = null;
+let routineGreeted = false;
+let panelAnimTimer = null;
 
 const COUNT_STEP = 0.45; // seconds each of 3, 2, 1, Go! is on screen
 const COUNT_WORDS = ['Go!', '1', '2', '3'];
@@ -282,30 +312,53 @@ const CARD_COLORS = {
   bunny: '#ffdfe6',
   panda: '#dff0e4',
   fox: '#ffd9c2',
+  tangelo: '#ffe0b8',
   monkey: '#f3e3cf',
   penguin: '#d9e8fb',
   unicorn: '#eedcff',
 };
 
-let thumbnails = {};
-try {
-  thumbnails = renderThumbnails(PETS.filter((p) => !isHeroPet(p)));
-} catch {
-  // No 3D on this device: the cards fall back to emoji.
+// Picker cards use small pre-rendered thumbnails for every pet (heroes
+// and the 3D three): no WebGL, no three.js and no full-size artwork
+// before a pet is picked, so the picker paints straight away even on a
+// device with no GPU. A thumbnail that fails to load falls back to emoji.
+$('pet-grid').innerHTML = PETS.map((p) => `
+  <button class="pet-card" type="button" data-pet="${p.id}" style="--card:${CARD_COLORS[p.id]}">
+    <img class="hero-thumb" src="${petThumb(p)}" alt="${p.kind}" width="240" height="300" decoding="async">
+    <strong>${p.name}</strong>
+  </button>`).join('');
+for (const img of $('pet-grid').querySelectorAll('img')) {
+  img.addEventListener('error', () => {
+    const card = img.closest('[data-pet]');
+    const span = document.createElement('span');
+    span.className = 'pet-emoji';
+    span.textContent = findPet(card?.dataset.pet).emoji;
+    img.replaceWith(span);
+  }, { once: true });
 }
 
-$('pet-grid').innerHTML = PETS.map((p) => {
-  const picture = isHeroPet(p)
-    ? `<img class="hero-thumb" src="${HERO_ASSETS[p.id].idle}" alt="${p.kind}" width="240" height="300">`
-    : thumbnails[p.id]
-    ? `<img src="${thumbnails[p.id]}" alt="${p.kind}" width="240" height="300">`
-    : `<span class="pet-emoji">${p.emoji}</span>`;
-  return `
-  <button class="pet-card" type="button" data-pet="${p.id}" style="--card:${CARD_COLORS[p.id]}">
-    ${picture}
-    <strong>${p.name}</strong>
-  </button>`;
-}).join('');
+// Warm exactly what the tapped pet needs, on touch-down (before the
+// bounce-and-choose beat): a hero's layers, or the 3D module. Nothing
+// is fetched for pets nobody picked.
+let pet3dModule = null;
+function loadPet3d() {
+  pet3dModule ??= import('./pet3d.js');
+  return pet3dModule;
+}
+function warmPet(id) {
+  const p = findPet(id);
+  if (isHeroPet(p)) {
+    // Warm the lazy art modules; failures surface when the view loads.
+    loadHeroArt(p.id).catch(() => {});
+    loadHeroBg().catch(() => {});
+  } else {
+    loadPet3d().catch(() => { pet3dModule = null; });
+  }
+}
+$('pet-grid').addEventListener('pointerdown', (e) => {
+  const card = e.target.closest('[data-pet]');
+  if (card) warmPet(card.dataset.pet);
+});
 
 $('pet-grid').addEventListener('click', (e) => {
   const card = e.target.closest('[data-pet]');
@@ -337,7 +390,10 @@ $('change-pet').addEventListener('click', () => {
   delete stage.dataset.combo;
   delete stage.dataset.hint;
   attempt(() => voice?.setEnabled(false));
-  featuresBusy = false; attempt(() => features?.stopAll()); attempt(() => features?.clearLastPhrase());
+  attempt(() => features?.closePanels());
+  routineGreeted = false;
+  featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
+  viewToken++; // a 3D module still loading must not resurrect this pet
   attempt(() => view?.dispose());
   view = null;
   choosing = false;
@@ -374,6 +430,125 @@ function emojiView() {
   };
 }
 
+
+// ---------- My day / Board games / Playtime games ----------
+// Mounted by features-ui into its panels on every open, disposed on
+// close (board/playtime timers must not run behind another screen).
+// While a panel is open the mic stays shut, so the pet never hears or
+// repeats game chatter or its own praise; closing reopens it.
+
+function sayPanel(text) {
+  attempt(() => voice?.setEnabled(false));
+  sayLine(text);
+}
+
+// A brief pet pose for a routine step or a win, then back to whatever
+// the app state says — unless something else has taken over meanwhile.
+function panelPose(animState, animDetail, ms = 2600) {
+  attempt(() => view?.setState(animState, animDetail));
+  clearTimeout(panelAnimTimer);
+  panelAnimTimer = setTimeout(() => {
+    if (state === 'idle') attempt(() => view?.setState(state, detail));
+  }, Math.min(4000, Math.max(1200, ms)));
+}
+
+const ROUTINE_SOUNDS = {
+  pop: (s) => s.pop(), star: (s) => s.twinkle(), bell: (s) => s.bell(),
+  tune: (s) => s.flourish(), win: (s) => s.fanfare(), goal: (s) => s.cheer(),
+  appear: (s) => s.bloop(), catch: (s) => s.chomp(),
+};
+
+// Routine stars are once per activity per day (undo/redo cannot farm
+// them), kept in one small on-device record that resets each morning.
+function awardRoutineStars(activityId, amount) {
+  const today = new Date();
+  const key = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+  let saved = null;
+  try { saved = JSON.parse(safeGet('talking-pets:routine-stars')); } catch { saved = null; }
+  const ids = saved?.date === key && Array.isArray(saved.ids) ? saved.ids : [];
+  if (ids.includes(activityId)) return 0;
+  ids.push(activityId);
+  safeSet('talking-pets:routine-stars', JSON.stringify({ date: key, ids }));
+  return attempt(() => features?.awardStars(amount, 'routine')?.earned) ?? 0;
+}
+
+function onRoutineActivity(event) {
+  noteActivity();
+  if (!event || event.type !== 'complete' || event.alreadyDone) return;
+  // Praise was already spoken by routine-ui via sayPanel; here the pet
+  // acts it out: pose, sound, needs gift, stars, celebration.
+  attempt(() => features?.applyNeedsEffects(event.needsEffects));
+  awardRoutineStars(event.activityId, 2);
+  const anim = event.animation ?? {};
+  const pose = anim.state === 'playing' ? ['reacting', 'cheer']
+    : anim.state === 'listening' ? ['idle', null]
+    : [anim.state ?? 'reacting', anim.detail ?? 'cheer'];
+  panelPose(pose[0], pose[1], (event.activity?.playDurationSec ?? 3) * 700);
+  if (sounds && ROUTINE_SOUNDS[event.sound?.cue]) attempt(() => ROUTINE_SOUNDS[event.sound.cue](sounds));
+  burst('hearts');
+  buzz([12, 30, 20]);
+  if (event.progress?.complete) {
+    awardRoutineStars('__day__', 5);
+    throwConfetti(40);
+    burst('stars');
+  }
+}
+
+function onRoutineSong(songId) {
+  noteActivity();
+  // Same route as a tapped song chip with no audio yet.
+  startAudio().then(() => { attempt(() => ctx?.resume()); attempt(() => features?.sing(songId)); });
+}
+
+// A board/playtime win: stars into the shared wallet, quest/needs
+// credit via record('play'), and a celebration. The sub-UI has
+// already spoken its own result line.
+function onPanelWin(kind, result) {
+  noteActivity();
+  const stars = kind === 'playtime'
+    ? Math.min(3, Math.max(1, Math.floor(result?.stars) || 1))
+    : 3;
+  attempt(() => features?.awardStars(stars, kind));
+  attempt(() => features?.record('play'));
+  panelPose('reacting', 'cheer', 3000);
+  attempt(() => sounds?.fanfare());
+  burst('stars');
+  throwConfetti(28);
+  buzz([15, 40, 15, 40, 35]);
+}
+
+function mountRoutinePanel(el) {
+  if (routineUI) return;
+  routineUI = attempt(() => mountRoutineUI(el, {
+    storage, say: sayPanel, onActivity: onRoutineActivity, onSong: onRoutineSong,
+  })) ?? null;
+  if (routineUI && !routineGreeted) {
+    routineGreeted = true;
+    attempt(() => routineUI.greet());
+  } else attempt(() => routineUI?.refresh({ reload: true }));
+}
+
+function mountBoardPanel(el) {
+  if (boardUI) return;
+  boardUI = attempt(() => mountBoardUI(el, {
+    petName: pet?.name, say: sayPanel, onWin: (result) => onPanelWin('board', result),
+  })) ?? null;
+}
+
+function mountPlaytimePanel(el) {
+  if (playtimeUI) return;
+  const age = a11y.ageMode === 'toddler' ? 3 : a11y.ageMode === 'calm' ? 5 : 6;
+  playtimeUI = attempt(() => mountPlaytimeUI(el, {
+    say: sayPanel, age, onWin: (result) => onPanelWin('playtime', result),
+  })) ?? null;
+}
+
+function disposePanelUI(name) {
+  if (name === 'routine') { attempt(() => routineUI?.dispose()); routineUI = null; }
+  if (name === 'board') { attempt(() => boardUI?.destroy()); boardUI = null; }
+  if (name === 'playtime') { attempt(() => playtimeUI?.dispose()); playtimeUI = null; }
+}
+
 function choosePet(id) {
   closeOverlays();
   pet = findPet(id);
@@ -381,24 +556,75 @@ function choosePet(id) {
   $('feed-emoji').textContent = pet.food;
   picker.hidden = true;
   stage.hidden = false;
-  try {
-    view = isHeroPet(pet) ? createHeroPetView(holder, pet) : createPetView(holder, pet);
-  } catch {
+  const token = ++viewToken;
+  if (isHeroPet(pet)) {
+    try {
+      view = createHeroPetView(holder, pet);
+    } catch {
+      view = emojiView();
+    }
+  } else {
+    // 3D pet: three.js loads now, only because this pet was picked. The
+    // emoji stand-in keeps the stage alive meanwhile and stays for good
+    // if WebGL is unavailable (pet3d probes quietly, no console errors).
     view = emojiView();
+    loadPet3d()
+      .then(({ createPetView }) => {
+        if (token !== viewToken) return; // changed pet while loading
+        const real = createPetView(holder, pet); // throws without WebGL
+        attempt(() => view?.dispose());
+        view = real;
+        attempt(() => view.setOutfit(outfit));
+        attempt(() => view.setPaint(savedPaint(pet.id)));
+        attempt(() => view.setTicker(tick));
+        attempt(() => view.setState(state, detail));
+        applyA11y();
+        attempt(() => view.popIn?.());
+      })
+      .catch(() => {
+        pet3dModule = null; // a later pick may retry the download
+        // Emoji view already in place: graceful, nothing to announce.
+      });
   }
   outfit = savedOutfit(pet.id);
   // Each flourish on its own: a paint or outfit hiccup must not lose the pet.
   attempt(() => view.setOutfit(outfit));
   attempt(() => view.setPaint(savedPaint(pet.id)));
   attempt(() => view.setTicker(tick));
+  applyA11y();
   if (!features) {
     features = createFeaturesUI({ document, storage, pet, greet: false, ctx: () => ctx, output: () => output,
+      accessibility: a11y,
+      // Photo booth snapshot: 3D view renders a frame; hero pets use their
+      // current artwork; otherwise the studio falls back to the emoji.
+      snapshot: () => attempt(() => view?.snapshot?.()) ?? holder.querySelector('.hero-idle') ?? null,
+      // Sharing a card always goes through the grown-ups gate first.
+      requestShare: (blob, filename) => { pendingShare = { blob, filename }; openGate('share'); },
       sounds: () => sounds, view: () => view, sayLine,
+      onRoutineMount: mountRoutinePanel,
+      onBoardMount: mountBoardPanel,
+      onPlaytimeMount: mountPlaytimePanel,
       onAction: (e) => {
-        if (e.type === 'song-start' || e.type === 'replay') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); if (e.type === 'song-start') { attempt(() => view?.setState('acting', 'dance')); burst('stars'); } }
+        if (['routine-open', 'board-open', 'playtime-open'].includes(e.type)) {
+          panelOpen = e.type.replace('-open', '');
+          attempt(() => voice?.setEnabled(false));
+          attempt(() => features?.stopSong());
+          noteActivity();
+          clearTimeout(idleTimer); // no boredom quips over a panel
+        }
+        else if (['routine-close', 'board-close', 'playtime-close'].includes(e.type)) {
+          const name = e.type.replace('-close', '');
+          disposePanelUI(name);
+          if (panelOpen === name) panelOpen = null;
+          openMic();
+          scheduleIdle();
+        }
+        else if (e.type === 'song-start' || e.type === 'replay') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); if (e.type === 'song-start' && !features.getState().bedtime) { attempt(() => view?.setState('acting', 'dance')); burst('stars'); } }
         else if (e.type === 'song-end' || e.type === 'song-stop' || e.type === 'replay-end') { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
         else if (e.type === 'prompt' || e.type === 'present' || e.type === 'greeting') { attempt(() => voice?.setEnabled(false)); openMic(); }
-        else if (e.type === 'song' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); features?.sing(e.songId); });
+        else if (e.type === 'song' && e.needsAudio) startAudio().then(() => { attempt(() => ctx?.resume()); features?.sing(e.songId, { quiet: Boolean(e.quiet) }); });
+        else if (e.type === 'bedtime-start') { featuresBusy = true; attempt(() => voice?.setEnabled(false)); attempt(() => hush()); attempt(() => view?.setState('sleeping', null)); }
+        else if (e.type === 'bedtime-end') { featuresBusy = false; attempt(() => view?.setState(state, detail)); openMic(); }
         else if (e.type === 'present' || e.type === 'quest-complete') { throwConfetti(24); burst('hearts'); }
       } });
     features.mount($('features-bar'));
@@ -481,7 +707,7 @@ function showMicPrimer() {
   if (span) {
     span.textContent =
       '🎤 Grown-ups: your pet repeats what it hears, in a silly voice. ' +
-      'Sound stays in memory briefly for silly-voice replays, then is forgotten — nothing is saved or sent.';
+      'Only the most recent phrase stays in memory, for up to two minutes, for silly-voice replays, then it is forgotten — nothing is saved or sent.';
   }
   $('mic-retry').textContent = 'Allow microphone';
   if (!$('mic-skip')) {
@@ -514,6 +740,7 @@ async function connectMic() {
         // using the classified code, and never leave the pet deaf silently.
         attempt(() => voice?.stop());
         voice = null;
+        forgetPhrase(); // mic gone: stop remembering as well as listening
         if (settings.mic && error?.code !== 'insecure' && error?.code !== 'unsupported') showMicNotice();
         else if (settings.mic) showMicNotice();
         render();
@@ -552,7 +779,7 @@ function openMic() {
   clearInterval(micTimer);
   if (document.hidden || stage.hidden) {
     attempt(() => voice?.setEnabled(false));
-  } else if (featuresBusy || !micOpen(state)) {
+  } else if (featuresBusy || panelOpen || !micOpen(state)) {
     voice?.setEnabled(false);
   } else if (isSpeaking()) {
     voice?.setEnabled(false);
@@ -572,6 +799,7 @@ function dispatch(event, payload, line) {
   if (!to) return;
   // A real interaction (not the pet finishing something) resets boredom.
   if (['heard', 'tap', 'act', 'play', 'sleep'].includes(event)) noteActivity();
+  if (['act', 'play', 'sleep'].includes(event)) attempt(() => features?.closePanels());
   if (['tap', 'act', 'play'].includes(event)) attempt(() => features?.stopSong());
   if (event === 'tap') attempt(() => features?.record('poke'));
   if (event === 'act') attempt(() => features?.record(payload));
@@ -608,13 +836,19 @@ function quiet() {
   for (const key of pianoKeys) key.classList.remove('next');
 }
 
+// Where focus returns when a grown-ups dialog closes (gate/parents).
+let dialogReturnFocus = null;
+
 // Every overlay down, so nothing can ever be left stuck over the pet.
 function closeOverlays() {
   gateToken += 1;
+  const dialogWasOpen = !$('gate').hidden || !$('parents').hidden;
   $('gate').hidden = true;
   $('gate').classList.remove('shake');
   $('parents').hidden = true;
   hideResults();
+  // Escape/error recovery: focus goes back where it came from, not BODY.
+  if (dialogWasOpen) restoreDialogFocus();
 }
 
 function resetCombo() {
@@ -653,7 +887,7 @@ function scheduleIdle(delay = 26000) {
 
 function idleNudge() {
   if (state !== 'idle' || stage.hidden || document.hidden) return;
-  if (featuresBusy || !$('gate').hidden || !$('parents').hidden || !$('results').hidden || isSpeaking() || micNotice.classList.contains('mic-primer')) {
+  if (featuresBusy || panelOpen || !$('gate').hidden || !$('parents').hidden || !$('results').hidden || isSpeaking() || micNotice.classList.contains('mic-primer')) {
     scheduleIdle(8000); // busy: ask again in a bit, do not barge in
     return;
   }
@@ -765,6 +999,7 @@ function render() {
   $('hud').hidden = state !== 'playing';
   renderHud();
   $('sleep-emoji').textContent = asleep ? '☀️' : '🌙';
+  $('sleep-label').textContent = asleep ? 'Wake' : 'Sleep';
   $('sleep').setAttribute('aria-label', asleep ? 'Wake' : 'Sleep');
   for (const button of actionButtons) button.disabled = asleep && button.id !== 'sleep';
 }
@@ -784,11 +1019,18 @@ function tick(dt) {
 function tickGame(dt) {
   if (!game || document.hidden) return;
   if (countdown > 0) {
-    // The game waits while 3, 2, 1, Go! counts down.
+    // The game waits while 3, 2, 1, Go! counts down. Clamp at exactly 0:
+    // an overshoot below zero used to strand every `countdown === 0`
+    // check (catch-game drag steering, the final-seconds beep) forever.
     const before = Math.ceil(countdown / COUNT_STEP);
-    countdown -= dt;
-    const now = Math.max(0, Math.ceil(countdown / COUNT_STEP));
-    if (now !== before) showCount(now);
+    countdown = Math.max(0, countdown - dt);
+    const now = Math.ceil(countdown / COUNT_STEP);
+    if (now !== before) {
+      // A long frame can jump straight past "Go!" (before > 1, now 0):
+      // still beep the Go, so the start is never silent.
+      if (now === 0 && before > 1) { sounds?.ding(); buzz([20, 40, 30]); }
+      showCount(now);
+    }
     return;
   }
   if (fx && (fx.t += dt) > 0.6) fx = null;
@@ -838,7 +1080,7 @@ function tickGame(dt) {
     else if (event === 'hidden') sayFresh(GAME_LINES.hidden);
     else if (event === 'peek') sounds?.call(pet, 'giggle');
     else if (event === 'show') {
-      sounds?.note(SIMON_NOTE[game.state.showing], pet);
+      sounds?.note(COPY_ME_NOTE[game.state.showing], pet);
       sayLine(GAME_LINES.parts[game.state.showing]);
     } else if (event === 'go') sounds?.blip();
     else if (event === 'clean') {
@@ -888,8 +1130,8 @@ function gameTap(zone, clientX, clientY) {
       sounds?.miss();
       buzz(22);
     }
-  } else if (kind === 'simon') {
-    const part = SIMON_MOVE[zone];
+  } else if (kind === 'copy-me') {
+    const part = COPY_ME_MOVE[zone];
     const result = part && game.tap(part);
     if (!result) return;
     if (result === 'wrong') {
@@ -898,7 +1140,7 @@ function gameTap(zone, clientX, clientY) {
       sayFresh(GAME_LINES.wrong);
       return;
     }
-    sounds?.note(SIMON_NOTE[part], pet);
+    sounds?.note(COPY_ME_NOTE[part], pet);
     buzz(8);
     fx = { kind: 'touch', part, t: 0 };
     if (result === 'round') {
@@ -998,7 +1240,7 @@ function renderHud() {
   lastStreak = streak;
   // A soft tick for each of the last three seconds, so the end is no surprise.
   const whole = Math.ceil(left);
-  if (seconds > 1 && whole >= 1 && whole <= 3 && whole !== lastWholeSecond && countdown === 0) {
+  if (seconds > 1 && whole >= 1 && whole <= 3 && whole !== lastWholeSecond && countdown <= 0) {
     sounds?.blip();
     buzz(8);
   }
@@ -1059,6 +1301,7 @@ function showResults(kind, score, record) {
   $('results-ribbon').textContent = ribbonText(score, record);
   $('results-best').textContent = `Best: ${bestScore(kind)}`;
   $('results').hidden = false;
+  attempt(() => $('results-again')?.focus());
   // The stars count up from nothing.
   clearInterval(counting);
   let shown = 0;
@@ -1125,7 +1368,7 @@ $('hud-quit').addEventListener('click', () => {
   dispatch('quit');
 });
 
-// ----- Memory match: the cards -----
+// ----- Pair match: the cards -----
 
 const board = $('board');
 let boardShown = '';
@@ -1359,7 +1602,7 @@ holder.addEventListener('pointerdown', (e) => {
 // The pet watches your finger or mouse, and in the catching game runs after it.
 holder.addEventListener('pointermove', (e) => {
   if (activePointer !== null && e.pointerId !== activePointer) return;
-  if (game?.state.kind === 'catch' && countdown === 0) {
+  if (game?.state.kind === 'catch' && countdown <= 0) {
     const x = attempt(() => view.worldX(e.clientX));
     if (Number.isFinite(x)) game.steer(x);
   }
@@ -1416,7 +1659,8 @@ document.addEventListener('visibilitychange', () => {
       else quiet();
     }
     clearInterval(micTimer);
-    featuresBusy = false; attempt(() => features?.stopAll()); attempt(() => features?.clearLastPhrase());
+    attempt(() => features?.closePanels());
+    featuresBusy = false; attempt(() => features?.stopAll()); forgetPhrase();
     attempt(() => voice?.setEnabled(false));
     attempt(() => ctx?.suspend());
   } else if (!stage.hidden) {
@@ -1432,6 +1676,7 @@ window.addEventListener('pagehide', () => {
   stopBuzz();
   clearTimeout(idleTimer);
   clearInterval(micTimer);
+  forgetPhrase(); // leaving/background: do not keep the heard phrase
   attempt(() => voice?.setEnabled(false));
   attempt(() => hush());
 });
@@ -1446,11 +1691,9 @@ document.addEventListener('keydown', (e) => {
   } else if (state === 'playing') dispatch('quit');
 });
 
-// iPhones ignore the "no zoom" page setting, so block pinch and double-tap
-// zoom here, and stop a long press raising a callout over the pet.
-for (const type of ['gesturestart', 'gesturechange', 'dblclick']) {
-  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
-}
+// Zoom stays allowed (viewport has no user-scalable=no and no gesture
+// blockers): grown-ups with low vision must be able to pinch-zoom.
+// Only stop a long press raising a callout over the pet.
 for (const screen of [picker, stage]) {
   screen.addEventListener('contextmenu', (e) => e.preventDefault());
 }
@@ -1466,6 +1709,7 @@ function recoverFromError() {
   recoveries.push(now);
   stopBuzz();
   attempt(() => closeOverlays());
+  attempt(() => features?.closePanels());
   clearConfetti();
   if (!pet || !view || stage.hidden) return;
   attempt(() => quiet());
@@ -1489,8 +1733,30 @@ const parents = $('parents');
 let question = null;
 let typed = '';
 
-function openGate() {
+// Dialog focus (QA 30 Dec: gate/parents left focus on BODY): remember
+// where focus was, move it into the dialog on open, give it back on
+// close. Re-opening the gate for a fresh question must not steal focus
+// from the keypad or overwrite the return target.
+function focusIntoDialog(dialog, targetId) {
+  const active = document.activeElement;
+  if (active && active !== document.body && !dialog.contains(active)
+    && !$('gate').contains(active) && !$('parents').contains(active)) {
+    dialogReturnFocus = active;
+  }
+  attempt(() => $(targetId)?.focus());
+}
+function restoreDialogFocus() {
+  const target = dialogReturnFocus;
+  dialogReturnFocus = null;
+  if (target && document.contains(target)) attempt(() => target.focus());
+  else attempt(() => $('grown-ups')?.focus());
+}
+
+let gatePurpose = 'parents'; // 'parents' settings, or 'share' a photo-booth card
+function openGate(purpose = 'parents') {
+  gatePurpose = purpose;
   gateToken += 1;
+  const wasHidden = gate.hidden;
   parents.hidden = true; // one sheet at a time
   question = gateQuestion();
   typed = '';
@@ -1498,13 +1764,16 @@ function openGate() {
   $('gate-typed').textContent = '';
   gate.classList.remove('shake');
   gate.hidden = false;
+  if (wasHidden) focusIntoDialog(gate, 'gate-close');
 }
 
-$('grown-ups').addEventListener('click', openGate);
+$('grown-ups').addEventListener('click', () => openGate('parents'));
 $('gate-close').addEventListener('click', () => {
   gateToken += 1; // a pending "new question" must not reopen a closed gate
+  pendingShare = null; // a card never shares without the gate being passed
   gate.hidden = true;
   gate.classList.remove('shake');
+  restoreDialogFocus();
 });
 
 $('gate-keys').addEventListener('click', (e) => {
@@ -1516,7 +1785,8 @@ $('gate-keys').addEventListener('click', (e) => {
   if (typed === question.answer) {
     gateToken += 1;
     gate.hidden = true;
-    openParents();
+    if (gatePurpose === 'share') { sharePendingCard(); restoreDialogFocus(); }
+    else openParents();
   } else {
     // Wrong: a new question, so the answer can't be found by trying them all.
     buzz(20);
@@ -1525,25 +1795,67 @@ $('gate-keys').addEventListener('click', (e) => {
     gate.classList.add('shake');
     const token = gateToken;
     setTimeout(() => {
-      if (token === gateToken && !gate.hidden) openGate();
+      // Preserve the purpose: a wrong answer while sharing must retry the
+      // share gate, not fall through to the parents' settings (and strand
+      // the pending card). openGate() defaults to 'parents'.
+      if (token === gateToken && !gate.hidden) openGate(gatePurpose);
     }, 400);
   }
 });
+
+// Only ever called after the parental gate is passed, from that tap, so
+// the share sheet keeps its user gesture. The card was made on-device;
+// nothing was uploaded to get here.
+function sharePendingCard() {
+  const pending = pendingShare;
+  pendingShare = null;
+  if (!pending) return;
+  const file = attempt(() => new File([pending.blob], pending.filename, { type: 'image/png' }));
+  if (file && attempt(() => navigator.canShare?.({ files: [file] }))) {
+    attempt(() => navigator.share({ files: [file], title: 'Talking Pets card' }));
+    return;
+  }
+  // No share sheet (desktop etc.): save the PNG instead.
+  const url = attempt(() => URL.createObjectURL(pending.blob));
+  if (!url) return;
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = pending.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function syncA11yControls() {
+  $('set-age-mode').value = a11y.ageMode;
+  $('set-big-buttons').checked = a11y.bigButtons;
+  $('set-high-contrast').checked = a11y.highContrast;
+  $('set-reduced-motion').checked = a11y.reducedMotion;
+  $('set-captions').checked = a11y.captions;
+}
+function saveA11y() {
+  safeSet(A11Y_STORAGE_KEY, serializeA11y(a11y));
+  applyA11y();
+  syncA11yControls();
+}
 
 function openParents() {
   gate.hidden = true;
   $('set-mic').checked = settings.mic;
   $('set-speech').checked = settings.speech;
   $('set-volume').value = Math.round(settings.volume * 100);
+  syncA11yControls();
   $('privacy').hidden = true;
   parents.hidden = false;
+  focusIntoDialog(parents, 'parents-close');
 }
 
 function applySettings() {
   writeSettings(storage, settings);
   attempt(() => setSpeech({ enabled: settings.speech, volume: settings.volume }));
   if (output) output.gain.value = settings.volume;
-  if (!settings.mic) attempt(() => features?.clearLastPhrase());
+  if (!settings.mic) forgetPhrase(); // mic off: stop remembering too
   if (!settings.mic && voice) {
     attempt(() => voice.stop());
     voice = null;
@@ -1570,6 +1882,14 @@ $('set-volume').addEventListener('input', (e) => {
   settings = { ...settings, volume: Number(e.target.value) / 100 };
   applySettings();
 });
+$('set-age-mode').addEventListener('change', (e) => {
+  a11y = { ...applyAgeMode(e.target.value), highContrast: a11y.highContrast };
+  saveA11y();
+});
+for (const [id, key] of [['set-big-buttons', 'bigButtons'], ['set-high-contrast', 'highContrast'],
+  ['set-reduced-motion', 'reducedMotion'], ['set-captions', 'captions']]) {
+  $(id).addEventListener('change', (e) => { a11y = { ...a11y, [key]: e.target.checked }; saveA11y(); });
+}
 $('show-privacy').addEventListener('click', () => {
   const frame = $('privacy');
   if (!frame.src) frame.src = 'privacy.html';
@@ -1577,13 +1897,19 @@ $('show-privacy').addEventListener('click', () => {
 });
 $('parents-close').addEventListener('click', () => {
   parents.hidden = true;
+  restoreDialogFocus();
   scheduleIdle();
 });
 
 // Everything is in place: lift the loading screen.
+applyA11y();
 document.body.classList.add('ready');
 
 // In the Android app the files are already on the phone, so no offline copy is needed.
+// Register when the browser is idle so the precache never competes with
+// first paint or the picker thumbnails on a slow connection.
 if ('serviceWorker' in navigator && !window.Capacitor) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const register = () => navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (window.requestIdleCallback) requestIdleCallback(register, { timeout: 4000 });
+  else setTimeout(register, 1500);
 }

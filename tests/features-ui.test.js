@@ -6,6 +6,10 @@ import { SONGS, scheduleSong } from '../js/songs.js';
 import { STORAGE_KEY as PROGRESS_KEY, parseProfile } from '../js/progress.js';
 import { NEEDS_STORAGE_KEY, createNeeds } from '../js/needs.js';
 import { findPet } from '../js/pets.js';
+import {
+  playSamples, hasLastPhrase as voiceHasLastPhrase,
+  clearLastPhrase as clearVoiceLastPhrase, LAST_PHRASE_TTL_MS,
+} from '../js/voice.js';
 
 // ---------- Fakes ----------
 
@@ -166,12 +170,21 @@ function fakeCtx() {
 
 function fakeTimers() {
   const intervals = new Map();
+  const timeouts = new Map();
   let nextId = 1;
   return {
     intervals,
+    timeouts,
     setInterval: (fn, ms) => { const id = nextId++; intervals.set(id, { fn, ms }); return id; },
     clearInterval: (id) => intervals.delete(id),
+    setTimeout: (fn, ms) => { const id = nextId++; timeouts.set(id, { fn, ms }); return id; },
+    clearTimeout: (id) => timeouts.delete(id),
     tickAll: () => { for (const { fn } of [...intervals.values()]) fn(); },
+    fireTimeouts: () => {
+      const due = [...timeouts.values()];
+      timeouts.clear();
+      for (const { fn } of due) fn();
+    },
   };
 }
 
@@ -342,7 +355,10 @@ test('voice FX picker persists and replays the last phrase differently', () => {
   const { ui, container, storage, events } = setup();
   ui.mount(container);
   const replay = byClass(ui.root, 'features-replay')[0];
-  assert.equal(replay.disabled, true, 'nothing to replay yet');
+  // Tappable even with nothing to replay, so the tap can explain itself
+  // (a disabled button gave no feedback at all — QA 30 Dec).
+  assert.equal(replay.disabled, false);
+  assert.equal(replay.getAttribute('aria-disabled'), 'true');
   assert.equal(ui.replay(), false);
 
   const played = [];
@@ -369,7 +385,8 @@ test('voice FX picker persists and replays the last phrase differently', () => {
   assert.equal(ui.selectEffect('not-a-voice', { replay: false }), 'none');
   ui.setLastPhrase(null);
   assert.equal(ui.getState().hasLastPhrase, false);
-  assert.equal(replay.disabled, true);
+  assert.equal(replay.disabled, false);
+  assert.equal(replay.getAttribute('aria-disabled'), 'true');
 
   // The choice survives a fresh instance over the same storage.
   ui.selectEffect('squeak', { replay: false });
@@ -451,7 +468,7 @@ test('singing without an AudioContext asks the caller to start audio', () => {
   assert.equal(ui.sing('twinkle-twinkle'), false);
   assert.deepEqual(
     events.filter((e) => e.type === 'song'),
-    [{ type: 'song', songId: 'twinkle-twinkle', needsAudio: true }],
+    [{ type: 'song', songId: 'twinkle-twinkle', needsAudio: true, quiet: false }],
   );
   assert.equal(ui.sing('wheels-on-the-bus'), false, 'excluded song heals to a valid one');
   assert.equal(events.filter((e) => e.type === 'song').at(-1).songId, SONGS[0].id);
@@ -501,4 +518,248 @@ test('rendered copy is child-safe: no links, ads or tracking language', () => {
   for (const banned of ['http', 'www.', 'advert', 'buy now', 'subscribe', 'track']) {
     assert.ok(!text.includes(banned), `copy must not contain ${banned}`);
   }
+});
+
+// ---------- My day / board / playtime panels + external awards ----------
+
+test('routine/board/playtime panels: one at a time, mount on open, close events', () => {
+  const mounted = [];
+  const { ui, container, events } = setup({ ui: {
+    onRoutineMount: (el) => mounted.push(['routine', el]),
+    onBoardMount: (el) => mounted.push(['board', el]),
+    onPlaytimeMount: (el) => mounted.push(['playtime', el]),
+  } });
+  ui.mount(container);
+  for (const cls of ['features-routine-toggle', 'features-board-toggle', 'features-playtime-toggle']) {
+    assert.equal(byClass(ui.root, cls).length, 1, cls);
+  }
+  byClass(ui.root, 'features-routine-toggle')[0].click();
+  assert.equal(ui.getState().panelOpen, 'routine');
+  assert.equal(byClass(ui.root, 'features-routine')[0].hidden, false);
+  assert.deepEqual(mounted.map(([name]) => name), ['routine']);
+  assert.equal(mounted[0][1], ui.routineMount);
+
+  byClass(ui.root, 'features-board-toggle')[0].click(); // closes routine first
+  assert.equal(ui.getState().panelOpen, 'board');
+  assert.equal(byClass(ui.root, 'features-routine')[0].hidden, true);
+  assert.equal(byClass(ui.root, 'features-board')[0].hidden, false);
+  assert.equal(mounted.at(-1)[1], ui.boardMount);
+
+  ui.openPlaytime();
+  assert.equal(ui.getState().panelOpen, 'playtime');
+  assert.equal(mounted.at(-1)[1], ui.playtimeMount);
+  ui.closePanels();
+  assert.equal(ui.getState().panelOpen, null);
+  assert.deepEqual(
+    events.filter((e) => /-(open|close)$/.test(e.type)).map((e) => e.type),
+    ['routine-open', 'routine-close', 'board-open', 'board-close', 'playtime-open', 'playtime-close'],
+  );
+  // Reopening calls the mount callback again (caller disposed on close).
+  ui.openRoutine();
+  assert.equal(mounted.filter(([name]) => name === 'routine').length, 2);
+  ui.dispose(); // dispose closes the open panel too
+  assert.equal(events.at(-1).type, 'routine-close');
+});
+
+test('awardStars and applyNeedsEffects feed the shared profile/needs', () => {
+  const { ui, container, storage, events } = setup();
+  ui.mount(container);
+  const before = ui.getState().needs.find((n) => n.key === 'hunger').value;
+  assert.equal(ui.awardStars(3, 'board').earned, 3);
+  assert.equal(ui.getState().stars, 3);
+  assert.equal(parseProfile(storage.getItem(PROGRESS_KEY)).stars, 3, 'persisted, not overwritten later');
+  assert.ok(events.some((e) => e.type === 'stars' && e.amount === 3 && e.reason === 'board'));
+  assert.equal(ui.awardStars(-5).earned, 0);
+  const needs = ui.applyNeedsEffects({ hunger: 10, fun: 500, bogus: 50 });
+  assert.equal(needs.find((n) => n.key === 'hunger').value, Math.min(100, before + 10));
+  assert.equal(needs.find((n) => n.key === 'fun').value, 100, 'clamped');
+  assert.ok(storage.getItem(NEEDS_STORAGE_KEY), 'needs persisted');
+});
+
+// ---------- Retained phrase privacy (both copies) ----------
+// app.js holds the heard phrase twice: features-ui's copy (replay button)
+// and voice.js's copy (playSamples remember). Every forgetting path must
+// drop both, two minutes after it was heard at the latest.
+
+function retainBothCopies(ui, ctx) {
+  const samples = new Float32Array(4800).fill(0.1);
+  ui.setLastPhrase(samples);
+  playSamples(ctx, samples, 1.2, {}).stop(); // remember: voice.js copy
+  assert.equal(ui.getState().hasLastPhrase, true);
+  assert.equal(voiceHasLastPhrase(), true);
+}
+
+test('phrase: 2-minute timer forgets both copies and empties replay', () => {
+  clearVoiceLastPhrase();
+  const { ui, container, ctx, timers } = setup();
+  ui.mount(container);
+  retainBothCopies(ui, ctx);
+  const replay = byClass(ui.root, 'features-replay')[0];
+  assert.equal(replay.disabled, false);
+  // Exactly one expiry timer, for the shared two-minute TTL.
+  assert.equal(timers.timeouts.size, 1);
+  assert.equal([...timers.timeouts.values()][0].ms, LAST_PHRASE_TTL_MS);
+  assert.equal(LAST_PHRASE_TTL_MS, 120000);
+
+  timers.fireTimeouts();
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(voiceHasLastPhrase(), false, 'voice.js copy forgotten too');
+  assert.equal(replay.disabled, false, 'still tappable for feedback');
+  assert.equal(replay.getAttribute('aria-disabled'), 'true');
+  assert.equal(ui.replay(), false);
+  clearVoiceLastPhrase();
+});
+
+test('phrase: new phrase replaces timer, clear cancels it, replay keeps it', () => {
+  clearVoiceLastPhrase();
+  const { ui, container, timers } = setup();
+  ui.mount(container);
+  ui.setLastPhrase(new Float32Array(100).fill(0.1), () => ({ stop() {} }));
+  const [firstId] = timers.timeouts.keys();
+  ui.setLastPhrase(new Float32Array(100).fill(0.2), () => ({ stop() {} }));
+  assert.equal(timers.timeouts.size, 1, 'old timer replaced, not stacked');
+  assert.ok(!timers.timeouts.has(firstId), 'old timer cancelled');
+
+  // Replaying does not re-arm/extend the deadline.
+  const [deadlineId] = timers.timeouts.keys();
+  assert.equal(ui.replay(), true);
+  assert.deepEqual([...timers.timeouts.keys()], [deadlineId]);
+
+  ui.clearLastPhrase();
+  assert.equal(timers.timeouts.size, 0, 'clear cancels the timer');
+  assert.equal(ui.getState().hasLastPhrase, false);
+  clearVoiceLastPhrase();
+});
+
+test('phrase: expiry is honoured lazily if the timer was throttled', () => {
+  clearVoiceLastPhrase();
+  let clock = NOW;
+  const { ui, container, ctx } = setup({ ui: { now: () => clock } });
+  ui.mount(container);
+  retainBothCopies(ui, ctx);
+  clock += LAST_PHRASE_TTL_MS - 1;
+  assert.equal(ui.getState().hasLastPhrase, true);
+  clock += 1; // two minutes after it was heard; timer never fired
+  assert.equal(ui.replay(), false, 'replay after expiry is refused');
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(voiceHasLastPhrase(), false, 'voice.js copy forgotten too');
+  assert.equal(byClass(ui.root, 'features-replay')[0].getAttribute('aria-disabled'), 'true');
+  clearVoiceLastPhrase();
+});
+
+test('phrase: pet change and dispose forget both copies; same pet keeps it', () => {
+  clearVoiceLastPhrase();
+  const { ui, container, ctx, timers } = setup();
+  ui.mount(container);
+  retainBothCopies(ui, ctx);
+  ui.setPet(findPet('cat')); // same pet: not a change
+  assert.equal(ui.getState().hasLastPhrase, true);
+  ui.setPet(findPet('panda')); // pet change
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(voiceHasLastPhrase(), false);
+  assert.equal(timers.timeouts.size, 0, 'expiry timer cancelled');
+
+  retainBothCopies(ui, ctx);
+  ui.dispose();
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(voiceHasLastPhrase(), false);
+  assert.equal(timers.timeouts.size, 0);
+  clearVoiceLastPhrase();
+});
+
+test('phrase: clearLastPhrase (mic off / background path) drops both copies', () => {
+  clearVoiceLastPhrase();
+  const { ui, container, ctx, timers } = setup();
+  ui.mount(container);
+  retainBothCopies(ui, ctx);
+  ui.clearLastPhrase(); // what app.js calls on mic-off, background, pagehide
+  assert.equal(ui.getState().hasLastPhrase, false);
+  assert.equal(voiceHasLastPhrase(), false);
+  assert.equal(timers.timeouts.size, 0);
+  assert.equal(byClass(ui.root, 'features-replay')[0].getAttribute('aria-disabled'), 'true');
+  clearVoiceLastPhrase();
+});
+
+// ---------- QA 30 Dec 2026 regressions (TEAM QA1) ----------
+
+test('say it again with no phrase gives visible + spoken feedback', () => {
+  const { ui, container, events, said } = setup();
+  ui.mount(container);
+  const replay = byClass(ui.root, 'features-replay')[0];
+  replay.click(); // the tap itself, not just the API
+  const status = byClass(ui.root, 'features-status')[0];
+  assert.match(status.textContent, /Talk to your pet first/);
+  assert.ok(said.some((line) => /Talk to your pet first/.test(line)), 'pet says it too');
+  assert.ok(events.some((e) => e.type === 'replay-empty' && e.expired === false));
+});
+
+test('say it again after expiry says the phrase was forgotten', () => {
+  clearVoiceLastPhrase();
+  let clock = NOW;
+  const { ui, container, events } = setup({ ui: { now: () => clock } });
+  ui.mount(container);
+  ui.setLastPhrase(new Float32Array(100).fill(0.1), () => ({ stop() {} }));
+  clock += LAST_PHRASE_TTL_MS + 1;
+  byClass(ui.root, 'features-replay')[0].click();
+  assert.match(byClass(ui.root, 'features-status')[0].textContent, /forgotten that one/);
+  assert.ok(events.some((e) => e.type === 'replay-empty' && e.expired === true));
+  clearVoiceLastPhrase();
+});
+
+test('bedtime lullaby sings, toggles off, and reports inside the overlay', () => {
+  const { ui, container, ctx } = setup();
+  ui.mount(container);
+  ctx.state = 'suspended';
+  let resumes = 0;
+  ctx.resume = () => { resumes += 1; ctx.state = 'running'; return Promise.resolve(); };
+  const exit = byClass(ui.root, 'features-bedtime-exit')[0];
+  const toggle = byClass(ui.root, 'features-bedtime-toggle')[0];
+  let focused = '';
+  exit.focus = () => { focused = 'exit'; };
+  toggle.focus = () => { focused = 'toggle'; };
+  ui.openBedtime();
+  assert.equal(focused, 'exit', 'dialog focus moves into bedtime');
+  const lullaby = byClass(ui.root, 'features-bedtime-lullaby')[0];
+  lullaby.click();
+  assert.equal(ui.getState().singing, 'twinkle-twinkle', 'lullaby actually sings');
+  assert.equal(resumes, 1, 'suspended audio context resumed in the tap');
+  assert.match(lullaby.textContent, /Stop lullaby/);
+  assert.equal(lullaby.getAttribute('aria-pressed'), 'true');
+  assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /Singing/);
+  lullaby.click();
+  assert.equal(ui.getState().singing, null, 'second tap stops the lullaby');
+  assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /Quiet now/);
+  ui.closeBedtime();
+  assert.equal(focused, 'toggle', 'focus returns to the Bedtime button');
+});
+
+test('lullaby without audio asks for help inside the overlay, keeps quiet flag', () => {
+  const { ui, container, events } = setup({ ctx: null });
+  ui.mount(container);
+  ui.openBedtime();
+  byClass(ui.root, 'features-bedtime-lullaby')[0].click();
+  assert.equal(ui.getState().singing, null);
+  assert.match(byClass(ui.root, 'features-bedtime-status')[0].textContent, /music can start/);
+  assert.deepEqual(events.filter((e) => e.type === 'song'),
+    [{ type: 'song', songId: 'twinkle-twinkle', needsAudio: true, quiet: true }]);
+  ui.closeBedtime();
+});
+
+test('karaoke sits above the song list and words are spaced', () => {
+  const { ui, container, ctx, timers } = setup();
+  ui.mount(container);
+  const order = [];
+  (function walk(node) {
+    if (node.classList?.contains('features-karaoke')) order.push('karaoke');
+    if (node.classList?.contains('features-songs')) order.push('songs');
+    node.children?.forEach(walk);
+  })(ui.root);
+  assert.deepEqual(order, ['karaoke', 'songs'], 'lyrics before the list, not below the fold');
+  ui.sing('twinkle-twinkle');
+  const schedule = scheduleSong('twinkle-twinkle', findPet('cat'), 0.15, { countInBeats: 2 });
+  ctx.currentTime = schedule.songStartTime + 0.2;
+  timers.tickAll();
+  const karaoke = byClass(ui.root, 'features-karaoke')[0];
+  assert.match(karaoke.textContent, /Twinkle twinkle/, 'spaces between lyric words');
+  ui.stopSong();
 });

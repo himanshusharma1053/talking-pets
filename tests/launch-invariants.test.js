@@ -23,9 +23,9 @@ test('launch: every id the app looks up exists in the page', () => {
 });
 
 test('launch: game and action buttons match the games and actions that exist', () => {
-  const gameButtons = [...page.matchAll(/data-game="([a-z]+)"/g)].map((m) => m[1]);
+  const gameButtons = [...page.matchAll(/data-game="([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...gameButtons].sort(), Object.keys(GAMES).sort());
-  const actionButtons = [...page.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1]);
+  const actionButtons = [...page.matchAll(/data-action="([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...actionButtons].sort(), Object.keys(ACTIONS).sort());
 });
 
@@ -47,7 +47,7 @@ test('launch: every static button has an accessible name', () => {
 });
 
 test('launch: the app makes no external network references', () => {
-  const files = ['index.html', 'styles.css', ...readdirSync('js').map((f) => `js/${f}`)];
+  const files = ['index.html', 'styles.css', ...readdirSync('js').filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)];
   for (const file of files) {
     const source = read(file);
     assert.doesNotMatch(source, /https?:\/\//, `${file} references an external URL`);
@@ -56,7 +56,7 @@ test('launch: the app makes no external network references', () => {
 });
 
 test('launch: no debug leftovers in shipped code', () => {
-  for (const file of readdirSync('js').map((f) => `js/${f}`)) {
+  for (const file of readdirSync('js').filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)) {
     const source = read(file);
     assert.doesNotMatch(source, /\bdebugger\b|console\.(log|debug)\s*\(/, file);
     assert.doesNotMatch(source, /\b(TODO|FIXME|XXX)\b/, file);
@@ -73,8 +73,14 @@ test('launch: the offline cache list names real files and covers every script', 
     if (entry === './') continue;
     assert.ok(existsSync(entry), `sw.js caches missing file ${entry}`);
   }
-  for (const file of readdirSync('js')) {
+  for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
     assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
+  }
+  // Embedded hero art: thumbs precached with the shell; per-pet layers and
+  // garden are runtime-cached by the fetch handler when first picked.
+  assert.ok(shell.includes('js/hero-art/thumbs.js'), 'thumbs module precached');
+  for (const file of readdirSync('js/hero-art')) {
+    assert.ok(existsSync(`js/hero-art/${file}`), file);
   }
 });
 
@@ -95,4 +101,77 @@ test('launch: the web build only copies files that exist', () => {
   for (const needed of ['index.html', 'styles.css', 'js', 'sounds', 'icons']) {
     assert.ok(files.includes(needed), `${needed} not copied into www/`);
   }
+});
+
+test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
+  // Everything the picker needs before a pet is picked: page, styles,
+  // the static module graph, and the nine picker thumbnails. Hero
+  // layers and three.js load per picked pet, so they must not creep
+  // back into the static graph (that was 5.28MB: 2.35MB of base64 hero
+  // art + 2.12MB of three.js for every visit, hero-only included).
+  const { statSync } = await import('node:fs');
+  const { dirname, join, normalize } = await import('node:path');
+  const seen = new Set();
+  const stack = ['index.html', 'styles.css',
+    ...[...page.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1])];
+  let bytes = 0;
+  while (stack.length) {
+    const file = normalize(stack.pop());
+    if (seen.has(file)) continue;
+    seen.add(file);
+    bytes += statSync(file).size;
+    if (file.endsWith('.js')) {
+      const source = read(file);
+      for (const m of source.matchAll(/^\s*(?:import|export)\s+(?:[^'"]*?\sfrom\s+)?['"](\.[^'"]+)['"]/gm)) {
+        stack.push(join(dirname(file), m[1]));
+      }
+    }
+  }
+  assert.ok(![...seen].some((f) => f.includes('pet3d') || f.includes('vendor')),
+    'three.js/pet3d must stay out of the static graph');
+  assert.match(app, /import\('\.\/pet3d\.js'\)/, 'pet3d loads on demand');
+  // Thumbs ship embedded in js/hero-art/thumbs.js, already counted in the
+  // static graph above; full hero layers/garden are dynamic imports and
+  // must stay out of it (only thumbs.js may appear under hero-art/).
+  const artInGraph = [...seen].filter((f) => f.includes('hero-art'));
+  assert.deepEqual(artInGraph, ['js/hero-art/thumbs.js'],
+    `only thumbs embedded up front, got ${artInGraph}`);
+  assert.ok(bytes < 1_000_000,
+    `first load ${bytes}B (static graph incl. embedded thumbs) exceeds 1MB budget`);
+  // The service worker precaches the shell + thumbs module only; heavy
+  // per-pet art modules are runtime-cached when picked, not up front,
+  // and no .webp path is precached (binaries are not in the repo push).
+  const worker = read('sw.js');
+  assert.doesNotMatch(worker, /'vendor\/|hero-art\/(dog|cat|bunny|panda|fox|tangelo|garden)\.js'|\.webp'/);
+  assert.match(worker, /js\/hero-art\/thumbs\.js/);
+});
+
+test('launch: share gate purpose survives a wrong answer', () => {
+  // Regression: the wrong-answer retry called openGate() with no purpose,
+  // defaulting to 'parents' — a grown-up sharing a card who mistyped once
+  // landed in settings and the pending card was stranded.
+  assert.match(app, /openGate\(gatePurpose\)/, 'retry preserves the gate purpose');
+  assert.doesNotMatch(app, /if \(token === gateToken && !gate\.hidden\) openGate\(\);/);
+  assert.match(app, /pendingShare = \{ blob, filename \}; openGate\('share'\)/);
+});
+
+test('launch: countdown clamps at zero, catch drag and beep use <= 0', () => {
+  // Regression: countdown overshot below zero and `countdown === 0`
+  // checks (catch drag steering, final-seconds beep) never fired again.
+  assert.match(app, /countdown = Math\.max\(0, countdown - dt\)/);
+  assert.match(app, /game\?\.state\.kind === 'catch' && countdown <= 0/);
+  assert.doesNotMatch(app, /countdown === 0\) \{/);
+  // A long frame jumping past "Go!" still beeps.
+  assert.match(app, /now === 0 && before > 1\) \{ sounds\?\.ding\(\)/);
+});
+
+test('launch: attempt() reports failures instead of masking them', () => {
+  assert.match(app, /console\.warn\('Talking Pets: a flourish failed/);
+  assert.match(app, /result\.catch\(reportAttemptFailure\)/);
+  assert.doesNotMatch(app, /result\.catch\(\(\) => \{\}\)/);
+});
+
+test('launch: sleep button label follows the state, not just the emoji', () => {
+  assert.match(page, /id="sleep-label"/);
+  assert.match(app, /\$\('sleep-label'\)\.textContent = asleep \? 'Wake' : 'Sleep'/);
 });

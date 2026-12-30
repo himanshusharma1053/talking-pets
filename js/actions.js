@@ -42,7 +42,7 @@ export const GAMES = {
   penalty: { say: ['Try to score past me!', 'I am the goalkeeper! Shoot!'] },
   piano: { say: ['Play the shiny key!', "Let's make music!"] },
   hide: { say: ['Hide and seek! Find me!', 'I am going to hide!'] },
-  simon: { say: ['Watch me, then copy!', 'Copy what I do!'] },
+  'copy-me': { say: ['Watch me, then copy!', 'Copy what I do!'] },
   match: { say: ['Find the two that match!', 'Turn over the cards!'] },
   paint: { say: ['Paint me any colour you like!', 'Make me colourful!'] },
   dress: { say: ['Dress me up!', 'What shall I wear today?'] },
@@ -333,9 +333,31 @@ export function sceneLighting(mode, season, out = {}) {
 
 // Adaptive resolution with hysteresis: step down fast when frames run long,
 // step back up only after sustained headroom (caller counts good windows).
+// A really struggling device (>34ms/frame, under ~30fps) drops two steps at
+// once, so it reaches a playable resolution in 1-2 windows, not five.
 export function adaptiveDpr(current, avgFrameMs, { min = 0.85, max = 2 } = {}) {
   if (!Number.isFinite(current) || !Number.isFinite(avgFrameMs)) return Math.min(max, Math.max(min, current || 1));
+  if (avgFrameMs > 34) return Math.max(min, current - 0.5);
   if (avgFrameMs > 21) return Math.max(min, current - 0.25);
   if (avgFrameMs < 13) return Math.min(max, current + 0.25);
   return current;
+}
+
+// Where adaptive quality STARTS. Nobody starts at full DPR + 1024 shadow:
+// the first seconds are when a slow phone would jank hardest (scene build,
+// shader compile, pop-in), and many slow phones report plenty of cores, so
+// the signals below only lower the start further. The frame loop steps
+// back up to maxDpr / full shadow after sustained headroom, so a fast
+// device is only briefly softer. shadowTier: 2 = 1024, 1 = 512, 0 = off
+// (the painted contact shadow always remains).
+export function initialQuality({ dpr = 1, cores = null, memory = null } = {}) {
+  const maxDpr = Math.min(2, Math.max(0.85, Number.isFinite(dpr) && dpr > 0 ? dpr : 1));
+  const verySlow = (cores !== null && cores <= 2) || (memory !== null && memory <= 2);
+  const slow = verySlow || (cores !== null && cores <= 4) || (memory !== null && memory <= 4);
+  return {
+    dpr: Math.min(maxDpr, verySlow ? 1 : slow ? 1.25 : 1.5),
+    maxDpr,
+    shadowTier: verySlow ? 0 : 1,
+    slow,
+  };
 }

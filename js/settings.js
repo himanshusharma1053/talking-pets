@@ -2,6 +2,51 @@
 
 const KEY = 'talking-pets-settings';
 
+// Storage that cannot throw: private browsing, a full disk or a blocked
+// origin falls back to memory, so settings and outfits still work for the
+// visit even when they cannot be kept. `getReal` is a function (not the
+// storage object itself) because merely reading window.localStorage can
+// throw on a blocked origin. The fallback is reported once via
+// `onFallback`, never silently: a save that only lives in memory is a
+// real degradation a reviewer/parent should be able to see in the console.
+export function createSafeStorage(getReal, onFallback = (error) => console.warn('Talking Pets: storage unavailable, keeping saves in memory for this visit.', error)) {
+  const memory = new Map();
+  let real = null;
+  let broken = false;
+  const fallBack = (error) => {
+    if (!broken) { broken = true; onFallback(error); }
+  };
+  try {
+    real = getReal();
+    real.setItem('talking-pets:probe', '1');
+    real.removeItem('talking-pets:probe');
+  } catch (error) {
+    fallBack(error);
+  }
+  return {
+    getItem(key) {
+      // A value saved after storage broke lives only in memory and wins.
+      if (memory.has(key)) return memory.get(key);
+      if (!broken) {
+        try { return real.getItem(key); } catch (error) { fallBack(error); }
+      }
+      return memory.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (!broken) {
+        try { real.setItem(key, String(value)); return; } catch (error) { fallBack(error); }
+      }
+      memory.set(key, String(value));
+    },
+    removeItem(key) {
+      memory.delete(key);
+      if (!broken) {
+        try { real.removeItem(key); } catch (error) { fallBack(error); }
+      }
+    },
+  };
+}
+
 export const DEFAULTS = Object.freeze({
   mic: true, // the pet listens and repeats what it hears
   speech: true, // the pet says its reactions aloud

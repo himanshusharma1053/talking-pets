@@ -25,6 +25,7 @@ import {
   hasLastPhrase,
   lastPhraseInfo,
   clearLastPhrase,
+  LAST_PHRASE_TTL_MS,
 } from '../js/voice.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
@@ -338,7 +339,10 @@ function fakeContext({ sampleRate = 48000, missing = [] } = {}) {
     }),
     createBiquadFilter: make('filter', (node) => {
       node.type = 'lowpass';
-      for (const name of ['frequency', 'q', 'gain']) param(node, name);
+      // Real BiquadFilterNode AudioParams: frequency, Q (capital), gain.
+      // Deliberately no lowercase `q`: providing one masked a real bug
+      // where node.q.value threw and effects fell back to plain voice.
+      for (const name of ['frequency', 'Q', 'gain']) param(node, name);
     }),
     createDelay: (maxDelay) => {
       const node = make('delay', (n) => param(n, 'delayTime'))();
@@ -386,6 +390,8 @@ test('voice: no effect builds the original graph with original settings', () => 
   assert.equal(compressor.ratio.value, 4);
   assert.equal(source.playbackRate.value, 1.4);
   assert.equal(handle.effect, 'none');
+  assert.equal(handle.effectApplied, false); // Normal is not an effect
+  assert.equal(handle.effectError, null);
   assert.equal(handle.rate, 1.4);
   assert.ok(near(handle.durationSeconds, 1 / 1.4, 1e-6));
 
@@ -509,16 +515,31 @@ test('voice: underwater wobbles its delay time with an LFO', () => {
   handle.stop();
 });
 
-test('voice: a missing node type falls back to the plain voice, phrase intact', () => {
+test('voice: a missing node type falls back to plain, but loudly', () => {
   clearLastPhrase();
   const ctx = fakeContext({ missing: ['delay'] });
   const output = new FakeNode('output');
   let done = 0;
-  playSamples(ctx, phrase(), 1.2, {
-    effect: 'cave-echo',
-    onDone: () => { done += 1; },
-    output,
-  });
+  const errors = [];
+  const logged = mock.method(console, 'error', () => {});
+  let handle;
+  try {
+    handle = playSamples(ctx, phrase(), 1.2, {
+      effect: 'cave-echo',
+      onDone: () => { done += 1; },
+      onEffectError: (error, info) => errors.push([error, info]),
+      output,
+    });
+  } finally {
+    logged.mock.restore();
+  }
+  // The fallback is surfaced three ways, never silently masked.
+  assert.equal(handle.effect, 'cave-echo');
+  assert.equal(handle.effectApplied, false);
+  assert.ok(handle.effectError instanceof Error);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][1].effect, 'cave-echo');
+  assert.equal(logged.mock.calls.length, 1);
   const [compressor] = ctx.byKind('compressor');
   const [analyser] = ctx.byKind('analyser');
   assert.equal(compressor.threshold.value, -18); // plain settings restored
@@ -614,4 +635,125 @@ test('voice: retained phrase is capped and keeps its recording sample rate', () 
   assert.equal(replayCtx.buffers[0].sampleRate, 1000);
   replay.stop();
   clearLastPhrase();
+});
+
+test('voice: every effect actually builds its graph (no plain fallback)', () => {
+  // Regression: node.q.value (lowercase) threw in real browsers, the
+  // catch silently wired the plain graph, and every effect sounded
+  // Normal. With a spec-accurate fake (Q only) that must fail here.
+  for (const id of VOICE_EFFECT_IDS) {
+    clearLastPhrase();
+    const ctx = fakeContext();
+    const errors = [];
+    const logged = mock.method(console, 'error', () => {});
+    let handle;
+    try {
+      handle = playSamples(ctx, phrase(), 1.2, {
+        effect: id,
+        onEffectError: (error) => errors.push(error),
+        output: new FakeNode('output'),
+      });
+    } finally {
+      logged.mock.restore();
+    }
+    assert.equal(handle.effectApplied, true, `${id} must not fall back to plain`);
+    assert.equal(handle.effectError, null, id);
+    assert.deepEqual(errors, [], id);
+    assert.equal(logged.mock.calls.length, 0, `${id} logged an effect error`);
+    // Effected compressor + limiter prove it is not the plain graph.
+    const [compressor] = ctx.byKind('compressor');
+    assert.equal(compressor.threshold.value, -15, id);
+    assert.ok(ctx.byKind('waveshaper').length >= 1, `${id} limiter`);
+    // Every preset filter got its Q (capital) set from preset q.
+    const preset = getVoiceEffect(id);
+    const filters = ctx.byKind('filter');
+    assert.ok(filters.length >= preset.filters.length, id);
+    preset.filters.forEach((filter, i) => {
+      assert.equal(filters[i].type, filter.type, `${id} filter ${i}`);
+      assert.equal(filters[i].Q.value, filter.q, `${id} filter ${i} Q`);
+      assert.equal(filters[i].frequency.value, filter.frequency, `${id} filter ${i} frequency`);
+    });
+    handle.stop();
+  }
+  clearLastPhrase();
+});
+
+test('voice: cave-echo feedback filter Q is set (second Q site)', () => {
+  clearLastPhrase();
+  const ctx = fakeContext();
+  const handle = playSamples(ctx, phrase(), 1.2, { effect: 'cave-echo' });
+  assert.equal(handle.effectApplied, true);
+  const [delayNode] = ctx.byKind('delay');
+  const darken = delayNode.connections.find((node) => node.kind === 'filter');
+  assert.ok(darken, 'feedback darken filter');
+  assert.equal(darken.Q.value, 0.5);
+  handle.stop();
+  clearLastPhrase();
+});
+
+// --- Retention expiry (privacy: forgotten after two minutes) ------------
+
+test('voice: retained phrase is forgotten after two minutes', () => {
+  assert.equal(LAST_PHRASE_TTL_MS, 120000);
+  clearLastPhrase();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    playSamples(fakeContext(), phrase(), 1.2, {}).stop();
+    assert.equal(hasLastPhrase(), true);
+    mock.timers.tick(LAST_PHRASE_TTL_MS - 1);
+    assert.equal(hasLastPhrase(), true, 'still replayable just before 2 minutes');
+    mock.timers.tick(1);
+    assert.equal(hasLastPhrase(), false, 'forgotten at 2 minutes');
+    assert.equal(lastPhraseInfo(), null);
+    assert.equal(replayLastPhrase(fakeContext(), { effect: 'robot' }), null);
+  } finally {
+    mock.timers.reset();
+    clearLastPhrase();
+  }
+});
+
+test('voice: a new phrase replaces the expiry timer; clear cancels it', () => {
+  clearLastPhrase();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    playSamples(fakeContext(), phrase(1), 1.2, {}).stop();
+    mock.timers.tick(60000);
+    // New phrase at t=60s: the old deadline (t=120s) must not drop it.
+    playSamples(fakeContext(), phrase(2), 1.2, {}).stop();
+    assert.equal(lastPhraseInfo().sampleCount, 96000);
+    mock.timers.tick(60000);
+    assert.equal(hasLastPhrase(), true, 'old timer was replaced, not inherited');
+    mock.timers.tick(60000);
+    assert.equal(hasLastPhrase(), false, 'forgotten 2 minutes after the new phrase');
+
+    // Clearing cancels the timer: it cannot drop a later phrase.
+    playSamples(fakeContext(), phrase(1), 1.2, {}).stop();
+    mock.timers.tick(60000);
+    clearLastPhrase();
+    playSamples(fakeContext(), phrase(1), 1.2, {}).stop();
+    mock.timers.tick(60000);
+    assert.equal(hasLastPhrase(), true, 'cancelled timer did not fire on the new phrase');
+    mock.timers.tick(60000);
+    assert.equal(hasLastPhrase(), false);
+  } finally {
+    mock.timers.reset();
+    clearLastPhrase();
+  }
+});
+
+test('voice: replaying does not extend the two-minute retention', () => {
+  clearLastPhrase();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    playSamples(fakeContext(), phrase(), 1.2, {}).stop();
+    mock.timers.tick(90000);
+    const replay = replayLastPhrase(fakeContext(), { effect: 'robot' });
+    assert.ok(replay, 'replayable at 90s');
+    replay.stop();
+    mock.timers.tick(30000);
+    assert.equal(hasLastPhrase(), false, 'forgotten 2 minutes after it was heard, replay or not');
+  } finally {
+    mock.timers.reset();
+    clearLastPhrase();
+  }
 });

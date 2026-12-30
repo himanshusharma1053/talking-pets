@@ -3,8 +3,9 @@
 //
 // Privacy: microphone audio is processed entirely on this device. The most
 // recent phrase is held in memory only, so it can be replayed with a
-// different effect; it is overwritten by the next phrase, can be dropped
-// at any time with clearLastPhrase(), and is never recorded to storage or
+// different effect; it is forgotten two minutes after it was heard (a
+// replay does not extend that), overwritten by the next phrase, dropped
+// at any time with clearLastPhrase(), and never recorded to storage or
 // sent over the network.
 
 import { VoiceDetector, rms, joinChunks, conditionSamples, smoothLevel } from './vad.js';
@@ -187,6 +188,7 @@ export async function createVoice(ctx, { onStart, onEnd, onDiscard, onError } = 
     const onEnded = () => {
       if (stopped) return;
       enabled = false;
+      clearLastPhrase(); // mic gone: stop remembering as well as listening
       detector.reset();
       clearPreroll();
       recording = null;
@@ -227,6 +229,11 @@ export async function createVoice(ctx, { onStart, onEnd, onDiscard, onError } = 
       if (stopped) return;
       stopped = true;
       enabled = false;
+      // Mic teardown (grown-up switched it off, or an error): the retained
+      // phrase goes too. setEnabled(false) deliberately does not do this:
+      // that is the routine shut-while-the-pet-speaks, after which the
+      // phrase must still be replayable.
+      clearLastPhrase();
       detector.reset();
       clearPreroll();
       recording = null;
@@ -248,7 +255,16 @@ export async function createVoice(ctx, { onStart, onEnd, onDiscard, onError } = 
 // out; replayLastPhrase is the only way to hear them again.
 
 const MAX_RETAINED_SECONDS = 30; // far beyond the 10s recording cap; bounds memory
+// How long a heard phrase may be kept for silly-voice replay. Shared with
+// features-ui.js, which holds the second copy, so both forget together.
+export const LAST_PHRASE_TTL_MS = 120000; // two minutes, as the privacy copy says
 let lastPhrase = null; // { samples, sampleRate, rate } or null
+let lastPhraseTimer = null;
+
+function cancelLastPhraseTimer() {
+  if (lastPhraseTimer !== null) clearTimeout(lastPhraseTimer);
+  lastPhraseTimer = null;
+}
 
 export function hasLastPhrase() {
   return lastPhrase !== null;
@@ -269,6 +285,7 @@ export function lastPhraseInfo() {
 // turns the mic off, closes the gate, or anywhere else "stop listening"
 // should also mean "stop remembering".
 export function clearLastPhrase() {
+  cancelLastPhraseTimer();
   lastPhrase = null;
 }
 
@@ -281,6 +298,13 @@ function retainPhrase(samples, sampleRate, rate) {
   if (copy.length > maxSamples) copy = copy.slice(0, maxSamples);
   if (!copy.length) return;
   lastPhrase = { samples: copy, sampleRate, rate: Number.isFinite(rate) ? rate : 1 };
+  // Forget it two minutes after it was heard, whether or not anyone
+  // replays it. A new phrase replaces (and re-arms) the timer; clearing
+  // cancels it, so a stale timer can never drop a newer phrase.
+  cancelLastPhraseTimer();
+  lastPhraseTimer = setTimeout(clearLastPhrase, LAST_PHRASE_TTL_MS);
+  // Node only: a retained phrase must not keep a test/process alive.
+  lastPhraseTimer?.unref?.();
 }
 
 // --- Effect graph ----------------------------------------------------------
@@ -301,7 +325,7 @@ function buildEffectStages(ctx, preset, input, track, oscillators) {
     const node = track(ctx.createBiquadFilter());
     node.type = filter.type;
     node.frequency.value = Math.min(filter.frequency, nyquistLimit);
-    node.q.value = filter.q;
+    node.Q.value = filter.q;
     node.gain.value = filter.gainDb;
     current.connect(node);
     current = node;
@@ -358,7 +382,7 @@ function buildEffectStages(ctx, preset, input, track, oscillators) {
       const darken = track(ctx.createBiquadFilter());
       darken.type = 'lowpass';
       darken.frequency.value = Math.min(delay.filterFrequency, nyquistLimit);
-      darken.q.value = 0.5;
+      darken.Q.value = 0.5;
       delayNode.connect(darken).connect(feedback).connect(delayNode);
     } else {
       delayNode.connect(feedback).connect(delayNode);
@@ -401,15 +425,24 @@ function buildEffectStages(ctx, preset, input, track, oscillators) {
 //              not called if stop() interrupts
 //   output     node to play into (the app's volume/ducking chain)
 //   sampleRate rate the samples were recorded at, if not ctx.sampleRate
-//   remember   keep these samples as the replayable last phrase (default)
+//   remember   keep these samples as the replayable last phrase (default);
+//              forgotten LAST_PHRASE_TTL_MS after this call
+//   onEffectError  called if an effect graph cannot be built (or its
+//              carrier cannot start) and playback degrades; the failure
+//              is also logged and reported on the returned handle, never
+//              silently masked as a working effect
 //
-// Returns { stop, effect, rate, durationSeconds } where durationSeconds
+// Returns { stop, effect, effectApplied, effectError, rate,
+// durationSeconds } where effectApplied is true only if the requested
+// effect graph was actually built (false for Normal, and false when an
+// effect fell back to the plain voice) and durationSeconds
 // covers the recording at the effective rate plus any effect tail, so
 // callers can size watchdogs from it. Ducking stays the caller's job,
 // exactly as before: duck before playSamples, unduck in onDone.
 export function playSamples(ctx, samples, rate, {
   onLevel,
   onDone,
+  onEffectError,
   output = ctx.destination,
   effect = null,
   sampleRate = ctx.sampleRate,
@@ -457,6 +490,20 @@ export function playSamples(ctx, samples, rate, {
   source.connect(fade);
   let tailSeconds = 0;
   let levelGain = 1;
+  let effectApplied = false;
+  let effectError = null;
+  const surfaceEffectError = (error) => {
+    effectError = error;
+    // Degrading to the plain voice keeps the phrase, but it must be
+    // visible: a silent catch here once hid a broken effect graph
+    // (node.q instead of node.Q) behind apparently-working playback.
+    console.error(`[talking-pets] voice effect "${preset.id}" failed; playing the plain voice instead`, error);
+    try {
+      onEffectError?.(error, { effect: preset.id });
+    } catch (handlerError) {
+      console.error('[talking-pets] onEffectError handler failed', handlerError);
+    }
+  };
   const wirePlain = () => {
     fade.connect(compressor);
     compressor.connect(analyser);
@@ -490,9 +537,13 @@ export function playSamples(ctx, samples, rate, {
       oscillators = effectOscillators;
       tailSeconds = plan.tailSeconds;
       levelGain = preset.levelGain;
-    } catch {
+      effectApplied = true;
+    } catch (error) {
       // An old WebView missing a node type must not lose the phrase:
-      // drop the half-built effect graph and play the pet's usual voice.
+      // drop the half-built effect graph and play the pet's usual voice,
+      // but log/surface it (see surfaceEffectError) so a coding error
+      // can never again masquerade as a working effect.
+      surfaceEffectError(error);
       for (const node of effectNodes) {
         try {
           node.disconnect();
@@ -594,8 +645,11 @@ export function playSamples(ctx, samples, rate, {
   for (const oscillator of oscillators) {
     try {
       oscillator.start(now);
-    } catch {
-      // A carrier that will not start must not lose the phrase.
+    } catch (error) {
+      // A carrier/LFO that will not start must not lose the phrase, but
+      // the effect is degraded: say so instead of pretending it worked.
+      effectApplied = false;
+      surfaceEffectError(error);
     }
   }
   source.start();
@@ -613,6 +667,8 @@ export function playSamples(ctx, samples, rate, {
       }
     },
     effect: preset.id,
+    effectApplied,
+    effectError,
     rate: safeRate,
     durationSeconds: duration + tailSeconds,
   };
@@ -624,19 +680,23 @@ export function playSamples(ctx, samples, rate, {
 // pitch then); pass the current pet's pitch if the pet has changed since.
 // Returns the same handle as playSamples, or null when there is nothing
 // to replay yet. Ducking and mic handling stay with the caller, as with
-// playSamples.
+// playSamples. Replaying does NOT extend retention: the phrase is still
+// forgotten two minutes after it was first heard, however often it is
+// replayed in between (pass remember:true only to deliberately re-arm).
 export function replayLastPhrase(ctx, {
   rate,
   effect = null,
   onLevel,
   onDone,
+  onEffectError,
   output,
-  remember = true,
+  remember = false,
 } = {}) {
   if (!lastPhrase) return null;
   return playSamples(ctx, lastPhrase.samples, rate ?? lastPhrase.rate, {
     onLevel,
     onDone,
+    onEffectError,
     output,
     effect,
     sampleRate: lastPhrase.sampleRate,

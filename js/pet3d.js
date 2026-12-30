@@ -2,7 +2,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose, roomScene, sceneLighting, adaptiveDpr } from './actions.js';
+import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, lookTarget, seededUnit, groove, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -93,7 +93,7 @@ const PAD_SLOTS = [[-1.2, 3.6], [1.2, 3.6], [-1.3, 2.4], [1.3, 2.4], [-1.15, 1.1
 // How far the camera pulls back for each game (0 = the normal view).
 const GAME_ZOOM = { swing: 1, catch: 0.6, pop: 0.35, penalty: 0.55, hide: 0.6, bath: 0.3 };
 
-// Where each part the pet points to in Simon says is: [x, y].
+// Where each part the pet points to in Copy me is: [x, y].
 const PART_AT = { head: [0, 3.2], tummy: [0, 1.25], feet: [0, 0.35] };
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
@@ -1475,7 +1475,7 @@ function pose(m, v, dt, snap) {
       break;
     }
 
-    case 'simon-game': {
+    case 'copy-me-game': {
       const g = v.game;
       if (!g) break;
       const touched = g.fx?.kind === 'touch' && g.fx.t < 0.35 ? g.fx.part : null;
@@ -2434,7 +2434,28 @@ function frame(camera, aspect, far = 0, driftX = 0, driftY = 0, fov = 30) {
   camera.updateProjectionMatrix();
 }
 
+// Probe for WebGL ourselves before handing three.js a canvas: when context
+// creation fails inside THREE.WebGLRenderer it logs console errors, and a
+// device without WebGL is a supported case (the app falls back to a big
+// emoji pet), not an error worth shouting about. Cached: the answer does
+// not change during a visit, and probing is not free on low-end GPUs.
+let webglProbe = null;
+export function hasWebGL() {
+  if (webglProbe !== null) return webglProbe;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    webglProbe = Boolean(gl);
+    // Hand the probe context straight back; the real renderer makes its own.
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    webglProbe = false;
+  }
+  return webglProbe;
+}
+
 function newRenderer() {
+  if (!hasWebGL()) throw new Error('WebGL unavailable on this device');
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft removed in this three.js
@@ -2488,7 +2509,15 @@ export function renderThumbnails(pets, width = 240, height = 300) {
 // Put a live, animated pet inside `container`. Throws if 3D is unavailable.
 export function createPetView(container, pet) {
   const renderer = newRenderer();
-  let sharpness = Math.min(window.devicePixelRatio, 2);
+  // Start below full quality (lower still on a device that reports few
+  // cores / little memory); the frame loop steps up after ~2s of headroom.
+  const quality = initialQuality({
+    dpr: window.devicePixelRatio,
+    cores: navigator.hardwareConcurrency ?? null,
+    memory: navigator.deviceMemory ?? null,
+  });
+  let sharpness = quality.dpr;
+  const maxSharpness = quality.maxDpr;
   renderer.setPixelRatio(sharpness);
   const light = studioLight(renderer);
   const { scene, camera, model, shadow, room, rig, key } = createScene(pet, light, renderer);
@@ -2504,6 +2533,22 @@ export function createPetView(container, pet) {
   const onMotionChange = (event) => { v.reducedMotion = event.matches; };
   motionQuery?.addEventListener?.('change', onMotionChange);
   const raycaster = new THREE.Raycaster();
+
+  // Shadow budget follows the same adaptive quality (1024 -> 512 -> off;
+  // the painted contact shadow always remains). Applied before the first
+  // render, so a slow device never pays for a 1024 map it cannot afford.
+  let shadowTier = 2;
+  function setShadowTier(tier) {
+    if (tier === shadowTier) return;
+    shadowTier = tier;
+    key.castShadow = tier > 0;
+    const size = tier === 2 ? 1024 : 512;
+    if (key.shadow.mapSize.x !== size) {
+      key.shadow.mapSize.set(size, size);
+      if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; }
+    }
+  }
+  setShadowTier(quality.shadowTier);
 
   // kind: 0 = mixed (+3D confetti), 1 = hearts first, 2 = sparkles first.
   function startBurst(kind = 0, delay = 0) {
@@ -2565,21 +2610,11 @@ export function createPetView(container, pet) {
   resize();
   step(0, true);
 
-  // Adaptive quality for a steady 60fps: resolution steps down quickly when
-  // frames run long and back up only after sustained headroom; the shadow
-  // map follows the same budget (1024 -> 512 -> off, contact shadow remains).
-  const maxSharpness = sharpness;
-  let shadowTier = 2;
-  function setShadowTier(tier) {
-    if (tier === shadowTier) return;
-    shadowTier = tier;
-    key.castShadow = tier > 0;
-    const size = tier === 2 ? 1024 : 512;
-    if (key.shadow.mapSize.x !== size) {
-      key.shadow.mapSize.set(size, size);
-      if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; }
-    }
-  }
+  // Adaptive quality for a steady 60fps, judged on TIME (~1s windows),
+  // not frame count: the old 90-frame window took 9 seconds to notice a
+  // 10fps device. Resolution steps down within a window or two when
+  // frames run long, and back up only after ~2s of sustained headroom;
+  // the shadow map follows the same budget.
   let last = performance.now();
   let frames = 0;
   let since = last;
@@ -2587,29 +2622,44 @@ export function createPetView(container, pet) {
   renderer.setAnimationLoop((now) => {
     // The first frame's clock can read earlier than the moment the view was
     // made. Time must never run backwards: the springs would fly apart.
-    step(Math.max(0, Math.min(0.05, (now - last) / 1000)));
+    const gap = now - last;
+    step(Math.max(0, Math.min(0.05, gap / 1000)));
     last = now;
-    if (++frames === 90) {
-      const average = (now - since) / frames;
-      const next = adaptiveDpr(sharpness, average, { min: 0.85, max: maxSharpness });
-      if (next < sharpness) { // struggling: drop resolution + shadow budget
-        sharpness = next;
-        renderer.setPixelRatio(sharpness);
-        setShadowTier(sharpness <= 0.9 ? 0 : 1);
-        goodWindows = 0;
-        resize();
-      } else if (next > sharpness && ++goodWindows >= 3) { // sustained headroom
-        sharpness = next;
-        renderer.setPixelRatio(sharpness);
-        setShadowTier(sharpness >= 1.5 ? 2 : 1);
-        goodWindows = 0;
-        resize();
-      } else if (average >= 13) {
-        goodWindows = 0;
-      }
+    if (gap > 250) { // tab hidden / long stall: not a frame-rate sample
       frames = 0;
       since = now;
+      return;
     }
+    frames += 1;
+    const elapsed = now - since;
+    if (elapsed < 1000 || frames < 3) return;
+    const average = elapsed / frames;
+    const next = adaptiveDpr(sharpness, average, { min: 0.85, max: maxSharpness });
+    if (next < sharpness) { // struggling: drop resolution + shadow budget
+      sharpness = next;
+      renderer.setPixelRatio(sharpness);
+      setShadowTier(sharpness <= 0.9 ? 0 : 1);
+      goodWindows = 0;
+      resize();
+    } else if (average < 13 && ++goodWindows >= 2) { // ~2s of headroom
+      goodWindows = 0;
+      if (next > sharpness) {
+        sharpness = next;
+        renderer.setPixelRatio(sharpness);
+        // One upgrade at a time: the shadow map earns its way up in a
+        // later good window, not in the same jump as the resolution.
+        setShadowTier(Math.min(shadowTier, sharpness >= 1.5 ? 2 : 1));
+        resize();
+      } else if (shadowTier < 2) {
+        // Already at full DPR (e.g. a DPR-1 desktop): the shadow map can
+        // still earn its way back to 1024.
+        setShadowTier(shadowTier + 1);
+      }
+    } else if (average >= 13) {
+      goodWindows = 0;
+    }
+    frames = 0;
+    since = now;
   });
 
   return {

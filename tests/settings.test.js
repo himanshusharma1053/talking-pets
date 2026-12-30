@@ -45,3 +45,56 @@ test('saved paint with colon region names survives save/reload', () => {
   assert.deepEqual(parseSavedPaint(saved), { 'head:fur': '#ff0000', 'body:belly': '#00ff00' });
   assert.equal(parseSavedPaint('{corrupt'), null);
 });
+
+import { createSafeStorage } from '../js/settings.js';
+
+test('safe storage: throwing storage falls back to memory and reports once', () => {
+  // Blocked origin: even reading the storage object throws.
+  let reports = 0;
+  const blocked = createSafeStorage(
+    () => { throw new Error('blocked'); },
+    () => { reports += 1; },
+  );
+  blocked.setItem('k', 'v');
+  assert.equal(blocked.getItem('k'), 'v');
+  blocked.removeItem('k');
+  assert.equal(blocked.getItem('k'), null);
+  assert.equal(reports, 1, 'fallback reported exactly once, not silently, not per-op');
+
+  // Private browsing: the object exists but every write throws.
+  reports = 0;
+  const throwing = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('denied'); },
+    removeItem() { throw new Error('denied'); },
+  };
+  const safe = createSafeStorage(() => throwing, () => { reports += 1; });
+  safe.setItem('a', 42);
+  assert.equal(safe.getItem('a'), '42', 'values are stringified like localStorage');
+  safe.removeItem('a');
+  assert.equal(safe.getItem('a'), null);
+  assert.equal(reports, 1);
+});
+
+test('safe storage: healthy storage passes through; breaking later keeps saving', () => {
+  const data = new Map();
+  let full = false;
+  const real = {
+    getItem: (k) => data.get(k) ?? null,
+    setItem(k, v) { if (full) throw new Error('full'); data.set(k, String(v)); },
+    removeItem: (k) => data.delete(k),
+  };
+  let reports = 0;
+  const safe = createSafeStorage(() => real, () => { reports += 1; });
+  safe.setItem('x', '1');
+  assert.equal(data.get('x'), '1', 'written to the real storage');
+  assert.equal(safe.getItem('x'), '1');
+  assert.equal(reports, 0);
+  // Disk fills mid-visit: the save must land in memory, not throw or vanish.
+  full = true;
+  safe.setItem('x', '2');
+  assert.equal(safe.getItem('x'), '2', 'memory copy wins after storage breaks');
+  assert.equal(reports, 1);
+  safe.removeItem('x');
+  assert.equal(safe.getItem('x'), null);
+});

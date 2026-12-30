@@ -174,7 +174,7 @@ test('qa: ducking only when speech starts (no speechSynthesis in Node/Android We
 // --- Slice D: moods, surprises, particles, scene/lighting, adaptive DPR ---
 import {
   MOODS, MOOD_KEYS, moodPose, SURPRISES, surprisePose, particlePose,
-  roomScene, sceneLighting, adaptiveDpr,
+  roomScene, sceneLighting, adaptiveDpr, initialQuality,
 } from '../js/actions.js';
 
 test('qa: every mood is complete, bounded and distinct', () => {
@@ -284,4 +284,23 @@ test('qa: adaptiveDpr steps down fast, up slowly, and stays in bounds', () => {
   assert.equal(adaptiveDpr(1.5, 16), 1.5); // hysteresis band: hold
   assert.equal(adaptiveDpr(1.5, 21), 1.5);
   assert.ok(Number.isFinite(adaptiveDpr(NaN, NaN)));
+});
+
+test('qa: adaptiveDpr drops two steps on a really struggling device', () => {
+  assert.equal(adaptiveDpr(2, 50), 1.5); // >34ms: -0.5, playable in 1-2 windows
+  assert.equal(adaptiveDpr(1.25, 100), 0.85); // still floored
+  assert.equal(adaptiveDpr(2, 34), 1.75); // boundary: single step
+});
+
+test('qa: initialQuality starts below full, lower still on slow signals', () => {
+  // Nobody starts at DPR 2 + 1024 shadow; headroom earns it back.
+  assert.deepEqual(initialQuality({ dpr: 3 }), { dpr: 1.5, maxDpr: 2, shadowTier: 1, slow: false });
+  assert.deepEqual(initialQuality({ dpr: 2, cores: 4 }), { dpr: 1.25, maxDpr: 2, shadowTier: 1, slow: true });
+  assert.deepEqual(initialQuality({ dpr: 2, memory: 2 }), { dpr: 1, maxDpr: 2, shadowTier: 0, slow: true });
+  assert.deepEqual(initialQuality({ dpr: 1 }), { dpr: 1, maxDpr: 1, shadowTier: 1, slow: false });
+  assert.equal(initialQuality({}).dpr, 1);
+  assert.equal(initialQuality({ dpr: NaN }).maxDpr, 1);
+  // Unknown signals (Safari: no deviceMemory) are not treated as slow,
+  // but the conservative start still protects them.
+  assert.equal(initialQuality({ dpr: 2, cores: 8, memory: null }).dpr, 1.5);
 });

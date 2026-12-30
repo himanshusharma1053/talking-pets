@@ -1,6 +1,11 @@
 // Offline support: use the network when there is one, the saved copy when there isn't.
+// The precache is the picker shell only (scripts, styles, thumbnails,
+// sounds). Heavy per-pet payloads — hero layers/garden and three.js —
+// are runtime-cached by the fetch handler the first time a pet that
+// needs them is actually picked, so a hero-only visit never downloads
+// three.js and nobody downloads every hero to meet one.
 
-const CACHE = 'talking-pets-v15';
+const CACHE = 'talking-pets-v20';
 const SHELL = [
   './',
   'index.html',
@@ -22,15 +27,20 @@ const SHELL = [
   'icons/icon-512.png',
   'js/pet3d.js',
   'js/hero-pet.js',
-  'js/hero-assets.js',
+  'js/hero-art/thumbs.js',
   'js/effects.js',
   'js/progress.js',
   'js/needs.js',
   'js/songs.js',
   'js/features-ui.js',
-  'vendor/three.module.js',
-  'vendor/three.core.js',
-  'vendor/RoomEnvironment.js',
+  'js/features-sheet.js',
+  'js/studio.js',
+  'js/routine.js',
+  'js/routine-ui.js',
+  'js/board-games.js',
+  'js/board-ui.js',
+  'js/playtime-games.js',
+  'js/playtime-ui.js',
   'js/recorder-worklet.js',
   'sounds/punch1.wav',
   'sounds/punch2.wav',
@@ -71,8 +81,10 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
         return response;
       })
       .catch(() => caches.match(event.request, { ignoreSearch: true })),

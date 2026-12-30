@@ -16,9 +16,9 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
   - Football: take penalties against the pet in goal. Tap where you want to shoot.
   - Piano: eight coloured keys. The next key of a well-known tune lights up; press it for a star.
   - Hide and seek: the pet hides behind a crate, a bush or a present and peeks out now and then. Tap where it is.
-  - Memory match: turn over two cards at a time to find the pairs. Each board has one pair more than the last.
+  - Pair match: turn over two cards at a time to find the pairs. Each board has one pair more than the last.
   - Paint: pick a colour and tap any part of the pet to paint it. There is no clock or score, and the pet keeps its colours until you wash them off.
-  - Copy me (Simon says): the pet touches its head, tummy and feet in some order. Tap them back in the same order; each round is one move longer.
+  - Copy me: the pet touches its head, tummy and feet in some order. Tap them back in the same order; each round is one move longer.
 - **Dress up:** a wardrobe of six hats, three pairs of glasses and five things to wear round the neck. One of each can be worn at once, and each pet keeps its outfit.
 - **Bath time:** the pet gets muddy and sits in a tub. Soap the mud off, shower the suds away and towel it dry.
 - **Buttons:** feed, milk (with a burp), ball, pie in the face, trampoline, dance, toot and sleep.
@@ -34,7 +34,7 @@ npm start
 
 Then open http://localhost:5173 and allow the microphone when asked.
 
-The microphone only works on `localhost` or over HTTPS, so to use the app on a phone it needs to be hosted on an HTTPS site (GitHub Pages works). Once open there, it can be added to the home screen and used offline.
+The microphone only works on `localhost` or over HTTPS, so to use the app on a phone it needs to be hosted on an HTTPS site (GitHub Pages works). Once open there, it can be added to the home screen and used offline (the picker and any pet you have met are cached on the device; a pet you have never picked needs one online visit first, so the first load stays light).
 
 ## Android app
 
@@ -73,6 +73,14 @@ The 🔒 on the pet picker asks a grown-up question (a times-table sum written i
 npm test
 ```
 
+## How we build it
+
+Changes go through the software factory in
+[docs/SOFTWARE_FACTORY.md](docs/SOFTWARE_FACTORY.md): PO/BA backlog,
+builders in parallel file-owned slices, independent QA and review
+that run the app, a copyright audit, then a single-batch PR that the
+owner approves once and merges.
+
 ## Layout
 
 - `js/pets.js` — the pets: name, voice pitch, colours.
@@ -91,3 +99,4 @@ npm test
 - `android/`, `capacitor.config.json`, `scripts/build-web.js` — the Android app.
 - `assets/` — the source images for the Android icon and splash screen (`npx @capacitor/assets generate --android` rebuilds them).
 - `vendor/` — a copy of [three.js](https://threejs.org) (MIT licence), so the app needs no build step and works offline.
+- `ASSETS.md` — the licence/provenance inventory for every asset, sound, song and name, including the publish gate for the generated hero artwork.
