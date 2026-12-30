@@ -98,7 +98,7 @@ const deepFreeze = (v) => {
 //   face          eyes (size/colour/placement), nose, mouth, blush, whiskers
 //   markings      painted-on patterns: type + zone + palette key + coverage
 //   fur           length class, roughness/sheen for the material, clump notes
-//   tail          shape: 'curved' | 'bushy' | 'hidden-puff' | 'none-visible'
+//   tail          shape: 'curved' | 'bushy' | 'side-puff' (puff peeking at the +x hip, visible/pokeable from front)
 //   joints        per-pet tightening of JOINT_LIMITS + signature motion
 //   paintRegions  subset of PAINT_REGIONS actually present on this pet
 //   outfitAnchors head/eyes/neck slots (existing outfit system), normalised
@@ -180,7 +180,7 @@ export const SCULPT_SPECS = deepFreeze({
       { type: 'toe-lines', zone: 'feet', color: 'dark', count: 2, coverage: 0.3, softness: 0.8 },
     ],
     fur: { length: 'long-plush', roughness: 0.95, sheen: 0.45, clumps: 'very soft silhouette; cheek fluff wider than skull, no hard edges anywhere' },
-    tail: { shape: 'hidden-puff', length: 0.10, radius: 0.06, baseY: 0.20, restPose: 'round puff behind body, only glimpsed in 3/4 turns', tipColor: 'belly' },
+    tail: { shape: 'side-puff', length: 0.14, radius: 0.07, baseY: 0.20, restPose: 'round white puff peeking out at pet-left (+x) hip, visible and pokeable from front', tipColor: 'belly' },
     joints: { signature: 'independent ear flop/lag on hops; nose twitch; both ears droop when sleepy',
               overrides: { ear: { pitch: [-30, 35], roll: [-35, 35] }, leg: { pitch: [-55, 35] } } },
     paintRegions: PAINT_REGIONS,
@@ -221,7 +221,7 @@ export const SCULPT_SPECS = deepFreeze({
       { type: 'patch', zone: 'belly', color: 'belly', coverage: 1, softness: 0.4 },
     ],
     fur: { length: 'medium-plush', roughness: 0.93, sheen: 0.3, clumps: 'dense round silhouette; black/white boundary must stay crisp, not muddy grey' },
-    tail: { shape: 'none-visible', length: 0.06, radius: 0.045, baseY: 0.18, restPose: 'tiny white puff, hidden from front', tipColor: 'fur' },
+    tail: { shape: 'side-puff', length: 0.12, radius: 0.065, baseY: 0.18, restPose: 'white puff peeking out at pet-left (+x) hip, visible and pokeable from front', tipColor: 'fur' },
     joints: { signature: 'slow sway + belly pat; ears barely move (round, stiff); sleepy head nod',
               overrides: { ear: { pitch: [-10, 12], roll: [-12, 12] }, head: { roll: [-12, 12] } } },
     paintRegions: PAINT_REGIONS,

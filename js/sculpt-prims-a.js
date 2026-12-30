@@ -106,9 +106,12 @@ const PANDA = {
         joint: 'torso', region: 'feet:limb', hair: [0, -0.3, 0.6, 0.3], k: 0.1,
       })),
     ]),
-    // Tiny white tail puff, hidden from the front.
-    { shape: 'cap', a: [0, 0.74, -0.52], b: [0, 0.78, -0.72], r: 0.16, r2: 0.18, joint: 'tail', region: 'tail:fur', hair: [0, 0.3, -0.6, 0.7], k: 0.14 },
-    { shape: 'ell', c: [0, 0.80, -0.74], r: [0.20, 0.20, 0.18], joint: 'tail', region: 'tail:belly', hair: [0, 0.4, -0.5, 0.75], k: 0.12 },
+    // White tail puff peeking out at the pet-left (+x) hip: centred
+    // behind the body it was invisible and unpokeable from the front
+    // (QA fail), so it sits beside the hip with a clear crescent past
+    // the flank. The pet3d proxy blob mirrors this spot for pick().
+    { shape: 'cap', a: [0.30, 0.74, -0.52], b: [0.76, 0.78, -0.60], r: 0.17, r2: 0.20, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.3, -0.6, 0.7], k: 0.14 },
+    { shape: 'ell', c: [0.92, 0.80, -0.60], r: [0.25, 0.25, 0.22], joint: 'tail', region: 'tail:belly', hair: [0.4, 0.4, -0.5, 0.75], k: 0.12 },
     // Eye sockets carved through the patches.
     ...both((s) => [
       { shape: 'sub', c: [s * 0.45, 3.00, 0.86], r: [0.32, 0.33, 0.30], k: 0.06 },
@@ -130,7 +133,7 @@ const PANDA = {
 // the head sides, neck crease and body flanks with those deeper
 // regions, shading the form the way ambient occlusion would.
 const BUNNY = {
-  bounds: { min: [-1.12, -0.08, -1.02], max: [1.12, 5.05, 1.12] },
+  bounds: { min: [-1.12, -0.08, -1.02], max: [1.32, 5.05, 1.12] }, // +x wider: side tail puff
   palette: {
     'head:fur': '#f1dfc6', 'head:dark': '#d9b98f', 'head:inner': '#ff9db5',
     'head:belly': '#fffaf2', 'belly:fur': '#e7cba6', 'belly:belly': '#fffaf2',
@@ -206,9 +209,13 @@ const BUNNY = {
         joint: 'torso', region: 'feet:limb', hair: [0, -0.3, 0.6, 0.4], k: 0.1,
       })),
     ]),
-    // Round white tail puff behind the body.
-    { shape: 'cap', a: [0, 0.76, -0.50], b: [0, 0.80, -0.66], r: 0.18, r2: 0.22, joint: 'tail', region: 'tail:fur', hair: [0, 0.3, -0.6, 0.85], k: 0.14 },
-    { shape: 'ell', c: [0, 0.82, -0.68], r: [0.26, 0.26, 0.24], joint: 'tail', region: 'tail:belly', hair: [0, 0.4, -0.5, 0.9], k: 0.12 },
+    // Round white tail puff peeking out at the pet-left (+x) hip:
+    // centred behind the body it was invisible and unpokeable from
+    // the front (QA fail), so it sits beside the hip with a clear
+    // crescent past the flank. The pet3d proxy blob mirrors this
+    // spot for pick().
+    { shape: 'cap', a: [0.28, 0.76, -0.50], b: [0.82, 0.80, -0.56], r: 0.19, r2: 0.23, joint: 'tail', region: 'tail:fur', hair: [0.3, 0.3, -0.6, 0.85], k: 0.14 },
+    { shape: 'ell', c: [0.96, 0.82, -0.56], r: [0.27, 0.27, 0.24], joint: 'tail', region: 'tail:belly', hair: [0.4, 0.4, -0.5, 0.9], k: 0.12 },
     // Eye sockets carved so the glossy balls seat into the skull.
     ...both((s) => [
       { shape: 'sub', c: [s * 0.40, 2.95, 0.82], r: [0.33, 0.34, 0.30], k: 0.06 },

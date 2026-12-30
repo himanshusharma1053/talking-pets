@@ -84,6 +84,46 @@ function gigglePose(T, t) {
   T.cheek = 1.25;
 }
 
+// Adaptive-quality sampling (pure, so tests can drive it): feed each
+// animation frame's timestamp, get back an average frame time (ms) once
+// a ~1s window completes, or null while still sampling. A single long
+// gap (>250ms) is a hidden tab / long stall returning, not a frame-rate
+// sample, so it restarts the window. But REPEATED long gaps are a slow
+// device rendering below ~4fps: the old loop reset the window on every
+// such gap, so thin()/DPR step-down could never trigger on exactly the
+// devices that need it most. Two long gaps in a row therefore complete
+// a window with that gap as the average, and the caller steps quality
+// down (and again on the next pair, until playable or floored).
+export function qualityWindowAverage(state, now) {
+  if (!Number.isFinite(now)) return null;
+  if (state.last == null) {
+    state.last = now;
+    state.since ??= now;
+    return null;
+  }
+  const gap = now - state.last;
+  state.last = now;
+  if (gap <= 0) return null; // clock never runs backwards into a sample
+  if (gap > 250) {
+    state.frames = 0;
+    state.since = now;
+    state.longGaps = (state.longGaps ?? 0) + 1;
+    if (state.longGaps >= 2) {
+      state.longGaps = 0;
+      return gap;
+    }
+    return null;
+  }
+  state.longGaps = 0;
+  state.frames = (state.frames ?? 0) + 1;
+  const elapsed = now - (state.since ?? now);
+  if (elapsed < 1000 || state.frames < 3) return null;
+  const average = elapsed / state.frames;
+  state.frames = 0;
+  state.since = now;
+  return average;
+}
+
 // Does this device ask for gentler motion? Safe outside a browser.
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -293,8 +333,13 @@ function buildPet(pet) {
     tube([[0, 0, 0], [0.5, 0.3, -0.25], [0.85, 0.9, -0.2]], 0.13);
     blob(tail, M.belly, 0.15, [0.87, 0.95, -0.2]); // cream tip
   }
-  if (pet.id === 'bunny') { blob(tail, M.belly, 0.32, [0.6, 0.05, 0.25]); blob(tail, M.belly, 0.22, [0.72, 0.22, 0.3]); blob(tail, M.belly, 0.18, [0.5, -0.12, 0.38]); } // cotton fluff
-  if (pet.id === 'panda') { blob(tail, M.dark, 0.24, [0.64, 0, 0.3]); blob(tail, M.dark, 0.16, [0.74, 0.14, 0.34]); }
+  // Bunny/panda puffs peek out at the pet-left (+x) hip, mirroring the
+  // sculpt prims: centred behind the body the tail zone was occluded
+  // by the torso/hip proxies and no front tap could ever reach it.
+  // These blobs are the pick() proxy once the sculpt hides them, so
+  // they sit on the visible crescent, a touch larger for small fingers.
+  if (pet.id === 'bunny') { blob(tail, M.belly, 0.34, [0.96, 0.07, 0.09]); blob(tail, M.belly, 0.22, [1.06, 0.24, 0.14]); blob(tail, M.belly, 0.18, [0.84, -0.12, 0.2]); } // cotton fluff
+  if (pet.id === 'panda') { blob(tail, M.belly, 0.28, [0.92, 0.05, 0.05]); blob(tail, M.belly, 0.18, [1.0, 0.2, 0.1]); } // white puff, as sculpted
   if (pet.id === 'fox') {
     tube([[0, 0, 0], [0.6, 0.1, -0.3], [1.1, 0.6, -0.3], [1.15, 1.2, -0.2]], 0.24);
     blob(tail, M.belly, 0.3, [1.15, 1.34, -0.2], [1, 1.15, 1]); // big white brush tip
@@ -3138,27 +3183,19 @@ function buildPetView(container, pet, options, disposers) {
   // not frame count: the old 90-frame window took 9 seconds to notice a
   // 10fps device. Resolution steps down within a window or two when
   // frames run long, and back up only after ~2s of sustained headroom;
-  // the shadow map follows the same budget.
-  let last = performance.now();
-  let frames = 0;
-  let since = last;
+  // the shadow map follows the same budget. Sampling itself lives in
+  // qualityWindowAverage: repeated >250ms gaps (below ~4fps) complete
+  // a slow window instead of resetting it forever.
+  const qualityWindow = { last: performance.now(), since: performance.now(), frames: 0, longGaps: 0 };
   let goodWindows = 0;
   disposers.push(() => renderer.setAnimationLoop(null));
   renderer.setAnimationLoop((now) => {
     // The first frame's clock can read earlier than the moment the view was
     // made. Time must never run backwards: the springs would fly apart.
-    const gap = now - last;
+    const gap = now - qualityWindow.last;
     step(Math.max(0, Math.min(0.05, gap / 1000)));
-    last = now;
-    if (gap > 250) { // tab hidden / long stall: not a frame-rate sample
-      frames = 0;
-      since = now;
-      return;
-    }
-    frames += 1;
-    const elapsed = now - since;
-    if (elapsed < 1000 || frames < 3) return;
-    const average = elapsed / frames;
+    const average = qualityWindowAverage(qualityWindow, now);
+    if (average === null) return;
     const next = adaptiveDpr(sharpness, average, { min: 0.85, max: maxSharpness });
     if (next < sharpness) { // struggling: drop resolution + shadow budget
       model.sculptHandle?.thin?.(); // fur shells are fill-rate too
@@ -3190,8 +3227,6 @@ function buildPetView(container, pet, options, disposers) {
     } else if (average >= 13) {
       goodWindows = 0;
     }
-    frames = 0;
-    since = now;
   });
 
   return {

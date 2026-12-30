@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
-import { resolveSculpt, mergeSculptModel, SCULPT_REQUIRED_JOINTS } from '../js/pet3d.js';
+import { resolveSculpt, mergeSculptModel, SCULPT_REQUIRED_JOINTS, qualityWindowAverage } from '../js/pet3d.js';
 import { PETS, findPet } from '../js/pets.js';
 import { petThumb } from '../js/hero-pet.js';
 
@@ -326,4 +326,39 @@ test('mergeSculptModel: builders accepted, missing joints throw for hero fallbac
   assert.match(pet3d, /else if \(average > 21\) \{[\s\S]*?sculptHandle\?\.thin/);
   // No silent catches in the sculpt path.
   assert.doesNotMatch(pet3d, /catch \{\s*\/\/ A getter/);
+});
+
+test('routing: adaptive quality triggers below ~4fps, not just above it', () => {
+  // QA fail regression: the frame loop reset its sampling window on
+  // every gap >250ms, so a device rendering under ~4fps never completed
+  // a window and thin()/DPR step-down never fired. Repeated long gaps
+  // must complete slow windows; one lone gap (hidden tab returning)
+  // must not.
+  const drive = (gaps) => {
+    const state = { last: 0, since: 0, frames: 0, longGaps: 0 };
+    let now = 0;
+    return gaps.map((gap) => qualityWindowAverage(state, now += gap));
+  };
+  // 300ms frames (~3.3fps): a slow average every second frame, forever.
+  assert.deepEqual(drive([300, 300, 300, 300]), [null, 300, null, 300]);
+  // 1fps and slower still trigger (no lower dead zone).
+  assert.deepEqual(drive([1000, 1000, 1000, 1000]), [null, 1000, null, 1000]);
+  assert.deepEqual(drive([2500, 2500]), [null, 2500]);
+  // One 5s hidden-tab gap, then healthy 16ms frames: no slow window,
+  // and the next completed window reports the healthy average.
+  const afterTab = drive([5000, ...Array(70).fill(16)]);
+  assert.ok(afterTab.every((avg) => avg === null || avg < 21),
+    `tab return must not step quality down (${afterTab.filter(Boolean)})`);
+  assert.ok(afterTab.some((avg) => avg !== null), 'healthy window still completes');
+  // Ordinary slow-but-sampling rates keep working through the window.
+  const hundredMs = drive(Array(12).fill(100));
+  assert.ok(hundredMs.some((avg) => avg !== null && avg > 90 && avg < 110),
+    `100ms frames average out (${hundredMs.filter(Boolean)})`);
+  const fast = drive(Array(70).fill(16));
+  assert.ok(fast.some((avg) => avg !== null && avg > 13 && avg < 21),
+    `16ms frames average out (${fast.filter(Boolean)})`);
+  // The frame loop actually routes through the sampler (thin/DPR/shadow
+  // branches below it are unchanged and pinned above).
+  assert.match(pet3d, /const average = qualityWindowAverage\(qualityWindow, now\);/);
+  assert.doesNotMatch(pet3d, /if \(gap > 250\) \{ \/\/ tab hidden/);
 });

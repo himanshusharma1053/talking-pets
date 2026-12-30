@@ -48,8 +48,8 @@ alpha cards.
 | Pet | Silhouette | Face | Markings | Tail |
 |---|---|---|---|---|
 | **Miso** cat | Big round head (0.42 of height), triangle ears, stubby arms | Huge blue eyes, pink nose, white muzzle/chin, whiskers | Grey tabby: 5 forehead stripes, arm stripes, tail rings, cream belly | Medium curved, sweeps to pet-left, tip up |
-| **Clover** bunny | Narrow body, **0.36-high long-oval ears** carry the silhouette, long feet | Blue eyes, tiny pink nose, strong pink blush | Cream/white only; pink inner ears, toe lines | Hidden round puff |
-| **Dumpling** panda | Widest head (0.58 wide) + body, round black ears | Brown eyes inside **tilted black eye-patches**, wide black nose, pink blush | Black ears/arms/legs/shoulder band, white belly; crisp B/W boundary | None visible |
+| **Clover** bunny | Narrow body, **0.36-high long-oval ears** carry the silhouette, long feet | Blue eyes, tiny pink nose, strong pink blush | Cream/white only; pink inner ears, toe lines | Round white puff peeking at pet-left hip (visible/pokeable from front) |
+| **Dumpling** panda | Widest head (0.58 wide) + body, round black ears | Brown eyes inside **tilted black eye-patches**, wide black nose, pink blush | Black ears/arms/legs/shoulder band, white belly; crisp B/W boundary | White puff peeking at pet-left hip (visible/pokeable from front) |
 | **Rusty** fox | Triangle ears, widest cheek ruff, tall cream chest bib | Amber eyes, black nose, cream cheeks/muzzle, blush | Dark-brown socks/paws/ear-tips, cream tail tip | **Bushy, 0.62 long**, rises behind pet-left to shoulder, cream tip up — visible from front |
 | **Tangelo** kitten | Like Miso but rounder/wider, ears more splayed | Biggest eyes of cast (0.125), amber-brown, pink nose, whiskers | Orange tabby stripes + rings, cream muzzle/belly/**paws** | Curved along floor, tip curls up |
 
@@ -152,7 +152,7 @@ lands. Trademark check for "Talking Pets" remains a separate open item.
 
 `SCULPT_ROLLOUT = ['panda', 'bunny', 'tangelo', 'cat', 'fox']` (test-enforced):
 
-1. **Dumpling (panda)** — simplest: no stripes, no visible tail, round ears,
+1. **Dumpling (panda)** — simplest: no stripes, side tail puff, round ears,
    bold markings. Proves the builder, blink/jaw/paint/outfit plumbing.
 2. **Clover (bunny)** — proves ear articulation/flop and tall-silhouette
    framing at 360×640 (the clipping risk) while markings stay trivial.

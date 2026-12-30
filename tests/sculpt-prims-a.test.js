@@ -7,6 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PRIM_SPECS, buildSculpt, SCULPT_BUDGET } from '../js/sculpt.js';
 import { PRIM_SPECS_A } from '../js/sculpt-prims-a.js';
 import { SCULPT_SPECS, CUTE_RULES } from '../js/sculpt-specs.js';
@@ -138,7 +139,10 @@ test('prims-a: real builder polygonises both inside budget, symmetric, grounded'
       <= SCULPT_BUDGET.maxDrawnTriangles, `${id} drawn over budget`);
     const b = stats.bounds;
     assert.ok(b.min.y > -0.12 && b.min.y < 0.02, `${id} feet planted ${b.min.y}`);
-    assert.ok(Math.abs(b.min.x + b.max.x) < 0.05, `${id} symmetric`);
+    // Panda ears still set both x extremes (symmetric); Clover's side
+    // tail puff is her widest point, so +x deliberately wins.
+    if (id === 'panda') assert.ok(Math.abs(b.min.x + b.max.x) < 0.05, `${id} symmetric`);
+    else assert.ok(b.max.x > Math.abs(b.min.x) + 0.08, `${id} tail-side bounds ${b.min.x}..${b.max.x}`);
     assert.ok(b.max.z > 0.9 && b.max.z < 1.2, `${id} muzzle depth ${b.max.z}`);
     if (id === 'panda') assert.ok(b.max.y > 3.9 && b.max.y < 4.2, `panda crown/ears ${b.max.y}`);
     if (id === 'bunny') assert.ok(b.max.y > 4.8 && b.max.y < 5.1, `bunny ear tips ${b.max.y}`);
@@ -194,4 +198,37 @@ test('prims-a: markings land on the built skin (patch black, inner ear pink)', (
   'bunny inner ear pink');
   assert.ok(dominantShare('bunny', 'feet:limb',
     (x, y, z) => y < 0.35 && z > 0.55) > 0.9, 'bunny feet pale');
+});
+
+test('prims-a: bunny/panda tail puff peeks out the +x hip, pokeable from front', () => {
+  // QA fail regression: centred behind the body, the puff was invisible
+  // and the torso/hip pick proxies occluded its tail zone entirely —
+  // a front zone scan found zero tail points. The puff (sculpt prims
+  // and the pet3d proxy blob pick() feels) must sit beside the hip.
+  const pet3d = readFileSync(new URL('../js/pet3d.js', import.meta.url), 'utf8');
+  for (const id of ['bunny', 'panda']) {
+    const tailPrims = PRIM_SPECS_A[id].prims.filter((p) => p.joint === 'tail');
+    const puff = tailPrims.find((p) => p.shape === 'ell' && p.region === 'tail:belly');
+    assert.ok(puff, `${id} tail puff prim`);
+    assert.ok(puff.c[0] >= 0.88, `${id} puff centre beside hip (${puff.c[0]})`);
+    assert.ok(puff.c[0] + puff.r[0] >= 1.13, `${id} puff crescent past flank (${puff.c[0] + puff.r[0]})`);
+    assert.ok(puff.c[1] > 0.6 && puff.c[1] < 1.0, `${id} puff at hip height`);
+    // Built skin really carries tail-region surface out there.
+    const sculpt = buildInjected(id);
+    const { position, colours } = sculpt.geometry.attributes;
+    let exposed = 0;
+    for (let v = 0; v < position.count; v++) {
+      const dominant = sculpt.regions[colours.getZ(v) > 127 ? colours.getY(v) : colours.getX(v)];
+      if (dominant.startsWith('tail:') && position.getX(v) > 0.98
+        && position.getY(v) > 0.55 && position.getY(v) < 1.1) exposed++;
+    }
+    assert.ok(exposed > 20, `${id} exposed tail skin vertices (${exposed})`);
+    // The hidden proxy blob pick() raycasts mirrors the puff spot
+    // (tail group sits at x=0, so blob-local x is world x).
+    const proxy = pet3d.match(new RegExp(
+      `pet\\.id === '${id}'\\) \\{ blob\\(tail, M\\.belly, [\\d.]+, \\[([\\d.]+),`));
+    assert.ok(proxy, `${id} proxy tail blob in pet3d`);
+    assert.ok(Number(proxy[1]) >= 0.88, `${id} proxy beside hip (${proxy[1]})`);
+    assert.equal(SCULPT_SPECS[id].tail.shape, 'side-puff', `${id} design spec agrees`);
+  }
 });
