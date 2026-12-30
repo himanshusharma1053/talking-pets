@@ -11,6 +11,7 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples } from './voice.js';
 import { createPetView, renderThumbnails } from './pet3d.js';
+import { loadSculpts } from './sculpt.js';
 import { canSpeak, sayWithDucking, hush, isSpeaking, setSpeech } from './speech.js';
 import { readSettings, writeSettings, gateQuestion, parseSavedPaint } from './settings.js';
 
@@ -284,6 +285,9 @@ const CARD_COLORS = {
 };
 
 let thumbnails = {};
+// The splash screen is still up. Don't keep a child waiting on a slow connection:
+// after a few seconds, carry on with the simple models.
+await Promise.race([loadSculpts(), new Promise((done) => setTimeout(done, 6000))]);
 try {
   thumbnails = renderThumbnails(PETS);
 } catch {
