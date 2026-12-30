@@ -73,9 +73,19 @@ test('launch: the offline cache list names real files and covers every script', 
     if (entry === './') continue;
     assert.ok(existsSync(entry), `sw.js caches missing file ${entry}`);
   }
+  // The lazy 3D chain is runtime-cached on first online pick, not
+  // precached: sculpt/pet3d code without vendor three.js (~2.1MB) cannot
+  // open a 3D pet offline, so precaching it alone would be a false claim.
+  const LAZY_3D = ['js/pet3d.js', 'js/sculpt.js', 'js/sculpt-specs.js', 'js/sculpt-prims-a.js', 'js/sculpt-prims-b.js'];
   for (const file of readdirSync('js').filter((f) => f.endsWith('.js'))) {
-    assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
+    if (LAZY_3D.includes(`js/${file}`)) {
+      assert.ok(!shell.includes(`js/${file}`), `js/${file} must not be precached without three.js`);
+    } else {
+      assert.ok(shell.includes(`js/${file}`), `js/${file} is not cached for offline use`);
+    }
   }
+  assert.match(worker, /runtime-caches/, 'sw.js documents runtime caching of the 3D chain');
+  assert.match(worker, /cache\.put\(event\.request/, 'fetch handler runtime-caches successful GETs');
   // Embedded hero art: thumbs with the shell, and every per-pet layer
   // module + garden precached too, so a hero first picked while offline
   // is the real pet, not thumbnail-only over a missing background.
@@ -141,7 +151,8 @@ test('launch: first load stays inside the 1MB budget (QA3 perf)', async () => {
   assert.ok(bytes < 1_000_000,
     `first load ${bytes}B (static graph incl. embedded thumbs) exceeds 1MB budget`);
   // The service worker precaches hero art in the background at install
-  // (offline first pick), but three.js stays runtime-cached per 3D pet
+  // (offline first pick), but the whole lazy 3D chain (pet3d, sculpt,
+  // sculpt-specs, sculpt-prims-a/b, vendor three.js) stays runtime-cached
   // and no .webp path is precached (binaries are not in the repo push).
   // The static graph above is what first paint downloads, and it stays
   // inside the budget because the art modules are dynamic imports.

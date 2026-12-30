@@ -138,6 +138,7 @@ from the note data. Each song also carries a `rights` record in code.
 | `icons/icon-180/192/512.png`, `assets/icon-only.png`, `assets/icon-foreground.png`, `assets/icon-background.png`, `assets/splash.png`, `assets/splash-dark.png` | Raster renders/composites of the same original cat-face artwork as `icon.svg` (identical geometry/colours) | Owner's own artwork; safe as app/store icon |
 | `android/app/src/main/res/mipmap-*/ic_launcher*.png` (24), `drawable*/splash.png` (26) | Generated from `assets/` by `@capacitor/assets` | Derivatives of the owner's artwork above |
 | 3D pets, rooms, props, wardrobe (`js/pet3d.js`) | Built in code from three.js primitives and canvas-drawn textures; no model/texture files | Owner's own code/artwork |
+| Sculpted Biscuit (`js/sculpt.js`, prim spec `PRIM_SPECS.dog`; design specs/budget in `js/sculpt-specs.js`; QA in `tools/sculpt-preview.html`, `tools/sculpt-render.mjs`) | Seamless skinned mesh generated at runtime in code from a signed-distance prim spec authored for this project (ellipsoids/capsules, fur-shell shader, one shared canvas iris texture); no model/image files ship. Provenance record: an earlier sculpt existed on PR #4 (branch `claude/project-thread-vqfcpi`) as a ~757KB `models/biscuit.glb` binary plus code; the GLB binary and its loader were **not** used or shipped, and the geometry was re-authored procedurally — but the fur-shell shader, glossy layered eyes/lids/glints, proxy-layer tap trick, paint-region raycast and coat thinning were **ported/adapted from that PR #4 code**, and the gated hero puppy image was used as visual reference (cream coat, floppy ears, proportions). Who authored the PR #4 code/GLB and under what licence, and whether a sculpt closely tracking the gated hero image is a derivative work, are **not independently verified** in this inventory | Project code, lower-risk than the gated hero art (no generated-image pixels embedded or traced), but **not cleared**: do not claim it sits outside the publish gate above, and do not use sculpt renders in store screenshots, until the owner confirms the PR #4 authorship/licence and the derivative-work position and records that confirmation here |
 | 2D scenes, cards, stickers, photo-booth frames (`styles.css`, `js/studio.js`, `js/progress.js`, `js/hero-pet.js` props) | CSS shapes, gradients and system emoji | Owner's own; see emoji note above |
 | `assets/pets/*.webp` (19) + hero picker thumbs `assets/pets/thumbs/{cat,dog,bunny,panda,fox,tangelo}.webp` | AI-generated, locally cut out/repaired/downscaled | ⛔ **Gate above — commercial rights unverified; do not publish until cleared** |
 | 3D picker thumbs `assets/pets/thumbs/{monkey,penguin,unicorn}.webp` | Renders of the code-built 3D pets (`js/pet3d.js` renderThumbnails, headless Chromium, 30 Dec 2026) | Owner's own code/artwork |
@@ -209,7 +210,9 @@ build, or the tests:
 - [ ] Trademark check for the store name "Talking Pets" (see Names).
 - [ ] Store listing, screenshots and feature graphic use only cleared
       artwork (icon/3D pets, or hero art once the gate clears) and no
-      third-party names, logos or emoji artwork.
+      third-party names, logos or emoji artwork. Sculpt renders count as
+      cleared only once the PR #4 provenance / derivative-work
+      confirmation in the Sculpted Biscuit row above is recorded.
 - [ ] Keep `vendor/LICENSE`, `sounds/LICENSE.txt` and this file shipping
       with the build (they do, via `scripts/build-web.js`).
 - [ ] Any new asset, song, sound, font or game name gets a row in this
