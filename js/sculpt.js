@@ -68,6 +68,102 @@ const warnSculptFailed = (id, error) => warnOnce(
 const FIXED = { mouth: '#4a1220', tongue: '#e56b82', lip: '#7a4a3a' };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const smooth01 = (t) => { const u = clamp01(t); return u * u * (3 - 2 * u); };
+
+// Marking feather: smoothstep over a wider prim-distance band than the
+// old linear 3.4x ramp, so tabby stripes / panda patches / bib edges
+// melt into the coat (plush-toy finish) instead of stair-stepping at
+// vertex resolution.
+export function markingMix(distanceGap) {
+  return smooth01(0.5 + distanceGap * 2.3);
+}
+
+// SDF ambient occlusion + cavity shading, evaluated once per vertex at
+// build time (zero per-frame cost). Five rays fan out of the surface
+// point (normal + four 37-degree tilts); along each, the field value
+// says how much empty space actually exists versus how much an open
+// surface would have. Where another part of the body crowds the ray
+// (armpit, under chin, ear root, toe webs, eye socket) the field stays
+// small and the vertex darkens — the contact shadow the flat vertex
+// shade could never draw. A Laplacian term adds cavity darkening in
+// grooves and a whisper of highlight on ridges. sample(x,y,z) is the
+// grid field from polygonise(); returns a 0.3..1.02 shade multiplier.
+export function sculptVertexShade(sample, x, y, z, nx, ny, nz) {
+  // Tangent basis (any stable perpendicular pair).
+  const ax = Math.abs(ny) < 0.9 ? 0 : 1;
+  const ay = Math.abs(ny) < 0.9 ? 1 : 0;
+  let t1x = ay * nz, t1y = -ax * nz, t1z = ax * ny - ay * nx;
+  const t1l = Math.hypot(t1x, t1y, t1z) || 1;
+  t1x /= t1l; t1y /= t1l; t1z /= t1l;
+  const t2x = ny * t1z - nz * t1y, t2y = nz * t1x - nx * t1z, t2z = nx * t1y - ny * t1x;
+  let occlusion = 0;
+  const steps = [[0.08, 0.55], [0.26, 0.45]];
+  for (const [sx, sy, sz, weight] of [
+    [0, 0, 0, 0.36], [0.75, 0, 0, 0.16], [-0.75, 0, 0, 0.16],
+    [0, 0.75, 0, 0.16], [0, -0.75, 0, 0.16],
+  ]) {
+    let dx = nx + t1x * sx + t2x * sy;
+    let dy = ny + t1y * sx + t2y * sy;
+    let dz = nz + t1z * sx + t2z * sy;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    dx /= dl; dy /= dl; dz /= dl;
+    let ray = 0;
+    for (const [t, w] of steps) {
+      const d = sample(x + dx * t, y + dy * t, z + dz * t);
+      ray += w * clamp01((t - d) / t);
+    }
+    occlusion += weight * ray;
+  }
+  const ao = 1 - clamp01(occlusion * 1.55);
+  // Curvature: Laplacian of the field. Convex coat (sphere-like) sits
+  // near +2/R; grooves go negative. Only the groove side darkens much.
+  const e = 0.15;
+  const lap = (sample(x + e, y, z) + sample(x - e, y, z)
+    + sample(x, y + e, z) + sample(x, y - e, z)
+    + sample(x, y, z + e) + sample(x, y, z - e)
+    ) / (e * e); // centre field is ~0 on the surface
+  const cavity = clamp(1 + (lap - 1.1) * 0.028, 0.88, 1.03);
+  return clamp((0.5 + 0.5 * ao) * cavity, 0.34, 1.02);
+}
+
+// Per-pet body language, applied as a gentle warp of the polygonised
+// skin (the prim specs share one pear-body template; this breaks it):
+// Miso slim, Clover slender, Dumpling round, Tangelo chubby-bellied,
+// Rusty tapered waist under a wide cheek ruff, Biscuit sturdy-hipped.
+// Head/face geometry is untouched except the cheek ramp outside the
+// eye line, so eyes/muzzle/blush stay registered.
+const BODY_WARP = {
+  dog: { hip: 1.06, waist: 0.98, chest: 1.0, neck: 0.98, belly: 1.05, cheek: 1.0, height: 0.99 },
+  cat: { hip: 0.94, waist: 0.90, chest: 0.95, neck: 0.94, belly: 0.94, cheek: 0.98, height: 1.02 },
+  tangelo: { hip: 1.09, waist: 1.05, chest: 1.02, neck: 1.0, belly: 1.10, cheek: 1.04, height: 0.97 },
+  bunny: { hip: 0.92, waist: 0.86, chest: 0.90, neck: 0.88, belly: 0.90, cheek: 0.94, height: 1.03 },
+  panda: { hip: 1.10, waist: 1.06, chest: 1.05, neck: 1.04, belly: 1.08, cheek: 1.05, height: 0.96 },
+  fox: { hip: 0.97, waist: 0.88, chest: 0.96, neck: 0.94, belly: 0.96, cheek: 1.08, height: 1.02 },
+};
+export function warpSculptPoint(id, x, y, z) {
+  const w = BODY_WARP[id];
+  if (!w) return [x, y, z];
+  // Width profile down the body, fading to 1 at the jaw.
+  const profile = [[-0.1, w.hip], [0.55, w.hip], [1.05, w.waist],
+    [1.65, w.chest], [2.15, w.neck], [2.5, 1]];
+  let width = 1;
+  for (let i = 0; i < profile.length - 1; i++) {
+    const [y0, v0] = profile[i];
+    const [y1, v1] = profile[i + 1];
+    if (y >= y0 && y <= y1) { width = v0 + (v1 - v0) * smooth01((y - y0) / (y1 - y0)); break; }
+  }
+  let nx = x * width;
+  // Belly depth on the front only, strongest low.
+  const bellyZone = smooth01((y - 0.25) / 0.5) * (1 - smooth01((y - 1.45) / 0.6));
+  let nz = z > 0 ? z * (1 + (w.belly - 1) * bellyZone) : z;
+  // Cheek/ruff width outside the eye line (|x| > 0.55), jaw height.
+  const cheekZone = smooth01((Math.abs(x) - 0.55) / 0.35)
+    * smooth01((y - 2.05) / 0.3) * (1 - smooth01((y - 2.85) / 0.35));
+  nx *= 1 + (w.cheek - 1) * cheekZone;
+  // Body height, feet planted, fading out through the neck.
+  const ny = y * (w.height + (1 - w.height) * smooth01((y - 1.7) / 0.6));
+  return [nx, ny, nz];
+}
 
 // ---------------------------------------------------------------------------
 // Sculpt specs. One entry per sculpted pet; everything is in pet3d root
@@ -460,7 +556,7 @@ function polygonise(spec, prims, cell) {
 }
 
 // Per-vertex normal (field gradient), paint regions, fur and skin weights.
-function attributes(spec, prims, positions, sample, cell) {
+function attributes(spec, prims, positions, sample, cell, fieldPositions = positions) {
   const count = positions.length / 3;
   const normals = new Float32Array(count * 3);
   const colours = new Float32Array(count * 4); // regionFrom, regionTo, mix, shade (0..255)
@@ -472,9 +568,13 @@ function attributes(spec, prims, positions, sample, cell) {
 
   for (let v = 0; v < count; v++) {
     const x = positions[v * 3], y = positions[v * 3 + 1], z = positions[v * 3 + 2];
-    let gx = sample(x + eps, y, z) - sample(x - eps, y, z);
-    let gy = sample(x, y + eps, z) - sample(x, y - eps, z);
-    let gz = sample(x, y, z + eps) - sample(x, y, z - eps);
+    // Field queries (normal, AO) run at the pre-warp point: a slimming
+    // warp moves the vertex inside the original field, which would
+    // fake occlusion over the whole body (Miso/Clover went muddy).
+    const fx = fieldPositions[v * 3], fy = fieldPositions[v * 3 + 1], fz = fieldPositions[v * 3 + 2];
+    let gx = sample(fx + eps, fy, fz) - sample(fx - eps, fy, fz);
+    let gy = sample(fx, fy + eps, fz) - sample(fx, fy - eps, fz);
+    let gz = sample(fx, fy, fz + eps) - sample(fx, fy, fz - eps);
     const gl = Math.hypot(gx, gy, gz) || 1;
     gx /= gl; gy /= gl; gz /= gl;
     normals.set([gx, gy, gz], v * 3);
@@ -501,7 +601,7 @@ function attributes(spec, prims, positions, sample, cell) {
     const b = prims[second];
     let from = REGIONS.indexOf(b.region);
     let to = REGIONS.indexOf(a.region);
-    let mix = a.region === b.region ? 1 : clamp01(0.5 + (distances[second] - distances[nearest]) * 3.4); // crisp markings, still feathered
+    let mix = a.region === b.region ? 1 : markingMix(distances[second] - distances[nearest]);
 
     // Pale belly/chest patch on the front of the torso (hero artwork),
     // and paler inner ears where the ear faces forwards.
@@ -510,19 +610,63 @@ function attributes(spec, prims, positions, sample, cell) {
     if (a.joint === 'torso' && a.region === 'belly:fur' && z > 0.28 && patchEllipse < 1.25) {
       from = to;
       to = REGIONS.indexOf('belly:belly');
-      mix = clamp01((1.25 - patchEllipse) / 0.8) * clamp01((z - 0.28) / 0.25) * (patch.strength ?? 0.82);
+      mix = smooth01((1.32 - patchEllipse) / 0.95) * smooth01((z - 0.24) / 0.3) * (patch.strength ?? 0.82);
     } else if ((a.joint === 'earL' || a.joint === 'earR') && z > 0.06) {
       from = to;
       to = REGIONS.indexOf('head:inner');
-      mix = clamp01((z - 0.06) / 0.16) * 0.85;
+      mix = smooth01((z - 0.04) / 0.22) * 0.85;
     }
 
-    // Warm crease shading: undersides and the shadow under the chin/ears
-    // darken towards warm brown in the shader, never grey.
-    let shade = 0.89 + 0.11 * clamp01(gy * 0.5 + 0.5);
-    if (y > 1.95 && y < 2.45 && z > 0.25) shade -= 0.07; // under the chin
-    if (y < 0.3) shade -= 0.04; // where feet meet the floor
-    colours.set([from, to, mix * 255, clamp(shade, 0.62, 1) * 255], v * 4);
+    // Warm crease shading: SDF AO + curvature (sculptVertexShade) does
+    // the heavy lifting — armpits, ear roots, under-chin, toe webs and
+    // the arm/torso groove finally separate — then small authored
+    // zones polish the face and ground the feet. Undersides darken
+    // towards warm brown in the shader, never grey.
+    let shade = (0.9 + 0.1 * clamp01(gy * 0.5 + 0.5))
+      * sculptVertexShade(sample, fx, fy, fz, gx, gy, gz);
+    // Under the chin / jaw shadow shelf.
+    shade *= 1 - 0.13 * smooth01((y - 1.9) / 0.25) * (1 - smooth01((y - 2.3) / 0.25))
+      * smooth01((z - 0.1) / 0.35);
+    // Eye-socket ring + brow lift, so the glossy ball seats in shadow.
+    const face = spec.face;
+    if (z > 0.3 && y > 2.55 && y < 3.45) {
+      for (const s of [-1, 1]) {
+        const dx = x - s * face.eye.x;
+        const dy = y - (2 + face.eye.y);
+        const dist = Math.hypot(dx, dy);
+        const ring = Math.exp(-((dist - face.eye.r * 1.02) ** 2) / (2 * 0.085 ** 2));
+        shade *= 1 - 0.15 * ring;
+        shade *= 1 + 0.035 * Math.exp(-((dy - face.eye.r * 1.5) ** 2) / (2 * 0.12 ** 2))
+          * Math.exp(-(dx ** 2) / (2 * 0.22 ** 2)); // brow highlight
+      }
+    }
+    // Muzzle modelling: pale bridge centre, soft shadow under the nose
+    // lobes and at the muzzle/cheek boundary.
+    if (z > 0.55 && y > 2.15 && y < 2.95 && Math.abs(x) < 0.75) {
+      const muzzle = Math.exp(-((x / 0.34) ** 2) - (((y - 2.58) / 0.3) ** 2));
+      shade *= 1 + 0.02 * muzzle;
+      const lobeShadow = Math.exp(-(((Math.abs(x) - 0.3) / 0.16) ** 2)
+        - (((y - 2.38) / 0.14) ** 2));
+      shade *= 1 - 0.1 * lobeShadow;
+    }
+    // Arm separation: the torso-facing side of each arm falls into
+    // shadow, the outer side catches light — arms read as arms.
+    if ((a.joint === 'armL' || a.joint === 'armR') && Math.abs(x) > 0.2) {
+      shade *= 1 - 0.14 * clamp01(-gx * Math.sign(x));
+      shade *= 1 - 0.06 * clamp01(-gy); // paw undersides
+    }
+    // Feet grounding: contact gradient into the floor plus toe-web
+    // grooves, so pale feet stop floating on pale rugs.
+    if (y < 0.42) {
+      shade *= 0.66 + 0.34 * smooth01(y / 0.42);
+      if (z > 0.4 && y < 0.34) {
+        for (const gxToe of [-0.68, -0.5, -0.32, 0.32, 0.5, 0.68]) {
+          shade *= 1 - 0.13 * Math.exp(-(((x - gxToe) / 0.045) ** 2))
+            * smooth01((z - 0.4) / 0.3);
+        }
+      }
+    }
+    colours.set([from, to, mix * 255, clamp(shade, 0.32, 1) * 255], v * 4);
 
     const flow = a.hair ?? [0, -1, 0, 0.6];
     hair.set([flow[0], flow[1], flow[2], flow[3]], v * 4);
@@ -582,8 +726,16 @@ export function buildSculpt(id, { cell = shellPlan(deviceHints()).cell } = {}) {
   const started = performance.now();
   const prims = prepare(spec);
   const { positions, index, sample } = polygonise(spec, prims, cell);
+  // Break the shared body template per pet (see BODY_WARP). Attributes
+  // are evaluated at the warped point; the warp is gentle enough that
+  // field-gradient normals and prim distances stay truthful.
+  const fieldPositions = positions.slice();
+  for (let i = 0; i < positions.length; i += 3) {
+    const [wx, wy, wz] = warpSculptPoint(id, positions[i], positions[i + 1], positions[i + 2]);
+    positions[i] = wx; positions[i + 1] = wy; positions[i + 2] = wz;
+  }
   const gridMs = Math.round(performance.now() - started);
-  const attrs = attributes(spec, prims, positions, sample, cell);
+  const attrs = attributes(spec, prims, positions, sample, cell, fieldPositions);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(attrs.normals, 3));
@@ -639,12 +791,14 @@ export async function loadSculpts(ids = Object.keys(PRIM_SPECS)) {
 function furMaterial(palette, layer) {
   const height = { value: layer };
   const material = new THREE.MeshPhysicalMaterial({
-    // Plush, not plastic: high roughness, but a strong soft sheen so
-    // rims glow like the hero. Sheen tinted from the coat itself — a
-    // fixed cream sheen washed Miso's grey and Rusty's orange out.
-    roughness: 0.9, envMapIntensity: 0.5,
-    sheen: layer ? 0.4 : 0.75, sheenRoughness: 0.55,
-    sheenColor: palette[0].clone().lerp(new THREE.Color('#ffffff'), 0.55),
+    // Plush, not plastic: high roughness, soft sheen so rims glow.
+    // Sheen tinted from the coat itself — a fixed cream sheen washed
+    // Miso's grey and Rusty's orange out. (Alpha-to-coverage was tried
+    // for strand tips and stippled worse under SwiftShader/MSAA — the
+    // shells below are solid plush volume with clumped outer edges.)
+    roughness: 0.94, envMapIntensity: 0.38,
+    sheen: layer ? 0.22 : 0.5, sheenRoughness: 0.72,
+    sheenColor: palette[0].clone().lerp(new THREE.Color('#ffffff'), 0.45),
   });
   material.customProgramCacheKey = () => (layer ? 'fur' : 'skin');
   material.defines = { ...material.defines, REGIONS: palette.length };
@@ -666,9 +820,16 @@ function furMaterial(palette, layer) {
         vCoat = vec2(max(0.0, hair.w), step(9.5, colours.x + (colours.y - colours.x) * step(127.5, colours.z)));
         vTint = mix(palette[int(colours.x + 0.5)], palette[int(colours.y + 0.5)], colours.z / 255.0);
         float shade = colours.w / 255.0;
-        vTint *= mix(vec3(0.66, 0.52, 0.46), vec3(1.0), shade); // creases go warm, not grey
+        // Creases go warm brown, never grey; AO shade is nonlinear so
+        // open coat stays bright while grooves deepen.
+        vTint *= mix(vec3(0.5, 0.37, 0.33), vec3(1.02), pow(shade, 1.25));
         #ifdef FUR
-          transformed += (normalize(objectNormal) * height + hair.xyz * height * (0.3 + 0.7 * height)) * max(0.0, hair.w) * 0.09;
+          // Shells droop as they grow (gravity + flow direction) and
+          // stay shorter than the old halo: plush clumps, not fuzz.
+          vec3 grow = normalize(objectNormal) * height * 0.8
+            + hair.xyz * height * height * 0.55
+            + vec3(0.0, -0.16, 0.0) * height * height;
+          transformed += grow * max(0.0, hair.w) * 0.085;
         #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -683,25 +844,47 @@ function furMaterial(palette, layer) {
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= vTint;
-        // Broad, soft variation so no patch of coat is one flat colour.
-        diffuseColor.rgb *= 0.985 + 0.025 * sin(vSpot.x * 7.0 + sin(vSpot.y * 9.0)) * sin(vSpot.y * 6.0 + vSpot.z * 8.0);
+        // A whisper of saturation and broad tonal drift so no patch of
+        // coat is one flat colour — far below grain visibility.
+        float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(vec3(luma), diffuseColor.rgb, 1.07);
+        diffuseColor.rgb *= 0.992 + 0.012 * sin(vSpot.x * 5.0 + sin(vSpot.y * 7.0)) * sin(vSpot.y * 4.0 + vSpot.z * 6.0);
         #ifdef FUR
-          if (vCoat.x < 0.03) discard;
-          // Fine, dense strands with a wide keep-radius and low
-          // per-strand contrast: the old coarse cells (58, 0.74,
-          // +/-7% brightness) read as speckle/dandruff in screenshots.
-          vec3 cell = vSpot * 128.0;
-          vec3 id = floor(cell);
-          vec3 random = scatter(id + 71.0);
-          float strand = length(fract(cell) - 0.5 - (random - 0.5) * 0.3);
-          float tip = 0.55 + 0.45 * random.z;
-          if (height > tip || strand > 1.08 * (1.0 - height / tip * 0.55)) discard;
-          diffuseColor.rgb *= mix(0.93, 1.07, height) * (0.975 + 0.05 * random.x);
+          // Solid plush volume, not strand speckle (PO gate: fur grain
+          // removed). Inner shells are opaque offset skin — smooth
+          // modelling, AO shade and the root-to-tip gradient sell the
+          // coat. Only the outer shells break into large soft clumps
+          // (cell ~0.04 world units) so the silhouette scallops like
+          // sculpted fur tufts instead of dissolving into noise. No
+          // per-strand brightness jitter anywhere.
+          if (vCoat.x < 0.02) discard;
+          if (height > 0.62) {
+            vec3 cell = vSpot * 20.0;
+            vec3 id = floor(cell);
+            vec3 random = scatter(id + 71.0);
+            float strand = length(fract(cell) - 0.5 - (random - 0.5) * 0.3);
+            float tip = 0.68 + 0.32 * random.z;
+            float keep = smoothstep(0.78, 0.3, strand * (0.7 + 0.6 * height / tip))
+              * smoothstep(tip + 0.12, tip - 0.25, height);
+            if (keep < 0.34) discard;
+          }
+          // Roots sit in the AO shade, tips catch warm light.
+          diffuseColor.rgb *= mix(0.8, 0.99, height);
         #else
-          diffuseColor.rgb *= mix(1.0, 0.91, smoothstep(0.03, 0.3, vCoat.x));
+          diffuseColor.rgb *= mix(1.0, 0.9, smoothstep(0.03, 0.3, vCoat.x));
         #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.22, vCoat.y);`);
+        roughnessFactor = mix(roughnessFactor, 0.22, vCoat.y);`)
+      // Fresnel rim + back-scatter glow: the soft halo a plush toy gets
+      // from a window behind it, tinted by the coat, strongest on skin
+      // (shells already soften the silhouette). Kept faint — this is
+      // modelling, not a glow effect.
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 viewDir = normalize(vViewPosition);
+          float fresnel = pow(1.0 - clamp(dot(normal, viewDir), 0.0, 1.0), 3.0);
+          totalEmissiveRadiance += vTint * fresnel * ${layer ? '0.025' : '0.055'};
+        }`);
   };
   return material;
 }
@@ -749,20 +932,66 @@ function irisTexture(color, glowColor = '#ffc27a', { pupilRatio = 0.48, glowStre
   // Pupil diameter as a fraction of the 236px iris (default 48%; a pale
   // amber iris like Rusty's needs a bigger pupil or it reads glassy).
   disc(128, 127, 118 * pupilRatio, '#160b06');
+  // Upper-lid shadow baked across the top of the iris and a soft limbal
+  // ring: the eye gains depth instead of reading as a flat printed disc.
+  const lidShadow = g.createLinearGradient(0, 0, 0, 150);
+  lidShadow.addColorStop(0, 'rgba(20,8,4,0.42)');
+  lidShadow.addColorStop(0.55, 'rgba(20,8,4,0.12)');
+  lidShadow.addColorStop(1, 'rgba(20,8,4,0)');
+  disc(128, 128, 118, lidShadow);
+  g.strokeStyle = 'rgba(24,10,5,0.4)';
+  g.lineWidth = 9;
+  g.beginPath();
+  g.arc(128, 128, 113, 0, Math.PI * 2);
+  g.stroke();
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   return map;
 }
 
-function buildEye(head, side, face, lidColor, irisMap) {
+// Per-pet eye language (PO: eyes must vary by species, not one template
+// recoloured): Clover tall-oval and a touch smaller, Dumpling round and
+// smaller inside his patches, Rusty wide almond under a flatter lid,
+// Tangelo big round, Miso oval, Biscuit round. sx/sy shape the whole
+// eye; cap is the iris coverage; tilt angles the lid line.
+const EYE_STYLE = {
+  dog: { sx: 1, sy: 1, cap: 0.86, tilt: 0.12 },
+  cat: { sx: 0.96, sy: 1.08, cap: 0.88, tilt: 0.16 },
+  tangelo: { sx: 1.03, sy: 1.02, cap: 0.8, tilt: 0.1 },
+  bunny: { sx: 0.9, sy: 1.14, cap: 0.9, tilt: 0.06, scale: 0.92 },
+  panda: { sx: 0.95, sy: 0.97, cap: 0.84, tilt: 0.08, scale: 0.9 },
+  fox: { sx: 1.12, sy: 0.85, cap: 0.76, tilt: 0.24 },
+};
+
+let sharedSocketTexture = null;
+function socketTexture() {
+  if (sharedSocketTexture) return sharedSocketTexture;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 30, 64, 64, 63);
+  grad.addColorStop(0, 'rgba(43,24,16,0)');
+  grad.addColorStop(0.72, 'rgba(43,24,16,0.28)');
+  grad.addColorStop(1, 'rgba(43,24,16,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  sharedSocketTexture = new THREE.CanvasTexture(canvas);
+  return sharedSocketTexture;
+}
+
+function buildEye(head, side, face, lidColor, irisMap, petId = '') {
   const { eye: EYE } = face;
+  const style = EYE_STYLE[petId] ?? { sx: 1, sy: 1, tilt: 0.12 };
   // PO face pass: eyes 25% smaller in diameter than the prim specs ask
   // for (the specs are another team's file; the shrink lives here) and
   // seated 0.035 further back, so they sit in the socket instead of
   // bulging out of it.
-  const r = EYE.r * 0.75;
+  const r = EYE.r * 0.75 * (style.scale ?? 1);
   const eye = new THREE.Group();
   eye.position.set(side * EYE.x, EYE.y, EYE.z - 0.035);
+  eye.userData.baseScale = [style.sx, style.sy];
+  eye.scale.set(style.sx, style.sy, 1);
   const part = (parent, geometry, material) => {
     const mesh = new THREE.Mesh(geometry, material);
     parent.add(mesh);
@@ -777,6 +1006,15 @@ function buildEye(head, side, face, lidColor, irisMap) {
   const mound = part(eye, new THREE.SphereGeometry(r * 1.3, 32, 20), skin);
   mound.position.z = -r * 0.72;
   mound.scale.z = 0.62;
+  // Socket shadow ring around the ball: seats the eye into the skull
+  // (with the vertex AO ring) instead of a ball stuck on fur.
+  const socket = part(eye, new THREE.CircleGeometry(r * 1.34, 36),
+    new THREE.MeshBasicMaterial({
+      map: socketTexture(), transparent: true, depthWrite: false,
+      opacity: socketTexture() ? 1 : 0,
+    }));
+  socket.position.z = r * 0.04;
+  socket.renderOrder = 1;
   const ball = new THREE.Group();
   // face.eyeGloss < 1 softens the wet-glass look (Rusty's amber eyes
   // stared like marbles at full gloss); default keeps the hero shine.
@@ -789,7 +1027,7 @@ function buildEye(head, side, face, lidColor, irisMap) {
   // around the coloured iris (hero), instead of an all-dark eye.
   // face.irisCap < 0.9 shrinks the iris disc so a white crescent shows
   // around it (Rusty/Tangelo read as solid marbles without one).
-  const capAngle = face.irisCap ?? 0.9;
+  const capAngle = face.irisCap ?? style.cap ?? 0.86;
   const cap = new THREE.SphereGeometry(r * 1.015, 40, 14, 0, Math.PI * 2, 0, capAngle);
   cap.rotateX(Math.PI / 2); // faces forwards
   const { position, uv } = cap.attributes;
@@ -806,18 +1044,27 @@ function buildEye(head, side, face, lidColor, irisMap) {
   eye.add(glints);
   const glint = face.glintScale ?? 1;
   for (const [x, y, size, opacity] of [
-    [-0.30 * r, 0.34 * r, 0.20 * r * glint, 0.96 * Math.min(1, glint + 0.15)],
-    [0.32 * r, -0.32 * r, 0.075 * r * glint, 0.9 * Math.min(1, glint + 0.15)],
+    [-0.30 * r, 0.36 * r, 0.25 * r * glint, 0.98 * Math.min(1, glint + 0.15)],
+    [0.34 * r, -0.34 * r, 0.1 * r * glint, 0.92 * Math.min(1, glint + 0.15)],
   ]) {
     const dot = part(glints, new THREE.SphereGeometry(size, 16, 12),
-      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity }));
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity, depthWrite: false }));
     dot.position.set(x, y, Math.sqrt((1.02 * r) ** 2 - x * x - y * y) + 0.002);
-    dot.scale.z = 0.3;
+    dot.scale.set(1.3, 0.82, 0.3); // window-shaped, not a bead
+    dot.renderOrder = 3;
   }
+  // Lower crescent reflection (bounce off the muzzle): a faint arc
+  // under the iris, the wet-eye cue flat glints alone never give.
+  const crescent = part(glints,
+    new THREE.TorusGeometry(r * 0.6, r * 0.05, 8, 36, Math.PI * 0.72),
+    new THREE.MeshBasicMaterial({ color: '#fff4e6', transparent: true, opacity: 0.3 * glint, depthWrite: false }));
+  crescent.position.z = r * 0.8;
+  crescent.rotation.z = Math.PI * 1.14;
+  crescent.renderOrder = 3;
   // Lids: half-shells that turn over the ball. The upper lid carries a
   // real rim — a dark lash line thick enough to read as an eyelid edge
   // over the iris (PO), not the old hairline; the lower rim stays fine.
-  const line = new THREE.MeshStandardMaterial({ color: face.lidLine ?? '#3d241a', roughness: 0.55 });
+  const line = new THREE.MeshStandardMaterial({ color: face.lidLine ?? '#54382a', roughness: 0.5 });
   const lids = [1, -1].map((up) => {
     const lid = new THREE.Group();
     const shell = new THREE.SphereGeometry(r * 1.06, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -825,9 +1072,9 @@ function buildEye(head, side, face, lidColor, irisMap) {
     part(lid, shell, skin);
     // face.lidRim thins the upper lash line where it read as a heavy
     // brow (Rusty); the lower rim stays fine for everyone.
-    const rim = part(lid, new THREE.TorusGeometry(r * 1.06, up > 0 ? r * (face.lidRim ?? 0.085) : r * 0.04, 10, 44), line);
+    const rim = part(lid, new THREE.TorusGeometry(r * 1.06, up > 0 ? r * (face.lidRim ?? 0.062) : r * 0.022, 10, 44), line);
     rim.rotation.x = Math.PI / 2;
-    lid.rotation.z = -side * 0.12; // outer corners a touch lower: a puppy's look
+    lid.rotation.z = -side * style.tilt; // outer corners lower; Rusty flattest
     eye.add(lid);
     return lid;
   });
@@ -848,10 +1095,10 @@ function blushTexture() {
   // that feathers out over most of the disc instead of the old pale
   // wash that vanished into cream/orange coats.
   const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(250,138,148,0.9)');
-  grad.addColorStop(0.35, 'rgba(248,140,150,0.5)');
-  grad.addColorStop(0.65, 'rgba(246,148,154,0.2)');
-  grad.addColorStop(1, 'rgba(246,148,154,0)');
+  grad.addColorStop(0, 'rgba(250,142,152,0.62)');
+  grad.addColorStop(0.35, 'rgba(248,144,154,0.3)');
+  grad.addColorStop(0.65, 'rgba(246,150,156,0.1)');
+  grad.addColorStop(1, 'rgba(246,150,156,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
   sharedBlushTexture = new THREE.CanvasTexture(canvas);
@@ -923,14 +1170,14 @@ function buildFace(head, face, register = () => {}, petId = '') {
   blob(group, noseMat, 1, face.nose, [0.205 * noseScale[0], 0.148 * noseScale[1], 0.115 * noseScale[2]]);
   if (baseNose[0] >= 0.8) {
     for (const s of [-1, 1]) {
-      blob(group, new THREE.MeshStandardMaterial({ color: '#2e201c', roughness: 0.65, transparent: true, opacity: 0.85 }),
+      blob(group, new THREE.MeshStandardMaterial({ color: '#2e201c', roughness: 0.65, transparent: true, opacity: 0.55 }),
         1, [s * 0.064 * noseScale[0], face.nose[1] - 0.024, face.nose[2] + 0.09 * noseScale[2]],
         [0.036 * noseScale[0] / baseNose[0], 0.027 * noseScale[1] / baseNose[1], 0.02]);
     }
   }
-  blob(group, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: bigNose ? 0.38 : 0.45 }),
+  blob(group, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: bigNose ? 0.3 : 0.4, depthWrite: false }),
     1, [-0.058 * noseScale[0], face.nose[1] + 0.052 * noseScale[1], face.nose[2] + 0.094 * noseScale[2]],
-    [0.046 * noseScale[0], 0.026 * noseScale[1], 0.015]);
+    [0.07 * noseScale[0], 0.024 * noseScale[1], 0.015]);
   // Philtrum line down to the smile.
   const philtrum = new THREE.Mesh(
     new THREE.CylinderGeometry(0.008, 0.008, 0.1, 8),
@@ -944,7 +1191,7 @@ function buildFace(head, face, register = () => {}, petId = '') {
   // tongue filling the lower third, instead of the old dark oval blob
   // with a tongue sliver. Shapes are bent back at the edges (z falls
   // with x^2) so they hug the muzzle instead of floating as a sticker.
-  const lipMat = new THREE.MeshStandardMaterial({ color: '#8a4a3d', roughness: 0.55 });
+  const lipMat = new THREE.MeshStandardMaterial({ color: '#96584a', roughness: 0.5 });
   const mouthShape = (w, top, bottom, corner) => {
     const shape = new THREE.Shape();
     shape.moveTo(-w, corner);
@@ -997,7 +1244,7 @@ function buildFace(head, face, register = () => {}, petId = '') {
     smilePoints.push(new THREE.Vector3(x, -0.075 + 0.09 * t * t, -0.55 * x * x));
   }
   const smileLine = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smilePoints), 36, 0.0135, 8),
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smilePoints), 36, 0.0115, 8),
     lipMat,
   );
   smileLine.castShadow = false;
@@ -1041,11 +1288,13 @@ function buildFace(head, face, register = () => {}, petId = '') {
   const blush = face.blush ?? [0.84, 0.52, 0.58];
   const strongest = petId === 'bunny' || petId === 'panda';
   const asked = face.blushOpacity ?? 0.55;
+  // PO gate: blush was a sticker. Everything drops to roughly half the
+  // old strength; Clover/Dumpling stay the rosiest, Rusty barely there.
   const blushOpacity = strongest
-    ? Math.min(0.97, Math.max(0.93, asked * 1.3))
+    ? Math.min(0.58, Math.max(0.52, asked * 0.78))
     : asked < 0.5 // a spec asking soft gets soft, no visibility floor
-      ? asked * 1.18
-      : Math.min(0.82, Math.max(0.74, asked * 1.18));
+      ? asked * 0.62
+      : Math.min(0.48, Math.max(0.42, asked * 0.7));
   for (const s of [-1, 1]) {
     const cheek = new THREE.Mesh(
       new THREE.CircleGeometry(0.19, 36),
@@ -1055,7 +1304,7 @@ function buildFace(head, face, register = () => {}, petId = '') {
       }),
     );
     const blushScale = face.blushScale ?? 1;
-    cheek.scale.set(1.4 * blushScale, 0.8 * blushScale, 1);
+    cheek.scale.set(1.6 * blushScale, 0.85 * blushScale, 1);
     // Rusty's cheek ruff is wider than the others': his blush rides
     // further out and forwards or the ruff fur swallows it.
     const ruff = petId === 'fox';
@@ -1073,20 +1322,127 @@ function buildFace(head, face, register = () => {}, petId = '') {
   // pale cylinders fanning from the muzzle, riding the head joint.
   const whiskerCount = face.whiskers ?? 0;
   if (whiskerCount > 0) {
-    const whiskerGeo = new THREE.CylinderGeometry(0.007, 0.0035, 0.72, 6);
-    const whiskerMat = new THREE.MeshBasicMaterial({ color: face.whiskerColor ?? '#ffffff', transparent: true, opacity: 0.9 });
+    const whiskerMat = new THREE.MeshBasicMaterial({
+      color: face.whiskerColor ?? '#ffffff', transparent: true, opacity: 0.45, depthWrite: false,
+    });
     for (const s of [-1, 1]) {
       for (let i = 0; i < whiskerCount; i++) {
-        const tilt = whiskerCount === 1 ? 0 : -0.18 + (0.36 * i) / (whiskerCount - 1);
-        const whisker = new THREE.Mesh(whiskerGeo, whiskerMat);
-        whisker.position.set(s * 0.60, face.nose[1] - 0.10 + tilt * 0.45, face.nose[2] - 0.14);
-        whisker.rotation.set(0, s * 0.35, Math.PI / 2 + s * tilt);
+        const tilt = whiskerCount === 1 ? 0 : -0.16 + (0.32 * i) / (whiskerCount - 1);
+        // Gently drooping curve from the muzzle, not a straight scratch.
+        const y0 = face.nose[1] - 0.08 + tilt * 0.4;
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(s * 0.24, y0, face.nose[2] - 0.06),
+          new THREE.Vector3(s * 0.62, y0 + tilt * 0.5 + 0.03, face.nose[2] - 0.16),
+          new THREE.Vector3(s * 0.88, y0 + tilt * 0.9 - 0.05, face.nose[2] - 0.3),
+        );
+        const whisker = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0042, 5), whiskerMat);
         whisker.castShadow = false;
+        whisker.renderOrder = 2;
         group.add(whisker);
       }
     }
   }
   return { group, smile, mouth };
+}
+
+// ---------------------------------------------------------------------------
+// Fur fins / tufts: sculpted clump blades at the places a plush toy's
+// coat breaks into points — cheek ruff, jaw, chest bib, forehead
+// sprout. Each tuft is a fan of wide tapered blades (3-segment bend,
+// root-dark to tip-light vertex colours multiplied by the paint region
+// colour, so painting reaches them). A few hundred triangles total,
+// no alpha sorting, no texture. Blades start buried in the coat so
+// quarter views never show a floating spike.
+// ---------------------------------------------------------------------------
+
+function tuftGeometry({ blades = 7, length = 0.34, width = 0.11, spread = 0.85 }) {
+  const positions = [];
+  const colours = [];
+  const index = [];
+  for (let b = 0; b < blades; b++) {
+    const f = blades === 1 ? 0 : b / (blades - 1) - 0.5;
+    const angle = f * spread;
+    const len = length * (1 - Math.abs(f) * 0.38);
+    const wid = width * (1 - Math.abs(f) * 0.3);
+    const dirX = Math.sin(angle);
+    const dirY = Math.cos(angle);
+    const perpX = dirY;
+    const perpY = -dirX;
+    const base = positions.length / 3;
+    // 4 rows root->tip: width tapers to a soft point, blade bends
+    // forwards (+z) and lifts off the coat as it grows.
+    const rows = [[-0.35, 0.62, 0.8], [0, 1, 0.9], [0.55, 0.78, 0.97], [1, 0.1, 1.0]];
+    for (const [t, wScale, shade] of rows) {
+      const cx = dirX * len * t;
+      const cy = dirY * len * t;
+      const cz = 0.05 * t * t + 0.02 * Math.abs(f);
+      const hw = (wid / 2) * wScale;
+      positions.push(cx - perpX * hw, cy - perpY * hw, cz, cx + perpX * hw, cy + perpY * hw, cz);
+      colours.push(shade, shade, shade, shade, shade, shade);
+    }
+    for (let row = 0; row < 3; row++) {
+      const a = base + row * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function buildTufts(petId, { head, torso }, paintable, register) {
+  const tuft = (parent, region, pos, dir, opts, roll = 0) => {
+    const material = new THREE.MeshStandardMaterial({
+      roughness: 0.96, envMapIntensity: 0.35,
+      vertexColors: true, side: THREE.DoubleSide,
+    });
+    material.color = paintable[region]?.color ?? new THREE.Color('#ffffff');
+    const mesh = new THREE.Mesh(tuftGeometry(opts), material);
+    mesh.name = 'fur-tuft';
+    mesh.position.set(...pos);
+    mesh.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0), new THREE.Vector3(...dir).normalize(),
+    );
+    mesh.rotateY(roll);
+    mesh.castShadow = false;
+    parent.add(mesh);
+    register(parent, mesh);
+    return mesh;
+  };
+  // Species tuft language: Rusty's ruff is the big one (cream), Clover
+  // barely-there, Dumpling soft round cheeks, cats cheek points.
+  const cheek = {
+    dog: { length: 0.3, width: 0.12, region: 'head:fur' },
+    cat: { length: 0.22, width: 0.12, region: 'head:fur' },
+    tangelo: { length: 0.24, width: 0.12, region: 'head:fur' },
+    bunny: { length: 0.18, width: 0.13, region: 'head:fur' },
+    panda: { length: 0.27, width: 0.13, region: 'head:fur' },
+    fox: { length: 0.46, width: 0.13, region: 'head:belly' },
+  }[petId] ?? { length: 0.3, width: 0.11, region: 'head:fur' };
+  for (const side of [-1, 1]) {
+    tuft(head, cheek.region, [side * 0.82, 0.44, 0.26],
+      [side * 0.55, -0.85, 0.18], { blades: 7, length: cheek.length, width: cheek.width, spread: 0.8 }, side * 0.4);
+    if (petId !== 'bunny') { // Clover's jaw tufts read as white fangs
+      tuft(head, cheek.region, [side * 0.7, 0.2, 0.34],
+        [side * 0.45, -1, 0.22], { blades: 5, length: cheek.length * 0.78, width: cheek.width * 0.9, spread: 0.7 }, side * 0.3);
+    }
+  }
+  // Chest bib fluff only where a bib actually reads (Rusty's cream
+  // bib, Dumpling's white chest); on pale bellies the blades showed
+  // as white drips in screenshots.
+  if (petId === 'fox' || petId === 'panda') {
+    tuft(torso, 'belly:belly', [0, 1.82, 0.5], [0, -1, 0.38],
+      { blades: 7, length: petId === 'fox' ? 0.4 : 0.3, width: 0.15, spread: 0.75 });
+  }
+  // Forehead sprout (not Clover — her ears are the silhouette — and
+  // only a whisper on Dumpling).
+  if (petId === 'dog' || petId === 'fox' || petId === 'tangelo') {
+    tuft(head, 'head:fur', [0, 1.74, 0.02], [0.18, 1, 0.12],
+      { blades: 5, length: petId === 'fox' ? 0.15 : 0.17, width: 0.11, spread: 0.7 });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1125,7 +1481,7 @@ export function applySculpt(pet, model, options = {}) {
       joint, x: joint.rotation.x, y: joint.rotation.y, z: joint.rotation.z,
     })),
   };
-  const added = { jaw: null, skins: [], eyes: [], faceGroup: null, seeded: [] };
+  const added = { jaw: null, skins: [], eyes: [], faceGroup: null, seeded: [], tufts: [] };
   const proxied = []; // [mesh, originalLayerMask]
   let disposed = false;
   const restore = () => {
@@ -1146,6 +1502,11 @@ export function applySculpt(pet, model, options = {}) {
     if (added.faceGroup) {
       head.remove(added.faceGroup);
       added.faceGroup.traverse((item) => { item.geometry?.dispose(); item.material?.dispose(); });
+    }
+    for (const [parent, mesh] of added.tufts) {
+      parent.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
     }
     if (added.jaw) head.remove(added.jaw);
     for (const [mesh, mask] of proxied) mesh.layers.mask = mask;
@@ -1206,8 +1567,17 @@ export function applySculpt(pet, model, options = {}) {
     added.jaw = jaw;
     jaw.position.set(...spec.face.jawAt);
     head.add(jaw);
-    armL.rotation.set(0, 0, -spec.face.armBind);
-    armR.rotation.set(0, 0, spec.face.armBind);
+    // Arm language per pet (outward delta from the sculpted bind; a
+    // smaller bind magnitude rotates the arm out at rest): Dumpling
+    // arms wide, Miso/Clover paws tucked in, Tangelo one paw cockier
+    // than the other, Biscuit/Rusty near their sculpted pose. This is
+    // half of breaking the shared body template.
+    const armOut = {
+      dog: [0.05, 0.01], cat: [-0.1, -0.1], tangelo: [0.02, -0.16],
+      bunny: [-0.07, -0.07], panda: [0.17, 0.17], fox: [-0.03, 0.07],
+    }[pet.id] ?? [0, 0];
+    armL.rotation.set(0, 0, -(spec.face.armBind - armOut[0]));
+    armR.rotation.set(0, 0, spec.face.armBind - armOut[1]);
     tail.rotation.set(0, 0, 0);
     const jointObjects = { torso, head, jaw, armL, armR, tail, earL: ears[0], earR: ears[1] };
     root.updateMatrixWorld(true);
@@ -1236,11 +1606,13 @@ export function applySculpt(pet, model, options = {}) {
     for (const side of [-1, 1]) {
       // Lid colour is a paint region: fur for most pets, the dark patch
       // for Dumpling, so painting reaches the lids too.
-      const built = buildEye(head, side, spec.face, paintable[spec.face.lid ?? 'head:fur'].color, irisMap);
+      const built = buildEye(head, side, spec.face, paintable[spec.face.lid ?? 'head:fur'].color, irisMap, pet.id);
       eyes.push(built);
       added.eyes.push(built);
     }
     face = buildFace(head, spec.face, (group) => { added.faceGroup = group; }, pet.id);
+    buildTufts(pet.id, { head, torso }, paintable,
+      (parent, mesh) => added.tufts.push([parent, mesh]));
   } catch (error) {
     restore(); // roll back: primitive model exactly as it was
     warnSculptFailed(pet.id, error);
@@ -1276,7 +1648,8 @@ export function applySculpt(pet, model, options = {}) {
       const lift = clamp(S.eyes.x, 0, 1.15);
       const wide = S.eyeSize.x - 1;
       for (const { eye, ball, glints, upper, lower } of eyes) {
-        eye.scale.setScalar(1 + wide * 0.35);
+        const [bsx, bsy] = eye.userData.baseScale ?? [1, 1];
+        eye.scale.set(bsx * (1 + wide * 0.35), bsy * (1 + wide * 0.35), 1);
         ball.rotation.set(-S.pupilY.x * 5, S.pupilX.x * 6, 0);
         // face.lidOpen retracts the upper lid further at rest (Rusty's
         // heavy brow); scaled by lift so blinks still fully close.

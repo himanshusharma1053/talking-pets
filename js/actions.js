@@ -268,6 +268,247 @@ export function mouthShape(open, out = {}) {
   return out;
 }
 
+
+// ---------- Procedural morphs, visemes & secondary motion (pure) ----------
+// The sculpt skin has no blendshapes: its only face inputs are the jaw /
+// mouth / eyelid channels sculpt.js reads from the springs, plus the
+// head/ear/arm/tail joints and their scales. So every "morph" below is a
+// small, bounded joint/scale offset the view can apply to ANY pet —
+// sculpted or primitive — with per-pet gains so a bunny's ears, a fox's
+// tail and a panda's round cheeks do not all move like a dog's.
+// Gains are multipliers around 1; stiffness is rad/s, damping a ratio
+// (<1 overshoots and settles, which is what reads as soft tissue).
+export const PET_ANIMATION_PROFILES = Object.freeze({
+  dog:     { earFlop: 1.35, earStiffness: 7.5,  earDamping: 0.42, tailWag: 1.3,  tailLag: 0.55, armLag: 1.05, cheek: 1.05, jaw: 1.0,  brow: 1.1,  smile: 1.1,  squash: 1.0 },
+  cat:     { earFlop: 0.55, earStiffness: 16,   earDamping: 0.62, tailWag: 0.8,  tailLag: 0.9,  armLag: 0.85, cheek: 1.0,  jaw: 1.0, brow: 0.8,  smile: 0.9,  squash: 0.9 },
+  bunny:   { earFlop: 1.6,  earStiffness: 5.5,  earDamping: 0.38, tailWag: 0.35, tailLag: 0.4,  armLag: 0.9,  cheek: 1.15, jaw: 1.0,  brow: 0.9,  smile: 1.05, squash: 1.1 },
+  panda:   { earFlop: 0.3,  earStiffness: 18,   earDamping: 0.7,  tailWag: 0.3,  tailLag: 0.35, armLag: 0.75, cheek: 1.3,  jaw: 1.0,  brow: 0.7,  smile: 1.0,  squash: 1.25 },
+  fox:     { earFlop: 0.8,  earStiffness: 12,   earDamping: 0.52, tailWag: 1.45, tailLag: 1.15, armLag: 0.95, cheek: 1.2,  jaw: 1.0, brow: 1.0,  smile: 1.05, squash: 0.95 },
+  tangelo: { earFlop: 0.6,  earStiffness: 15,   earDamping: 0.6,  tailWag: 0.9,  tailLag: 0.95, armLag: 0.9,  cheek: 1.1,  jaw: 1.0, brow: 0.85, smile: 1.0,  squash: 0.95 },
+});
+export const SCULPT_ANIMATION_PETS = Object.freeze(Object.keys(PET_ANIMATION_PROFILES));
+const DEFAULT_PROFILE = Object.freeze({
+  earFlop: 0.9, earStiffness: 11, earDamping: 0.55, tailWag: 1, tailLag: 0.7,
+  armLag: 1, cheek: 1, jaw: 1, brow: 1, smile: 1, squash: 1,
+});
+export const animationProfile = (petId) => PET_ANIMATION_PROFILES[petId] ?? DEFAULT_PROFILE;
+
+// Talk envelope: fast attack / slower release (smoothLevel) plus an
+// onset accent and a decaying peak, so a syllable that STARTS lifts the
+// brows/cheeks once instead of the face tracking raw loudness like a
+// VU meter. `state` is caller-owned scratch, mutated in place; the
+// viseme phase only advances while there is voice, so silence never
+// cycles mouth shapes on its own.
+export function createTalkEnvelope() {
+  return { level: 0, peak: 0, onset: 0, phase: 0, talking: 0 };
+}
+export function talkEnvelope(state, level, dt) {
+  const s = state ?? createTalkEnvelope();
+  const step = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
+  const raw = clampUnit(level);
+  const before = s.level;
+  s.level = smoothLevel(s.level, raw, step, 34, 11);
+  // Onset = how much louder this frame got, decaying over ~180ms.
+  s.onset = Math.max(s.onset * Math.exp(-step * 5.5), clampUnit((s.level - before) * 6));
+  s.peak = Math.max(s.level, s.peak * Math.exp(-step * 1.8));
+  s.talking = smoothLevel(s.talking, raw > 0.04 ? 1 : 0, step, 18, 6);
+  if (step > 0) s.phase += step * (3.2 + s.level * 7.5) * s.talking;
+  return s;
+}
+
+// Pseudo-visemes from the envelope alone (no phoneme stream exists):
+// three shape families — wide (ee/eh), open (ah), round (oo/oh) —
+// cross-faded on incommensurate rhythms while talking, with loudness
+// biasing toward open/round and quiet speech staying wide. Every
+// channel is continuous in level and phase; at level 0 the jaw is shut
+// and only the resting smile remains. `phase` comes from talkEnvelope
+// (or age in seconds for a stateless caller).
+export function visemePose(level, phase = 0, { petId = null, smile = 0.25 } = {}, out = {}) {
+  const profile = animationProfile(petId);
+  const o = clampUnit(level);
+  const t = Number.isFinite(phase) ? phase : 0;
+  const restSmile = clampUnit(smile);
+  // Family weights: two slow rhythms so the sequence never visibly loops.
+  const swing = Math.sin(t * 1.45) * 0.62 + Math.sin(t * 2.85 + 1.3) * 0.38; // -1..1
+  const roundW = smoothstep((swing - 0.05) / 0.9) * smoothstep((o - 0.18) / 0.55);
+  const wideW = smoothstep((-swing - 0.05) / 0.9) * (1 - o * 0.45);
+  const openW = Math.max(0, 1 - roundW - wideW);
+  const shape = mouthShape(o, out.shape ?? (out.shape = {}));
+  out.open = o;
+  out.wideWeight = wideW; out.openWeight = openW; out.roundWeight = roundW;
+  // Jaw is the sculpt's real joint: quiet syllables barely drop it,
+  // round shapes drop it less than open ones at the same loudness.
+  // Narrow family factor (0.88..1.0): round shapes drop the jaw a
+  // little less than open ones, but opening stays consistent pet to
+  // pet and syllable to syllable — the jaw joint really deforms the
+  // chin/muzzle skin, it is not a mouth decal scaling on its own.
+  out.jaw = clampUnit((o ** 1.15) * (0.88 + 0.12 * openW + 0.05 * wideW) * profile.jaw);
+  out.wide = Math.max(0.55, shape.wide * (1 + wideW * 0.22 - roundW * 0.3));
+  out.tall = Math.max(0.1, shape.tall * (1 + openW * 0.16 - wideW * 0.28));
+  out.round = clampUnit(shape.round * 0.55 + roundW * 0.65);
+  // Smile survives quiet speech, is pulled open (not erased) when loud;
+  // cheeks and brows ride the smile + loudness, lids squint a touch.
+  out.smile = clampUnit(restSmile * (1 - o * 0.55) + wideW * o * 0.35) * profile.smile;
+  out.cheek = 1 + (out.smile * 0.16 + o * 0.1) * profile.cheek;
+  out.cheekLift = (out.smile * 0.035 + o * 0.012) * profile.cheek;
+  out.brow = (o * 0.4 + wideW * o * 0.18) * profile.brow;
+  out.browTilt = -roundW * o * 0.22 * profile.brow;
+  out.squint = clampUnit(out.smile * 0.32 + o * 0.08);
+  out.nose = 1 + roundW * o * 0.07; // nose wrinkles into round shapes
+  return out;
+}
+
+// One expression-morph frame from the view's smoothed channels. This is
+// the single place blink, lid heaviness, smile-squint, cheek puff and
+// brow lift are combined, and it also derives the three values the
+// sculpt face can actually receive (sculptOpen / sculptEyes /
+// sculptEyeSize): sculpt.js reads only mouth/eyes/eyeSize/pupils, so
+// jaw, blink+lid+squint and brow-lid-retraction are encoded into those
+// channels instead of being silently dropped on sculpted pets.
+export function morphPose(channels = {}, out = {}) {
+  const profile = animationProfile(channels.petId);
+  const mouth = clampUnit(channels.mouth);
+  const smile = clampUnit(channels.smile) * profile.smile;
+  const blink = clampUnit(channels.blink); // 1 = shut
+  const lid = clampUnit(channels.lid);
+  const cheekIn = Number.isFinite(channels.cheek) ? channels.cheek : 1;
+  const brow = Number.isFinite(channels.brow) ? channels.brow : 0;
+  const jaw = clampUnit(Number.isFinite(channels.jaw) ? channels.jaw : mouth ** 1.25 * profile.jaw);
+  out.jaw = jaw;
+  out.smile = smile;
+  out.blink = blink;
+  // Lids: blink wins outright; mood lid and smile-squint layer under it.
+  out.lidClose = clamp01Morph(Math.max(blink, lid * 0.85, smile * 0.3, clampUnit(channels.squint) * 0.55));
+  out.eyeSquint = clamp01Morph(Math.max(blink * 0.9, smile * 0.38, lid * 0.5));
+  out.cheekScale = Math.min(1.6, Math.max(0.8, cheekIn)) * (1 + smile * 0.05 * profile.cheek);
+  out.cheekLift = (smile * 0.04 + mouth * 0.015) * profile.cheek;
+  out.cheekOut = smile * 0.035 * profile.cheek; // smile pushes cheeks out
+  out.browLift = brow * 0.075 * profile.brow;
+  out.browTilt = (Number.isFinite(channels.browTilt) ? channels.browTilt : 0) * profile.brow;
+  // Head-joint scale morph: cheeks puff the whole head a percent or two
+  // (the only cheek geometry a sculpt exposes), wide visemes widen it,
+  // round visemes narrow/lengthen it. Kept tiny — past ~3% it reads as
+  // the skull deforming, not expression.
+  const wide = clampUnit(channels.wideWeight);
+  const round = clampUnit(channels.roundWeight);
+  out.headScaleX = 1 + Math.min(0.04, (smile * 0.024 + wide * mouth * 0.02 + jaw * 0.012) * profile.cheek) - round * mouth * 0.012;
+  out.headScaleY = 1 - smile * 0.01 + round * mouth * 0.012 - jaw * 0.01;
+  // Muzzle travel with the jaw: the whole lower face drops and pushes
+  // a touch forward as the jaw opens (head-joint offset, so sculpt
+  // chin skin, mouth and cheeks all move together, not just a decal).
+  out.muzzleY = -jaw * 0.035;
+  out.muzzleZ = jaw * 0.02 + round * mouth * 0.015;
+  out.noseScale = Number.isFinite(channels.nose) ? Math.min(1.15, Math.max(0.9, channels.nose)) : 1;
+  // Sculpt encodings (see header): jaw drives mouth/jaw joint, but a
+  // resting smile must stay a smile, so a shut jaw stays under the
+  // sculpt's open-mouth threshold no matter the smile.
+  out.sculptOpen = jaw <= 0.02 ? Math.min(mouth, 0.07) : clampUnit(0.08 + jaw * 0.92);
+  out.sculptEyes = clamp01Morph((1 - blink) * (1 - Math.max(lid * 0.8, smile * 0.26)));
+  const eyeSize = Number.isFinite(channels.eyeSize) ? channels.eyeSize : 1;
+  out.sculptEyeSize = Math.min(1.35, Math.max(0.8,
+    eyeSize + Math.max(0, brow) * 0.07 * profile.brow - smile * 0.025));
+  return out;
+}
+const clamp01Morph = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
+// Volume-preserving squash scales. squash > 0 = squashed flat (poke /
+// landing / dance beat), < 0 = stretched tall (launch / hang). The
+// sideways bulge is the square-root reciprocal of the height change so
+// the pet neither gains nor loses volume; head and torso counter-scale
+// a beat smaller so the squash travels through the body instead of the
+// whole pet scaling as one rigid jelly block.
+export function squashScales(squash, { petId = null } = {}, out = {}) {
+  const profile = animationProfile(petId);
+  const s = Math.max(-0.22, Math.min(0.3, (Number.isFinite(squash) ? squash : 0) * profile.squash));
+  out.y = 1 - s;
+  out.x = 1 / Math.sqrt(out.y);
+  out.z = out.x;
+  out.headX = 1 + (out.x - 1) * 0.45;
+  out.headY = 1 - s * 0.45;
+  out.torsoX = 1 + (out.x - 1) * 1.25;
+  out.torsoY = 1 - s * 0.7;
+  out.earY = 1 - s * 0.35; // ears stretch/squash with the body, less
+  return out;
+}
+
+// Secondary motion: ears, tail and arms as damped springs chasing
+// velocity-derived targets, per pet. This is the follow-through layer —
+// parts trail the motion that caused them, overshoot a little, and
+// settle — replacing a purely proportional lag, which can never
+// overshoot or ring after a landing. State is caller-owned scratch.
+const SECONDARY_CHANNELS = ['earLx', 'earLz', 'earRx', 'earRz', 'tailRx', 'tailRz', 'armLx', 'armLz', 'armRx', 'armRz', 'cheekY'];
+export function createSecondaryState() {
+  const state = {};
+  for (const key of SECONDARY_CHANNELS) state[key] = { x: 0, v: 0 };
+  state.out = {};
+  return state;
+}
+function springStep(spring, target, dt, stiffness, damping, limit) {
+  const steps = Math.max(1, Math.ceil(dt / 0.008));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    spring.v += (stiffness * stiffness * (target - spring.x)
+      - 2 * damping * stiffness * spring.v) * h;
+    spring.x += spring.v * h;
+  }
+  if (!Number.isFinite(spring.x) || !Number.isFinite(spring.v)) { spring.x = 0; spring.v = 0; }
+  spring.x = Math.max(-limit, Math.min(limit, spring.x));
+  return spring.x;
+}
+// drive: { rise, slide, headRzVel, headRyVel, squashVel, wagPhase, wag,
+//          armLVel, armRVel, reducedMotion } — velocities of the primary
+// pose springs. Returns state.out with one offset per channel.
+export function stepSecondary(state, drive = {}, dt, petId = null) {
+  const s = state ?? createSecondaryState();
+  const profile = animationProfile(petId);
+  const step = Number.isFinite(dt) ? Math.min(0.05, Math.max(0, dt)) : 0;
+  const amp = drive.reducedMotion ? 0.35 : 1;
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const rise = num(drive.rise); const slide = num(drive.slide);
+  const headRzVel = num(drive.headRzVel); const headRyVel = num(drive.headRyVel);
+  const wag = Math.max(0, Math.min(6, num(drive.wag)));
+  const wagPhase = num(drive.wagPhase);
+  const flop = profile.earFlop * amp;
+  // Ears trail vertical + head motion; left/right targets differ a
+  // touch (phase + gain) so they never move as a stamped pair.
+  const earBaseX = softLimit(rise * 0.05, 0.42) * flop;
+  const earBaseZ = softLimit(-(headRzVel * 0.09 + slide * 0.045), 0.4) * flop;
+  const earYaw = softLimit(-headRyVel * 0.05, 0.25) * flop;
+  // Tail: wag sine delayed by the pet's tailLag (a fox tail arrives
+  // late), plus velocity trail. Amplitude follows wag enthusiasm.
+  const tailSwing = Math.sin(wagPhase - profile.tailLag) * 0.16
+    * Math.min(1.6, wag * 0.55) * profile.tailWag * amp;
+  const targets = {
+    earLx: earBaseX + earYaw,
+    earLz: earBaseZ - Math.sin(wagPhase * 0.5) * 0.012 * flop,
+    earRx: (earBaseX - earYaw) * 0.92,
+    earRz: earBaseZ * 0.92 + Math.cos(wagPhase * 0.5) * 0.012 * flop,
+    tailRx: softLimit(-rise * 0.055, 0.42) * amp + Math.cos(wagPhase - profile.tailLag) * 0.05 * profile.tailWag * amp,
+    tailRz: tailSwing + softLimit(-slide * 0.05, 0.28) * amp,
+    armLx: softLimit(-rise * 0.045 - num(drive.armLVel) * 0.02, 0.38) * profile.armLag * amp,
+    armLz: softLimit(slide * 0.04 + rise * 0.02, 0.3) * profile.armLag * amp,
+    armRx: softLimit(-rise * 0.045 - num(drive.armRVel) * 0.02, 0.38) * profile.armLag * amp,
+    armRz: softLimit(-slide * 0.04 - rise * 0.02, 0.3) * profile.armLag * amp,
+    cheekY: softLimit(-rise * 0.018 - num(drive.squashVel) * 0.01, 0.06) * profile.cheek * amp,
+  };
+  const earK = profile.earStiffness; const earD = profile.earDamping;
+  const tailK = Math.max(4.5, 10 - profile.tailLag * 4);
+  const limits = { earLx: 0.5, earLz: 0.48, earRx: 0.5, earRz: 0.48, tailRx: 0.5, tailRz: 0.55, armLx: 0.45, armLz: 0.38, armRx: 0.45, armRz: 0.38, cheekY: 0.07 };
+  for (const key of SECONDARY_CHANNELS) {
+    const isEar = key.startsWith('ear');
+    const isTail = key.startsWith('tail');
+    s.out[key] = step > 0
+      ? springStep(s[key], targets[key], step,
+        isEar ? earK : isTail ? tailK : key === 'cheekY' ? 13 : 10.5,
+        isEar ? earD : isTail ? 0.5 : 0.55, limits[key])
+      : s[key].x;
+  }
+  // Ear stretch from its own spring velocity (secondary squash).
+  s.out.earStretchL = 1 + Math.max(-0.06, Math.min(0.09, Math.abs(s.earLx.v) * 0.02 * flop));
+  s.out.earStretchR = 1 + Math.max(-0.06, Math.min(0.09, Math.abs(s.earRx.v) * 0.02 * flop));
+  return s.out;
+}
+
 // ---------- Moods, micro-surprises, particles, scene (pure) ----------
 // A mood is a slow layer under the action pose: brow height/tilt, ear droop,
 // eyelid heaviness, resting mouth, cheek lift, head tilt/pitch, tail wag and
@@ -441,6 +682,7 @@ export function pokePose(zone, age, { reducedMotion = false } = {}, out = {}) {
   out.headRx = 0; out.headRy = 0; out.headRz = 0; out.headY = 0;
   out.armL = -0.35; out.armR = 0.35; out.mouth = 0; out.eyeSize = 1;
   out.eyes = 1; out.wag = 1; out.ears = 0; out.tail = 0; out.brow = 0; out.lid = 0;
+  out.smile = 0; out.cheek = 1; out.jaw = 0;
   const reaction = REACTIONS[zone];
   const duration = reaction ? reaction.ms / 1000 : 0;
   if (!duration || !(age >= 0) || age >= duration) return out;
@@ -458,11 +700,12 @@ export function pokePose(zone, age, { reducedMotion = false } = {}, out = {}) {
     out.ears = -shake * 0.22 * amp; // ears trail the shake, opposite phase
     out.eyeSize = 1 + duck * 0.25;
     out.eyes = t < 0.45 ? 0.08 : 1;
-    out.mouth = 0.6; out.brow = 0.5 * duck;
+    out.mouth = 0.6; out.brow = 0.5 * duck; out.jaw = 0.55; out.cheek = 1.08;
     out.armL = -1.15; out.armR = 1.15;
   } else if (zone === 'belly') {
     const k = envelope(t / duration, 0.08, 0.35);
     out.eyes = 0.08; out.mouth = 0.8 * k; out.lid = 0.5 * k;
+    out.smile = 0.9 * k; out.cheek = 1 + 0.28 * k; out.jaw = 0.6 * k; out.brow = 0.3 * k;
     out.squash = Math.sin(t * 30) * 0.05 * k * amp;
     out.headRz = Math.sin(t * 15) * 0.05 * k * amp;
     out.rz = Math.sin(t * 13) * 0.07 * k * motion;
@@ -480,6 +723,9 @@ export function pokePose(zone, age, { reducedMotion = false } = {}, out = {}) {
     out.armL = -(zone === 'tail' ? 2.4 : 1.5) - hop.y * 0.5;
     out.armR = (zone === 'tail' ? 2.4 : 1.5) + hop.y * 0.5;
     out.mouth = zone === 'cheer' ? 0.9 : zone === 'tail' ? 1 : 0.55;
+    out.smile = zone === 'cheer' ? 1 : zone === 'feet' ? 0.7 : 0.15;
+    out.cheek = zone === 'tail' ? 1.05 : 1.25; out.jaw = out.mouth * 0.85;
+    out.brow = zone === 'tail' ? 0.7 : 0.35; out.lid = zone === 'cheer' ? 0.45 : 0.1;
     out.eyeSize = zone === 'tail' ? 1.35 : 1.1;
     out.eyes = zone === 'cheer' || hop.y > 0.3 ? 0.08 : 1;
     out.headRx = zone === 'tail' ? -0.18 * envelope(t / 0.95, 0.3, 0.4) : 0;
@@ -496,6 +742,7 @@ export function pokePose(zone, age, { reducedMotion = false } = {}, out = {}) {
     out.x = Math.sin(t * 2.2) * 0.09 * spin;
     out.eyes = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.6));
     out.eyeSize = 1.12; out.mouth = 0.35; out.lid = 0.4 * spin;
+    out.smile = 0.25; out.cheek = 1.08; out.jaw = 0.3; out.brow = 0.45 * spin;
     out.armL = -0.9 + Math.sin(a) * 0.35 * spin;
     out.armR = 0.9 + Math.cos(a) * 0.35 * spin;
     out.ears = Math.sin(a - 1.2) * 0.2 * spin; // ears lag the spiral
@@ -530,6 +777,13 @@ export function dancePose(age, { reducedMotion = false } = {}, out = {}) {
   out.wag = reducedMotion ? 1.6 : 4;
   out.eyesClosed = smoothstep((g.bounce - 0.82) / 0.18); // bliss at the hang
   out.mouth = 0.55;
+  // Face joins the groove: smile/cheeks swell in the hang, brows lift
+  // on the landing, jaw bounces a fraction behind the body.
+  out.smile = 0.55 + g.bounce * 0.4;
+  out.cheek = 1.12 + g.bounce * 0.14;
+  out.brow = 0.25 + landPulse * 0.35;
+  out.lid = out.eyesClosed * 0.5;
+  out.jaw = 0.3 + Math.sin(t * Math.PI * 4 - 0.9) * 0.12 * amp;
   return out;
 }
 
@@ -557,6 +811,8 @@ export function trampolinePose(age, { reducedMotion = false } = {}, out = {}) {
   out.tail = s * 0.5;
   out.wag = reducedMotion ? 1.4 : 3.5;
   out.mouth = 0.7;
+  out.smile = 0.5 + s * 0.45; out.cheek = 1.1 + s * 0.15;
+  out.brow = 0.3 + mat * 0.4; out.jaw = 0.45 + s * 0.25; out.lid = mat * 0.3;
   out.eyeSize = 1.1;
   return out;
 }
@@ -564,17 +820,29 @@ export function trampolinePose(age, { reducedMotion = false } = {}, out = {}) {
 // Talking pose from a smoothed voice level 0..1: jaw/mouth shape plus the
 // body joining in — nods into loud syllables, stretches up to project,
 // cheeks lift, arms gesture in proportion. Quiet speech stays mostly face.
-export function talkPose(level, age = 0, out = {}) {
+export function talkPose(level, age = 0, out = {}, options = {}) {
   const loud = clampUnit(level);
   const t = Number.isFinite(age) ? age : 0;
   const shape = mouthShape(loud, out.shape ?? (out.shape = {}));
+  // Viseme layer: jaw/wide/round/smile/cheek/brow/squint for this
+  // syllable. `options.phase` is the talk-envelope phase (advances only
+  // while voiced); without it, age drives the family cross-fade.
+  const viseme = visemePose(loud, options.phase ?? t * 2.6,
+    { petId: options.petId ?? null, smile: options.smile ?? 0.3 },
+    out.viseme ?? (out.viseme = {}));
+  const onset = clampUnit(options.onset);
   out.mouth = loud;
-  out.jaw = shape.jaw;
-  out.headRx = Math.sin(t * 9) * 0.03 * (0.4 + loud) + loud * 0.07;
+  out.jaw = viseme.jaw;
+  out.jawDrop = shape.jaw; // primitive mouth drop, in model units
+  out.wide = viseme.wide; out.tall = viseme.tall; out.round = viseme.round;
+  out.smile = viseme.smile;
+  out.squint = viseme.squint;
+  out.headRx = Math.sin(t * 9) * 0.03 * (0.4 + loud) + loud * 0.07 + onset * 0.03;
   out.headY = loud * 0.03;
   out.squash = -loud * 0.02;
-  out.cheek = 1 + loud * 0.18;
-  out.brow = loud * 0.35;
+  out.cheek = viseme.cheek + onset * 0.05;
+  out.brow = viseme.brow + onset * 0.3;
+  out.browTilt = viseme.browTilt;
   out.gesture = 0.12 + loud * 0.25; // arm-swing amplitude for the view
   out.armL = -0.6 + Math.sin(t * 5) * out.gesture;
   out.armR = 0.6 + Math.sin(t * 5 + 1) * out.gesture;

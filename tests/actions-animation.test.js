@@ -233,3 +233,202 @@ test('smoothLevel: junk rates/dt cannot produce NaN', () => {
   assert.ok(Number.isFinite(smoothLevel(0.5, 1, Infinity)));
   assert.ok(smoothLevel(0, 1, 1 / 60) > 1 - smoothLevel(1, 0, 1 / 60), 'attack > release');
 });
+
+// ---------- Procedural morphs / visemes / secondary motion ----------
+import {
+  PET_ANIMATION_PROFILES, SCULPT_ANIMATION_PETS, animationProfile,
+  createTalkEnvelope, talkEnvelope, visemePose, morphPose, squashScales,
+  createSecondaryState, stepSecondary,
+} from '../js/actions.js';
+import { readFileSync } from 'node:fs';
+
+test('profiles: all six sculpt pets, anatomy-shaped, jaw opening consistent', () => {
+  assert.deepEqual([...SCULPT_ANIMATION_PETS].sort(),
+    ['bunny', 'cat', 'dog', 'fox', 'panda', 'tangelo']);
+  for (const id of SCULPT_ANIMATION_PETS) {
+    const profile = animationProfile(id);
+    assert.equal(profile, PET_ANIMATION_PROFILES[id]);
+    for (const value of Object.values(profile)) assert.ok(Number.isFinite(value) && value > 0, id);
+    // PO P0: opening must not vary by pet — jaw gain is 1 for everyone.
+    assert.equal(profile.jaw, 1, `${id} jaw gain`);
+  }
+  assert.ok(animationProfile('bunny').earFlop > animationProfile('panda').earFlop * 3,
+    'bunny ears flop, panda ears barely move');
+  assert.ok(animationProfile('bunny').earStiffness < animationProfile('cat').earStiffness);
+  assert.ok(animationProfile('fox').tailLag > animationProfile('dog').tailLag, 'fox tail arrives late');
+  assert.ok(animationProfile('panda').cheek > animationProfile('cat').cheek);
+  assert.ok(animationProfile('nope').jaw === 1, 'unknown pet gets the default profile');
+});
+
+test('viseme: silence is a resting smile, loud opens the jaw consistently', () => {
+  for (const id of SCULPT_ANIMATION_PETS) {
+    const quiet = visemePose(0, 1.2, { petId: id, smile: 0.4 });
+    assert.equal(quiet.jaw, 0, `${id} jaw shut in silence`);
+    assert.ok(quiet.smile > 0.2, `${id} resting smile survives`);
+    const loud = visemePose(1, 1.2, { petId: id });
+    assert.ok(loud.jaw > 0.85, `${id} loud jaw ${loud.jaw}`);
+    const mid = visemePose(0.55, 1.2, { petId: id });
+    assert.ok(mid.jaw > 0.35 && mid.jaw < loud.jaw, `${id} mid jaw`);
+  }
+  // Same level + phase => near-identical opening across the cast.
+  const jaws = SCULPT_ANIMATION_PETS.map((id) => visemePose(0.8, 2.4, { petId: id }).jaw);
+  assert.ok(Math.max(...jaws) - Math.min(...jaws) < 0.02, `jaw spread ${jaws}`);
+});
+
+test('viseme: wide/open/round families cross-fade continuously', () => {
+  let prev = visemePose(0.75, 0, { petId: 'fox' });
+  let sawWide = false; let sawRound = false;
+  for (let phase = 0.02; phase < 14; phase += 0.02) {
+    const cur = visemePose(0.75, phase, { petId: 'fox' });
+    for (const key of ['jaw', 'wide', 'tall', 'round', 'smile', 'cheek', 'brow', 'squint']) {
+      assert.ok(Math.abs(cur[key] - prev[key]) < 0.05, `${key} jump at phase ${phase}`);
+      assert.ok(Number.isFinite(cur[key]), key);
+    }
+    sawWide ||= cur.wideWeight > 0.55;
+    sawRound ||= cur.roundWeight > 0.55;
+    assert.ok(cur.wideWeight + cur.openWeight + cur.roundWeight <= 1.15);
+    prev = cur;
+  }
+  assert.ok(sawWide && sawRound, 'both wide and round shapes occur while talking');
+  const widePhase = sweep((ph) => visemePose(0.6, ph), 0, 14, 0.05)
+    .reduce((best, v) => (v.wideWeight > best.wideWeight ? v : best));
+  const roundPhase = sweep((ph) => visemePose(0.9, ph), 0, 14, 0.05)
+    .reduce((best, v) => (v.roundWeight > best.roundWeight ? v : best));
+  assert.ok(widePhase.wide > roundPhase.wide, 'wide viseme is wider than round');
+  assert.ok(roundPhase.round > widePhase.round, 'round viseme rounds more');
+  assert.ok(finite(visemePose(NaN, NaN, { petId: 'dog', smile: NaN })));
+});
+
+test('talk envelope: onset accent, peak decay, phase only while voiced', () => {
+  const env = createTalkEnvelope();
+  for (let i = 0; i < 30; i++) talkEnvelope(env, 0, 1 / 60);
+  assert.equal(env.phase, 0, 'silence never cycles visemes');
+  assert.equal(env.level, 0);
+  talkEnvelope(env, 0.9, 1 / 60);
+  assert.ok(env.onset > 0.1, 'syllable onset accents');
+  assert.ok(env.level > 0.2 && env.level < 0.9, 'fast attack, not instant');
+  const phaseAfterVoice = env.phase;
+  for (let i = 0; i < 60; i++) talkEnvelope(env, 0.8, 1 / 60);
+  assert.ok(env.phase > phaseAfterVoice + 0.5, 'phase advances while voiced');
+  assert.ok(env.peak >= env.level * 0.95);
+  for (let i = 0; i < 240; i++) talkEnvelope(env, 0, 1 / 60);
+  assert.ok(env.level < 0.02 && env.talking < 0.05, 'releases to silence');
+  assert.ok(finite(talkEnvelope(createTalkEnvelope(), NaN, NaN)));
+  assert.ok(finite(talkEnvelope(null, Infinity, Infinity)));
+});
+
+test('morph: blink/lid/squint combine; sculpt encoding keeps smile a smile', () => {
+  const resting = morphPose({ petId: 'cat', mouth: 0.02, jaw: 0.01, smile: 0.5, cheek: 1.1 });
+  assert.ok(resting.sculptOpen <= 0.08, 'resting smile stays under sculpt open threshold');
+  assert.ok(resting.lidClose > 0.1, 'smile squints');
+  assert.ok(resting.headScaleX > 1.005, 'cheeks puff the head');
+  assert.ok(resting.cheekLift > 0 && resting.cheekOut > 0);
+  const talking = morphPose({ petId: 'bunny', mouth: 0.9, jaw: 0.88, smile: 0.2, wideWeight: 0.8 });
+  assert.ok(talking.sculptOpen > 0.85, 'jaw drives sculpt mouth/jaw joint');
+  assert.ok(talking.muzzleY < -0.025, 'muzzle drops with the jaw (deformation, not decal)');
+  assert.ok(talking.muzzleZ > 0, 'muzzle pushes forward');
+  assert.ok(talking.headScaleX > resting.headScaleX, 'wide viseme widens the face');
+  const blink = morphPose({ blink: 1, lid: 0, smile: 0 });
+  assert.equal(blink.lidClose, 1);
+  assert.equal(blink.sculptEyes, 0, 'blink fully closes sculpt lids');
+  const sleepy = morphPose({ blink: 0, lid: 1, smile: 0 });
+  assert.ok(sleepy.sculptEyes < 0.25, 'mood lid reaches sculpt eyes (was dropped)');
+  const browUp = morphPose({ brow: 1, eyeSize: 1 });
+  assert.ok(browUp.sculptEyeSize > 1.04, 'brow lift retracts sculpt lids');
+  assert.ok(browUp.browLift > 0.05);
+  for (const id of SCULPT_ANIMATION_PETS) {
+    const m = morphPose({ petId: id, mouth: 0.8, jaw: 0.75, smile: 0.6, cheek: 1.2, brow: 0.5 });
+    assert.ok(m.sculptOpen > 0.7 && m.headScaleX > 1 && m.cheekScale > 1.15, id);
+  }
+  assert.ok(finite(morphPose({ mouth: NaN, jaw: NaN, smile: NaN, cheek: NaN, brow: NaN })));
+});
+
+test('squash scales: volume preserved, head/torso counter-scale', () => {
+  for (const squash of [-0.15, -0.05, 0, 0.05, 0.12, 0.2]) {
+    const s = squashScales(squash, { petId: 'panda' });
+    assert.ok(Math.abs(s.x * s.y * s.z - 1) < 0.02, `volume at ${squash}: ${s.x * s.y * s.z}`);
+  }
+  const landed = squashScales(0.12);
+  assert.ok(landed.y < 1 && landed.x > 1, 'flat and wide on landing');
+  assert.ok(landed.torsoX > landed.x, 'torso bulges most');
+  assert.ok(landed.headX > 1 && landed.headX < landed.x, 'head follows, less');
+  const hang = squashScales(-0.1);
+  assert.ok(hang.y > 1 && hang.x < 1, 'tall and narrow in the hang');
+  assert.ok(squashScales(0.12, { petId: 'panda' }).y < squashScales(0.12, { petId: 'cat' }).y,
+    'round panda squashes more than cat');
+  assert.ok(finite(squashScales(NaN)));
+  assert.equal(squashScales(0).x, 1);
+});
+
+test('secondary: ears/tail/arms trail, overshoot and settle per pet', () => {
+  const run = (petId, drive, seconds = 2.5) => {
+    const state = createSecondaryState();
+    const frames = [];
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      frames.push({ ...stepSecondary(state, drive(t), 1 / 60, petId) });
+    }
+    return frames;
+  };
+  // A hop: rise impulse, then stillness. Ears must lag the impulse
+  // (peak after it ends), overshoot past zero, then settle.
+  const hop = (t) => ({ rise: t < 0.15 ? 4 : 0, slide: 0, wagPhase: t * 6, wag: 1 });
+  const bunny = run('bunny', hop);
+  const panda = run('panda', hop);
+  const peakAt = (frames, key) => frames.reduce(
+    (best, f, i) => (Math.abs(f[key]) > Math.abs(frames[best][key]) ? i : best), 0);
+  assert.ok(peakAt(bunny, 'earLx') > 8, 'bunny ear peaks after the impulse (lag)');
+  assert.ok(Math.max(...bunny.map((f) => Math.abs(f.earLx)))
+    > Math.max(...panda.map((f) => Math.abs(f.earLx))) * 1.8, 'bunny ears flop far more than panda');
+  assert.ok(bunny.some((f) => f.earLx < -0.01), 'ear overshoots past neutral');
+  assert.ok(Math.abs(bunny.at(-1).earLx) < 0.02, 'ear settles');
+  assert.ok(bunny.some((f) => f.earStretchL > 1.005), 'ears stretch while swinging');
+  assert.notEqual(bunny[20].earLx, bunny[20].earRx, 'ears are not a stamped pair');
+  // Tail wag follows phase with the pet lag; fox swings widest.
+  const wagDrive = (t) => ({ wagPhase: t * 6, wag: 2.5 });
+  const foxTail = run('fox', wagDrive, 2);
+  const bunnyTail = run('bunny', wagDrive, 2);
+  assert.ok(Math.max(...foxTail.map((f) => Math.abs(f.tailRz)))
+    > Math.max(...bunnyTail.map((f) => Math.abs(f.tailRz))) * 2, 'fox tail wags, bunny puff does not');
+  // Arms trail a landing; reduced motion turns the whole layer down.
+  const land = (t) => ({ rise: t < 0.1 ? -5 : 0, reducedMotion: false });
+  const full = run('dog', land, 1.5);
+  const calm = run('dog', (t) => ({ ...land(t), reducedMotion: true }), 1.5);
+  assert.ok(Math.max(...full.map((f) => Math.abs(f.armLx))) > 0.03, 'arms trail the landing');
+  assert.ok(Math.max(...calm.map((f) => Math.abs(f.armLx)))
+    < Math.max(...full.map((f) => Math.abs(f.armLx))) * 0.6, 'reduced motion calms secondary');
+  // Stability: junk drive/dt and huge impulses stay bounded and finite.
+  const state = createSecondaryState();
+  for (const dt of [0, NaN, Infinity, 1, 1 / 240]) {
+    const out = stepSecondary(state, { rise: 1e6, slide: NaN, wag: 99, wagPhase: NaN }, dt, 'fox');
+    assert.ok(finite(out), `dt ${dt}`);
+    assert.ok(Math.abs(out.earLx) <= 0.5 && Math.abs(out.tailRz) <= 0.55);
+  }
+});
+
+test('poke/dance/trampoline carry smile/cheek/jaw morph channels', () => {
+  assert.ok(pokePose('belly', 0.4).smile > 0.5 && pokePose('belly', 0.4).cheek > 1.15);
+  assert.ok(pokePose('cheer', 0.3).smile > 0.8);
+  assert.ok(pokePose('head', 0.05).jaw > 0.4, 'head poke drops the jaw');
+  assert.equal(pokePose('belly', 99).smile, 0, 'settles after');
+  assert.ok(dancePose(0.25).smile > dancePose(0).smile, 'smile swells in the hang');
+  assert.ok(dancePose(0).brow > dancePose(0.25).brow, 'brows lift on the beat');
+  assert.ok(dancePose(0.25).cheek > 1.15);
+  assert.ok(trampolinePose(CUES.bounce / 2).smile > trampolinePose(0).smile);
+  const talk = talkPose(0.9, 0.4, {}, { petId: 'panda', phase: 2, onset: 0.5 });
+  assert.ok(talk.jaw > 0.7 && talk.smile >= 0 && talk.cheek > 1.05);
+  assert.ok(talk.brow > talkPose(0.9, 0.4, {}, { petId: 'panda', phase: 2 }).brow,
+    'onset lifts brows');
+});
+
+test('pet3d wires morphs/visemes/secondary into every sculpt pet', () => {
+  const pet3d = readFileSync(new URL('../js/pet3d.js', import.meta.url), 'utf8');
+  for (const fn of ['talkEnvelope(', 'visemePose(', 'morphPose(', 'squashScales(', 'stepSecondary(']) {
+    assert.ok(pet3d.includes(fn), `pet3d wires ${fn}`);
+  }
+  assert.match(pet3d, /S\.mouth\.x = morph\.sculptOpen/, 'jaw encoded to sculpt');
+  assert.match(pet3d, /S\.eyes\.x = morph\.sculptEyes/, 'blink/lid/squint encoded to sculpt');
+  assert.match(pet3d, /morph\.muzzleY/, 'muzzle travels with jaw');
+  assert.match(pet3d, /secondary\.earLz/, 'per-ear secondary springs applied');
+  assert.match(pet3d, /secondary\.tailRz/, 'tail secondary spring applied');
+  assert.match(pet3d, /model\.petId = pet\.id/, 'per-pet profile selected');
+});

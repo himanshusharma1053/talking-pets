@@ -2,7 +2,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, blinkInterval, lookTarget, seededUnit, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, idlePose, lagPose, pokePose, dancePose, trampolinePose, talkPose, particlePose, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
+import { ACTIONS, CUES, SCENES, clampUnit, envelope, easeOutBack, easeInOut, hopPose, smoothLevel, blinkAmount, blinkInterval, lookTarget, seededUnit, mouthShape, MOOD_KEYS, moodPose, SURPRISES, surprisePose, idlePose, lagPose, pokePose, dancePose, trampolinePose, talkPose, particlePose, createTalkEnvelope, talkEnvelope, visemePose, morphPose, squashScales, createSecondaryState, stepSecondary, roomScene, sceneLighting, adaptiveDpr, initialQuality } from './actions.js';
 import { FOODS, YUCKS, POP, PENALTY, HIDE } from './games.js';
 
 const CLOSED = 0.08; // eye height when shut
@@ -37,6 +37,10 @@ const SPRINGS = {
   browTilt: [18, 0.7],
   lid: [30, 0.9],
   earDroop: [10, 0.65],
+  smile: [16, 0.65], // expression morphs: soft overshoot, never snap
+  jaw: [38, 0.85], // jaw tracks syllables closely, slight settle
+  wideW: [20, 0.8],
+  roundW: [20, 0.8],
 };
 const limit = (value, most) => Math.max(-most, Math.min(most, value));
 
@@ -72,6 +76,8 @@ function applyPokePose(T, zone, t, reducedMotion, scratch) {
   T.armL = p.armL; T.armR = p.armR;
   T.mouth = p.mouth; T.eyeSize = p.eyeSize; T.eyes = p.eyes; T.wag = p.wag;
   T.ears += p.ears; T.brow += p.brow; T.lid = Math.max(T.lid, p.lid);
+  T.smile = Math.max(T.smile, p.smile ?? 0); T.jaw = Math.max(T.jaw, p.jaw ?? 0);
+  if (p.cheek) T.cheek = Math.max(T.cheek, p.cheek);
   return p;
 }
 
@@ -82,6 +88,7 @@ function gigglePose(T, t) {
   T.squash = Math.sin(t * 30) * 0.05;
   T.headRz += Math.sin(t * 15) * 0.05;
   T.cheek = 1.25;
+  T.smile = 0.9; T.jaw = 0.65;
 }
 
 // Adaptive-quality sampling (pure, so tests can drive it): feed each
@@ -1072,6 +1079,8 @@ function captureRests(m) {
   const rot = (o) => ({ x: o.rotation.x, y: o.rotation.y, z: o.rotation.z });
   m.rootRest = { pos: m.root.position.clone(), rot: rot(m.root), scale: m.root.scale.clone() };
   m.headRestY = m.head.position.y;
+  m.headRestPos = m.head.position.clone();
+  m.headRestScale = m.head.scale.clone();
   m.headRestRot = rot(m.head);
   m.armLRestRot = rot(m.armL);
   m.armRRestRot = rot(m.armR);
@@ -1087,6 +1096,7 @@ function captureRests(m) {
     ear.userData.restX ??= ear.rotation.x;
     ear.userData.side ??= i === 0 ? -1 : 1;
     ear.userData.droopSign ??= -ear.userData.side;
+    ear.userData.restScale ??= ear.scale.clone();
   });
   m.brows.forEach((brow, i) => {
     brow.userData.rest ??= brow.position.clone();
@@ -1096,10 +1106,17 @@ function captureRests(m) {
   for (const eye of m.eyes) eye.userData.restScale ??= eye.scale.clone();
   for (const lid of m.lids) lid.userData.restY ??= lid.position.y;
   for (const pupil of m.pupils) pupil.userData.restPos ??= pupil.position.clone();
-  for (const cheek of m.cheeks) {
+  m.cheeks.forEach((cheek, i) => {
     cheek.userData.rest ??= cheek.scale.clone();
     cheek.userData.restY ??= cheek.position.y;
+    cheek.userData.restX ??= cheek.position.x;
+    cheek.userData.side ??= i === 0 ? -1 : 1;
+  });
+  if (m.smile) {
+    m.smile.userData.restScale ??= m.smile.scale.clone();
+    m.smile.userData.restY ??= m.smile.position.y;
   }
+  if (m.tongue) m.tongue.userData.restScale ??= m.tongue.scale.clone();
   m.whiskers.forEach((w, i) => {
     w.userData.restZ ??= w.rotation.z;
     w.userData.side ??= i % 2 === 0 ? -1 : 1;
@@ -1324,6 +1341,9 @@ function pose(m, v, dt, snap) {
   // Mouth and gaze chase their targets with fast attack / slow release,
   // so neither chatters nor lags behind the pointer.
   v.mouthSmooth = smoothLevel(v.mouthSmooth, v.mouth, dt, 32, 11);
+  // Talk envelope: onset accents + a viseme phase that only advances
+  // while voiced, so mouth shapes follow speech, never cycle in silence.
+  const talkEnv = talkEnvelope(v.talkEnv ?? (v.talkEnv = createTalkEnvelope()), v.mouth, snap ? 0 : dt);
   v.lookSmooth.x = smoothLevel(v.lookSmooth.x, v.look.x, dt, 14, 14);
   v.lookSmooth.y = smoothLevel(v.lookSmooth.y, v.look.y, dt, 14, 14);
   const look = v.lookSmooth;
@@ -1378,6 +1398,9 @@ function pose(m, v, dt, snap) {
   T.eyeSize = mood.eyeSize * (1 + breath * 0.006);
   T.cheek = mood.cheek;
   T.mouth = mood.mouth * 0.55; // resting mouth from mood; lip-sync adds on top
+  T.smile = clamp01(mood.mouth * 1.6); // resting smile morph from mood
+  T.jaw = mood.mouth * 0.35;
+  T.wideW = 0; T.roundW = 0; // viseme family weights (talking sets them)
   T.wag = idle?.wag ?? mood.wag; // tail enthusiasm comes and goes
   T.brow = mood.brow;
   T.browTilt = mood.browTilt;
@@ -1412,8 +1435,12 @@ function pose(m, v, dt, snap) {
     case 'talking': {
       // talkPose: jaw/mouth shape plus the body joining in — nods into
       // loud syllables, stretches up to project, arms gesture, ears prick.
-      const talk = talkPose(v.mouthSmooth, t, v.talkScratch ?? (v.talkScratch = {}));
+      const talk = talkPose(v.mouthSmooth, t, v.talkScratch ?? (v.talkScratch = {}),
+        { petId: m.petId, phase: talkEnv.phase, onset: talkEnv.onset, smile: mood.mouth });
       T.mouth = talk.mouth;
+      T.jaw = talk.jaw; T.smile = Math.max(T.smile, talk.smile);
+      T.wideW = talk.viseme.wideWeight; T.roundW = talk.viseme.roundWeight;
+      T.browTilt += talk.browTilt; T.lid = Math.max(T.lid, talk.squint * 0.5);
       T.headRx += talk.headRx;
       T.headY = talk.headY;
       T.squash += talk.squash;
@@ -1628,7 +1655,9 @@ function pose(m, v, dt, snap) {
       T.ears += dance.ears;
       T.eyes = 1 - (1 - CLOSED) * dance.eyesClosed; // bliss at the hang
       T.mouth = dance.mouth;
-      T.cheek = 1.2;
+      T.smile = dance.smile; T.jaw = dance.jaw; T.brow += dance.brow;
+      T.lid = Math.max(T.lid, dance.lid);
+      T.cheek = dance.cheek;
       T.wag = dance.wag;
       for (let i = 0; i < P.notes.length; i++) {
         const p = (t * 0.6 + i * 0.5) % 1;
@@ -2030,6 +2059,8 @@ function pose(m, v, dt, snap) {
       T.headRx = bounce.headRx;
       T.ears += bounce.ears;
       T.mouth = bounce.mouth;
+      T.smile = bounce.smile; T.jaw = bounce.jaw; T.brow += bounce.brow;
+      T.lid = Math.max(T.lid, bounce.lid); T.cheek = bounce.cheek;
       T.eyeSize = bounce.eyeSize;
       T.wag = bounce.wag;
       break;
@@ -2071,6 +2102,8 @@ function pose(m, v, dt, snap) {
     T.squash += surprise.squash * k;
     T.y += surprise.y * k;
     T.mouth = Math.max(T.mouth, surprise.mouth);
+    T.jaw = Math.max(T.jaw, surprise.mouth * 0.85);
+    T.smile = Math.max(T.smile, surprise.mouth * 0.7);
     T.lid = Math.max(T.lid, surprise.lid);
     T.brow += surprise.brow;
     T.eyeSize += surprise.eyeSize;
@@ -2145,7 +2178,22 @@ function pose(m, v, dt, snap) {
   // eating/drinking, where the pose mouth wins.
   if (v.state !== 'sleeping' && v.state !== 'feed' && v.state !== 'milk') {
     T.mouth = Math.max(T.mouth, v.mouthSmooth * 0.95);
+    if (talkEnv.talking > 0.05 && v.mouthSmooth > 0.04 && v.state !== 'talking') {
+      // Spoken line over another pose: same viseme morphs as talking.
+      const viseme = visemePose(v.mouthSmooth, talkEnv.phase,
+        { petId: m.petId, smile: mood.mouth }, v.visemeScratch ?? (v.visemeScratch = {}));
+      T.jaw = Math.max(T.jaw, viseme.jaw);
+      T.smile = Math.max(T.smile, viseme.smile);
+      T.wideW = viseme.wideWeight; T.roundW = viseme.roundWeight;
+      T.cheek = Math.max(T.cheek, viseme.cheek);
+      T.brow += viseme.brow + talkEnv.onset * 0.3;
+      T.browTilt += viseme.browTilt;
+    }
   }
+  // Consistent opening: whatever opened the mouth (talk, poke, dance,
+  // feed, game), the jaw joint follows it — the chin/muzzle skin
+  // deforms, the mouth is never just a scaling decal.
+  if (!sleeping) T.jaw = Math.max(T.jaw, (clamp01(T.mouth) ** 1.15) * 0.92);
   const S = v.cur ?? (v.cur = Object.fromEntries(Object.keys(T).map((key) => [key, { x: T[key], v: 0 }])));
   if (snap) for (const key in T) Object.assign(S[key], { x: T[key], v: 0 });
   else chase(S, T, dt);
@@ -2160,63 +2208,105 @@ function pose(m, v, dt, snap) {
   v.airborne = S.y.x > 0.05;
   // Squash-stretch, toned right down: flesh gives a little, it does not deform.
   const squash = (S.squash.x - Math.min(0.1, Math.abs(rise) * 0.02)) * 0.55;
-  const armLift = lag.armLift;
+  const squashScale = squashScales(squash, { petId: m.petId },
+    v.squashScratch ?? (v.squashScratch = {}));
+  // Expression morph frame (jaw/smile/blink/cheek/brow + sculpt encoding).
+  const openNow = Math.max(0, S.mouth.x);
+  const morph = morphPose({
+    petId: m.petId, mouth: openNow, jaw: S.jaw.x, smile: S.smile.x,
+    blink: clamp01(1 - S.eyes.x), lid: S.lid.x, cheek: S.cheek.x,
+    brow: S.brow.x, browTilt: S.browTilt.x, eyeSize: S.eyeSize.x,
+    wideWeight: S.wideW.x, roundWeight: S.roundW.x,
+    nose: 1 + S.roundW.x * openNow * 0.07,
+  }, v.morphScratch ?? (v.morphScratch = {}));
+  // Secondary motion springs: ears/tail/arms/cheeks trail, overshoot
+  // and settle per pet (bunny ears lag longest, panda ears barely move,
+  // fox tail arrives late). Reduced motion turns the drive down.
+  if (snap || !v.secondary) v.secondary = createSecondaryState();
+  v.wagPhase += dt * 6 * S.wag.x;
+  const secondary = stepSecondary(v.secondary, {
+    rise, slide, headRzVel: S.headRz.v, headRyVel: S.headRy.v,
+    squashVel: S.squash.v, wagPhase: v.wagPhase, wag: S.wag.x,
+    armLVel: S.armL.v, armRVel: S.armR.v, reducedMotion: v.reducedMotion,
+  }, snap ? 0 : dt, m.petId);
 
   // Rest transforms (captureRests) are the sculpt's own proportions;
   // pose motion is added on top, never substituted for them.
   m.root.position.set(m.rootRest.pos.x + S.x.x, m.rootRest.pos.y + S.y.x, m.rootRest.pos.z + S.z.x);
   m.root.rotation.set(m.rootRest.rot.x + S.rx.x, m.rootRest.rot.y + S.ry.x, m.rootRest.rot.z + S.rz.x);
-  m.root.scale.set((1 + squash * 0.38) * m.rootRest.scale.x, (1 - squash) * m.rootRest.scale.y,
-    (1 + squash * 0.38) * m.rootRest.scale.z).multiplyScalar(S.size.x);
-  m.head.position.y = m.headRestY + S.headY.x;
+  // Volume-preserving squash: flat-and-wide on a landing/dance beat,
+  // tall-and-narrow in the hang; head/torso counter-scale below.
+  m.root.scale.set(squashScale.x * m.rootRest.scale.x, squashScale.y * m.rootRest.scale.y,
+    squashScale.z * m.rootRest.scale.z).multiplyScalar(S.size.x);
+  // Muzzle travel: jaw opening drops/pushes the whole lower face.
+  m.head.position.set(m.headRestPos.x, m.headRestY + S.headY.x + morph.muzzleY,
+    m.headRestPos.z + morph.muzzleZ);
+  m.head.scale.set(
+    m.headRestScale.x * morph.headScaleX * squashScale.headX,
+    m.headRestScale.y * morph.headScaleY * squashScale.headY,
+    m.headRestScale.z * (1 + (morph.headScaleX - 1) * 0.5));
   m.head.rotation.set(m.headRestRot.x + S.headRx.x + lag.headRx,
     m.headRestRot.y + S.headRy.x, m.headRestRot.z + S.headRz.x + lag.headRz);
-  m.armL.rotation.set(m.armLRestRot.x + S.armLx.x, m.armLRestRot.y, m.armLRestRot.z + S.armL.x - armLift);
-  m.armR.rotation.set(m.armRRestRot.x + S.armRx.x, m.armRRestRot.y, m.armRRestRot.z + S.armR.x + armLift);
-  v.wagPhase += dt * 6 * S.wag.x;
-  // Tail lag: the wag chases its phase with a time constant, so the tail
-  // trails turns/hops instead of moving rigidly with the body. (The tail is
-  // one tube mesh, so true per-segment lag would need a rebuilt rig; this
-  // two-axis lag + sway is the honest approximation.)
-  v.tailLag = smoothLevel(v.tailLag ?? 0, Math.sin(v.wagPhase), dt, 7, 7);
-  v.tailLagZ = smoothLevel(v.tailLagZ ?? 0, Math.cos(v.wagPhase), dt, 5.5, 5.5);
-  m.tail.rotation.set(m.tailRest.rot.x + lag.tailRx, m.tailRest.rot.y + v.tailLag * 0.14,
-    m.tailRest.rot.z + v.tailLagZ * 0.15 + lag.tailRz);
+  m.armL.rotation.set(m.armLRestRot.x + S.armLx.x + secondary.armLx, m.armLRestRot.y,
+    m.armLRestRot.z + S.armL.x + secondary.armLz);
+  m.armR.rotation.set(m.armRRestRot.x + S.armRx.x + secondary.armRx, m.armRRestRot.y,
+    m.armRRestRot.z + S.armR.x + secondary.armRz);
+  // Tail: wag + velocity trail through its secondary spring, so it
+  // overshoots turns/hops and settles instead of moving rigidly.
+  v.tailLag = secondary.tailRz; v.tailLagZ = secondary.tailRx;
+  m.tail.rotation.set(m.tailRest.rot.x + secondary.tailRx,
+    m.tailRest.rot.y + secondary.tailRz * 0.7,
+    m.tailRest.rot.z + secondary.tailRz);
   m.tail.position.x = m.tailRest.x + lag.tailX;
   // Ears flop in two axes, lagging head velocity; one ear twitches alone.
   for (let i = 0; i < m.ears.length; i++) {
     const ear = m.ears[i];
-    ear.rotation.z = ear.userData.rest + S.ears.x
+    const earSecZ = i === 0 ? secondary.earLz : secondary.earRz;
+    const earSecX = i === 0 ? secondary.earLx : secondary.earRx;
+    ear.rotation.z = ear.userData.rest + S.ears.x + earSecZ
       + ear.userData.droopSign * S.earDroop.x * 0.42 // mood droop, outward
       + Math.sin(time * 1.7 + i * 0.9) * 0.018 * motion // per-ear phase, never in sync
       + (i === v.twitchSide ? v.twitch : v.twitch * 0.25);
-    ear.rotation.x = (ear.userData.restX ?? 0) + limit(S.headRx.v * 0.04, 0.2) + lag.earX;
+    ear.rotation.x = (ear.userData.restX ?? 0) + limit(S.headRx.v * 0.04, 0.2) + earSecX;
+    // Secondary ear stretch: floppy ears lengthen as they swing.
+    const earRest = ear.userData.restScale;
+    if (earRest) {
+      const stretch = (i === 0 ? secondary.earStretchL : secondary.earStretchR) * squashScale.earY;
+      ear.scale.set(earRest.x, earRest.y * stretch, earRest.z);
+    }
   }
   // Brows: height + tilt from mood/action, asymmetric (one brow leads).
   for (const brow of m.brows) {
     const side = brow.userData.side;
     const lead = side < 0 ? 1 : 1 - mood.asym * 0.55;
-    brow.position.y = brow.userData.rest.y + S.brow.x * 0.075 * lead;
-    brow.position.x = brow.userData.rest.x + side * S.browTilt.x * 0.018;
-    brow.rotation.z = brow.userData.restRz - side * S.browTilt.x * 0.34 * lead;
+    brow.position.y = brow.userData.rest.y + morph.browLift * lead;
+    brow.position.x = brow.userData.rest.x + side * morph.browTilt * 0.018;
+    brow.rotation.z = brow.userData.restRz - side * morph.browTilt * 0.34 * lead;
   }
   // Eyelids: blink (T.eyes) plus mood lid heaviness slide the shell down;
   // the eye itself squashes less than before, so blinks read as lids.
-  const lidClose = clamp01(Math.max(1 - S.eyes.x, S.lid.x * 0.85));
+  const lidClose = morph.lidClose; // blink + mood lid + smile squint
   for (let i = 0; i < m.eyes.length; i++) {
     const eye = m.eyes[i];
     const eyeRest = eye.userData.restScale;
-    eye.scale.set(eyeRest.x * S.eyeSize.x, eyeRest.y * (1 - lidClose * 0.82) * S.eyeSize.x, eyeRest.z);
+    eye.scale.set(eyeRest.x * S.eyeSize.x * (1 + morph.smile * 0.03),
+      eyeRest.y * (1 - lidClose * 0.82) * S.eyeSize.x, eyeRest.z);
     const lid = m.lids[i];
     if (lid) lid.position.y = lid.userData.restY - lidClose * 0.36;
   }
   for (const pupil of m.pupils) pupil.position.set(pupil.userData.restPos.x + S.pupilX.x, pupil.userData.restPos.y + S.pupilY.x, pupil.userData.restPos.z);
   // Cheeks lag behind vertical motion and lift when the mouth opens wide.
-  const cheekLag = limit(lag.cheekY - S.headY.v * 0.03, 0.06);
+  const cheekLag = limit(secondary.cheekY - S.headY.v * 0.03, 0.06);
   m.cheeks.forEach((cheek, i) => {
     // One cheek lifts a touch more — asymmetric smile, not a stamp.
-    cheek.scale.copy(cheek.userData.rest).multiplyScalar(S.cheek.x * (i === 0 ? 1 : 1 - mood.asym * 0.07));
-    cheek.position.y = cheek.userData.restY + cheekLag + Math.max(0, S.mouth.x) * 0.018 * (i === 0 ? 1 : 0.82);
+    // Cheeks puff, lift and push outward with the smile/jaw morph.
+    const lead = i === 0 ? 1 : 1 - mood.asym * 0.07;
+    cheek.scale.set(
+      cheek.userData.rest.x * morph.cheekScale * lead,
+      cheek.userData.rest.y * (1 + (morph.cheekScale - 1) * 0.7) * lead,
+      cheek.userData.rest.z);
+    cheek.position.y = cheek.userData.restY + cheekLag + morph.cheekLift * (i === 0 ? 1 : 0.82);
+    cheek.position.x = cheek.userData.restX + cheek.userData.side * morph.cheekOut;
   });
   // Breathing belly: chest rises on the inhale, tummy follows a beat later.
   if (m.bellyPatch && m.chestPatch) {
@@ -2226,24 +2316,50 @@ function pose(m, v, dt, snap) {
   }
   // Belly jiggle: the torso keeps wobbling a beat after the body settles.
   const jiggle = limit(S.squash.v * 0.012, 0.05);
-  m.torso.scale.set(m.torsoRestScale.x * (1 + jiggle), m.torsoRestScale.y, m.torsoRestScale.z * (1 + jiggle * 0.8));
+  m.torso.scale.set(m.torsoRestScale.x * squashScale.torsoX * (1 + jiggle),
+    m.torsoRestScale.y * squashScale.torsoY,
+    m.torsoRestScale.z * squashScale.torsoX * (1 + jiggle * 0.8));
   // Whiskers tremble; the nose twitches with the ear (cat/bunny especially).
   for (const w of m.whiskers) w.rotation.z = w.userData.restZ + w.userData.side * (v.twitch * 0.35 + Math.sin(time * 7 + w.userData.restZ * 9) * 0.008);
-  if (m.noseMesh) m.noseMesh.scale.copy(m.noseMesh.userData.rest).multiplyScalar(1 + v.twitch * 0.35);
+  if (m.noseMesh) m.noseMesh.scale.copy(m.noseMesh.userData.rest).multiplyScalar(morph.noseScale * (1 + v.twitch * 0.35));
   // Lip-sync shapes, not just scale: quiet = wide smile-open, mid = open,
   // loud = round "O". The jaw drops and the tongue/teeth join in as it opens.
   const open = Math.max(0, S.mouth.x);
   m.mouth.visible = open > 0.08;
   m.smile.visible = !m.mouth.visible;
   const shape = mouthShape(open, v.mouthShape ?? (v.mouthShape = {})); // reused scratch, no per-frame allocation
-  m.mouth.scale.set(m.mouthRestScale.x * shape.wide * 0.94, m.mouthRestScale.y * shape.tall * 0.96, m.mouthRestScale.z);
-  m.mouth.position.y = m.mouthRestY - shape.jaw;
-  m.tongue.visible = open > 0.22;
+  // Viseme family shapes the primitive mouth too: wide syllables widen
+  // and shorten it, round ones narrow it; the jaw drop moves it down
+  // with the muzzle (morph.muzzleY), not just a decal rescale.
+  m.mouth.scale.set(
+    m.mouthRestScale.x * shape.wide * (1 + S.wideW.x * 0.2 - S.roundW.x * 0.28) * 0.94,
+    m.mouthRestScale.y * shape.tall * (1 - S.wideW.x * 0.22 + S.roundW.x * 0.08) * 0.96,
+    m.mouthRestScale.z);
+  m.mouth.position.y = m.mouthRestY - morph.jaw * 0.09 - shape.jaw * 0.3;
+  // Closed smile morphs too: wider, lifted corners as smile grows.
+  if (m.smile.userData.restScale) {
+    m.smile.scale.set(
+      m.smile.userData.restScale.x * (1 + morph.smile * 0.3),
+      m.smile.userData.restScale.y * (1 + morph.smile * 0.2),
+      m.smile.userData.restScale.z);
+    m.smile.position.y = m.smile.userData.restY + morph.smile * 0.035;
+  }
+  m.tongue.visible = open > 0.1 && shape.tongue > 0.02;
+  if (m.tongue.userData.restScale) {
+    m.tongue.scale.copy(m.tongue.userData.restScale)
+      .multiplyScalar(Math.max(0.05, shape.tongue));
+  }
   for (const tooth of m.teeth) tooth.visible = open > 0.3;
   // Sculpt skin/face follow the same springs (jaw, eyelids, pupils).
   // A sculpt update fault must not kill the frame loop: report it once
   // and keep posing the joints (the pet stays alive, face may freeze).
   if (m.sculptHandle?.update) {
+    // Sculpt face inputs are only mouth/eyes/eyeSize/pupils, so encode
+    // the morphs into them: jaw -> mouth (real chin-skin deformation,
+    // consistent opening), blink+lid+smile-squint -> eyes, brow lift
+    // -> eyeSize (lid retraction). Springs are restored afterwards.
+    const savedMouth = S.mouth.x; const savedEyes = S.eyes.x; const savedEyeSize = S.eyeSize.x;
+    S.mouth.x = morph.sculptOpen; S.eyes.x = morph.sculptEyes; S.eyeSize.x = morph.sculptEyeSize;
     try {
       m.sculptHandle.update(S);
     } catch (error) {
@@ -2252,6 +2368,7 @@ function pose(m, v, dt, snap) {
         console.warn('Talking Pets: sculpt update failed; pet keeps posing without it.', error);
       }
     }
+    S.mouth.x = savedMouth; S.eyes.x = savedEyes; S.eyeSize.x = savedEyeSize;
   }
 }
 
@@ -2880,6 +2997,7 @@ function createScene(pet, light, renderer = null, options = {}) {
   scene.add(shadow);
 
   let model = buildPet(pet);
+  model.petId = pet.id; // per-pet animation profile (ears/tail/cheeks)
   // Capture rests BEFORE any sculpt binds: applySculpt poses the arms
   // into the sculpted bind pose, and pose() must keep writing spring
   // values (idle arm = bind arm), not rest-plus-spring double rotation.
@@ -3012,7 +3130,7 @@ const newViewState = () => ({
   mood: 'neutral', moodCur: null, moodTarget: null,
   surpriseKind: null, surpriseAt: -10, surpriseScratch: null, autoSurprise: true, nextSurpriseAt: 16,
   roomScene: 'room', roomExplicit: false, lighting: 'day', season: null, lightingExplicit: false, lightingBeforeSleep: null,
-  camPunchAt: -10, tailLag: 0, tailLagZ: 0,
+  camPunchAt: -10, tailLag: 0, tailLagZ: 0, talkEnv: null, secondary: null,
 });
 
 function disposeScene(scene) {

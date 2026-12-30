@@ -9,6 +9,7 @@ import * as THREE from '../vendor/three.module.js';
 import {
   PRIM_SPECS, PLANNED_SCULPT_SPECS, SCULPT_BUDGET, hasSculpt, sculptMetadata,
   shellPlan, buildSculpt, loadSculpts, applySculpt, sculptCacheSize,
+  markingMix, sculptVertexShade, warpSculptPoint,
 } from '../js/sculpt.js';
 import { SCULPT_BUDGET as CANONICAL_BUDGET } from '../js/sculpt-specs.js';
 import { findPet } from '../js/pets.js';
@@ -156,7 +157,7 @@ test('sculpt: attributes carry paint regions, fur and normalised weights', () =>
       seenRegions.add(regions[regionIndex]);
     }
     assert.ok(colours.getZ(v) >= 0 && colours.getZ(v) <= 255);
-    assert.ok(colours.getW(v) >= 0.6 * 255 && colours.getW(v) <= 255, `shade ${v}`);
+    assert.ok(colours.getW(v) >= 0.31 * 255 && colours.getW(v) <= 255, `shade ${v}`);
     let weightSum = 0;
     for (let slot = 0; slot < 4; slot++) {
       assert.ok(skinIndex.getComponent(v, slot) < joints.length, `joint ${v}`);
@@ -196,12 +197,19 @@ test('sculpt: applySculpt dresses the model, hides proxies, keeps wardrobe', () 
   // Hero palette landed in the paintable colours and reset originals.
   assert.equal(model.paintable['head:fur'].userData.original, '#f0d6a8');
   assert.equal(`#${model.paintable['head:dark'].color.getHexString()}`, '#dfb47c');
-  // Bind pose: arms in the sculpted idle swing.
-  assert.ok(Math.abs(model.armL.rotation.z + 0.35) < 1e-9);
-  assert.ok(Math.abs(model.armR.rotation.z - 0.35) < 1e-9);
+  // Bind pose: sculpted idle swing minus Biscuit's outward arm delta.
+  assert.ok(Math.abs(model.armL.rotation.z + 0.30) < 1e-9);
+  assert.ok(Math.abs(model.armR.rotation.z - 0.34) < 1e-9);
+  // Fur tufts dressed (cheek/jaw/chest/sprout), removed on dispose.
+  const tufts = [];
+  model.root.traverse((item) => { if (item.name === 'fur-tuft') tufts.push(item); });
+  assert.ok(tufts.length >= 5, `tufts ${tufts.length}`);
   sculpt.dispose();
   const restored = [];
   model.root.traverse((item) => { if (item.isMesh && item.layers.mask === 2) restored.push(item); });
+  const tuftsAfter = [];
+  model.root.traverse((item) => { if (item.name === 'fur-tuft') tuftsAfter.push(item); });
+  assert.equal(tuftsAfter.length, 0, 'dispose removes fur tufts');
   assert.equal(restored.length, 0, 'dispose restores the primitive model');
   assert.equal(model.root.children.filter((c) => c.isSkinnedMesh).length, 0);
   // Dispose also restores paintable colours/originals and joint rotations.
@@ -299,4 +307,79 @@ test('sculpt: missing paintable regions are seeded from the spec palette', () =>
   assert.equal(model.paintable['head:inner'], undefined, 'seeded region removed');
   assert.equal(`#${model.paintable['head:fur'].color.getHexString()}`, '#ffffff',
     'pre-existing regions restored');
+});
+
+test('sculpt: marking feather is a soft smoothstep, not a hard ramp', () => {
+  assert.equal(markingMix(0), 0.5);
+  assert.ok(markingMix(0.1) > 0.5 && markingMix(0.1) < 0.85,
+    `feathered at 0.1: ${markingMix(0.1)} (old linear ramp gave 0.84+)`);
+  assert.ok(markingMix(-0.1) > 0.15 && markingMix(-0.1) < 0.5);
+  assert.equal(markingMix(1), 1);
+  assert.equal(markingMix(-1), 0);
+  let prev = -1;
+  for (let gap = -0.3; gap <= 0.3; gap += 0.05) {
+    assert.ok(markingMix(gap) >= prev, 'monotonic');
+    prev = markingMix(gap);
+  }
+});
+
+test('sculpt: vertex shade occludes creases, leaves open coat bright', () => {
+  // Open half-space: field is distance above the plane z=0.
+  const open = sculptVertexShade((x, y, z) => z, 0, 0, 0, 0, 0, 1);
+  assert.ok(open > 0.85, `open shade ${open}`);
+  // A wall crowding the normal at z=0.12 (armpit/under-chin analogue).
+  const crease = sculptVertexShade(
+    (x, y, z) => Math.min(z, 0.12 - z), 0, 0, 0, 0, 0, 1,
+  );
+  assert.ok(crease < open - 0.15, `crease ${crease} vs open ${open}`);
+  assert.ok(crease >= 0.3 && open <= 1.02, 'shade stays in range');
+  // Real geometry: creases exist, most of the coat stays bright, and
+  // no pet is systematically muddier than another (warp-safe AO).
+  for (const id of ['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo']) {
+    const { colours } = buildSculpt(id, { cell: 0.083 }).geometry.attributes;
+    let sum = 0;
+    let creaseCount = 0;
+    for (let v = 0; v < colours.count; v++) {
+      const shade = colours.getW(v) / 255;
+      sum += shade;
+      if (shade < 0.55) creaseCount++;
+    }
+    const mean = sum / colours.count;
+    assert.ok(mean > 0.68 && mean < 0.82, `${id} mean shade ${mean}`);
+    assert.ok(creaseCount / colours.count > 0.03, `${id} creases ${creaseCount}`);
+  }
+});
+
+test('sculpt: body warp breaks the shared template per species', () => {
+  const waist = (id) => warpSculptPoint(id, 0.8, 1.05, 0)[0];
+  assert.ok(waist('bunny') < waist('cat'), 'Clover slimmer than Miso');
+  assert.ok(waist('cat') < waist('dog'), 'Miso slimmer than Biscuit');
+  assert.ok(waist('dog') < waist('panda'), 'Dumpling roundest');
+  assert.ok(waist('fox') < waist('dog'), 'Rusty tapered waist');
+  // Feet planted, crown/face heights untouched.
+  for (const id of ['dog', 'cat', 'bunny', 'panda', 'fox', 'tangelo']) {
+    assert.equal(warpSculptPoint(id, 0.5, 0, 0.3)[1], 0, `${id} feet`);
+    assert.equal(warpSculptPoint(id, 0.4, 2.96, 0.7)[1], 2.96, `${id} eye line`);
+  }
+  // Rusty's cheek ruff widens, Clover's cheeks narrow.
+  assert.ok(warpSculptPoint('fox', 1.0, 2.45, 0.2)[0] > 1.03);
+  assert.ok(warpSculptPoint('bunny', 1.0, 2.45, 0.2)[0] < 0.99);
+  assert.deepEqual(warpSculptPoint('monkey', 1, 2, 3), [1, 2, 3]);
+});
+
+test('sculpt: eyes vary by species, not one recoloured template', () => {
+  const eyeScale = (id) => {
+    const model = fakeModel();
+    const sculpt = applySculpt(findPet(id), model, { shells: 2, cell: 0.095 });
+    const eye = model.head.children.find((c) => c.userData.baseScale);
+    const scale = eye?.userData.baseScale;
+    sculpt.dispose();
+    return scale;
+  };
+  const fox = eyeScale('fox');
+  const bunny = eyeScale('bunny');
+  const dog = eyeScale('dog');
+  assert.ok(fox[0] > fox[1], `Rusty almond ${fox}`);
+  assert.ok(bunny[1] > bunny[0], `Clover tall oval ${bunny}`);
+  assert.deepEqual(dog, [1, 1], 'Biscuit round');
 });
