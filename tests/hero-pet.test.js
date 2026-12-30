@@ -77,6 +77,19 @@ test('mouth drives sing layer, dance bounces, reduced motion calmer', () => {
   assert.ok(Math.abs(calm.y) < Math.abs(heroPose({state:'acting',detail:'dance',t:0.3,time:0.3}).y));
 });
 
+test('hero motion is big enough to see (stills must not read as photos)', () => {
+  const span = (fn) => { const v=[0,0.4,0.8,1.2,1.6,2,2.6,3.2].map(fn); return Math.max(...v)-Math.min(...v); };
+  // Idle bob/sway, feed nod and poke squash all clear visible thresholds.
+  assert.ok(span(t=>heroPose({time:t}).y) > 8, 'idle bob');
+  assert.ok(span(t=>heroPose({time:t}).rot) > 2, 'idle sway');
+  assert.ok(span(t=>heroPose({state:'acting',detail:'feed',t,time:t}).y) > 8, 'feed nod');
+  assert.ok(span(t=>heroPose({state:'acting',detail:'dance',t,time:t}).y) > 35, 'dance bounce');
+  assert.ok(Math.max(...[0.1,0.2,0.3].map(t=>heroPose({state:'reacting',detail:'belly',t,time:t}).sx)) > 1.08, 'belly squash');
+  // Reduced motion is calmer but still visibly moving, never frozen.
+  assert.ok(span(t=>heroPose({state:'acting',detail:'dance',t,time:t,reduced:true}).y) > 12, 'reduced dance');
+  assert.ok(span(t=>heroPose({time:t,reduced:true}).y) > 3, 'reduced idle');
+});
+
 test('no double-image: sing snaps opaque, blink hides idle (QA P1.2)', () => {
   for (const sing of [0, 0.25, 0.5, 0.75, 1]) {
     const talk = layerOpacities({ sing, blinking: false });

@@ -117,28 +117,32 @@ export const singOpacity = (mouth) => clamp01((clamp01(mouth) - 0.03) * 8);
 
 // Pure pose maths (unit-tested): returns transform numbers for a moment.
 export function heroPose({ state='idle', detail=null, t=0, time=0, mouth=0, look={x:0,y:0}, reduced=false } = {}) {
-  const m = reduced ? 0.25 : 1;
+  // Hero pets are stills, so the whole-body motion IS the animation:
+  // amplitudes are deliberately big (Talking-Tom scale) or the pet reads
+  // as a photograph. Reduced motion keeps 40% — calmer, still alive.
+  const m = reduced ? 0.4 : 1;
   let x=0, y=0, rot=0, sx=1, sy=1;
-  const breathe = Math.sin(time*2.1)*0.008*m;
+  const breathe = Math.sin(time*2.1)*0.016*m;
   sy += breathe; sx -= breathe*0.6;
-  x += look.x*10*m; y += -look.y*6*m; rot += look.x*2.2*m;
+  x += look.x*14*m; y += -look.y*8*m; rot += look.x*3.2*m;
   const bounce = (amp, hz) => Math.abs(Math.sin(t*Math.PI*hz))*amp*m;
-  if (state==='talking' || state==='singing') { y -= bounce(7,3.2); rot += Math.sin(t*10)*1.6*m; }
-  else if (state==='listening') { rot += Math.sin(time*1.7)*2.4*m; sy += 0.01*m; }
+  const squash = (amt, hz) => { const s=Math.sin(t*Math.PI*hz)*amt*m; sx+=s; sy-=s; };
+  if (state==='talking' || state==='singing') { y -= bounce(15,3.2); rot += Math.sin(t*10)*3*m; squash(0.03,3.2); }
+  else if (state==='listening') { rot += Math.sin(time*1.7)*4.5*m; y += Math.sin(time*3.4)*4*m; sy += 0.02*m; }
   else if (state==='sleeping') { rot += 4; y += 8; sy -= 0.02; }
   else if (state==='reacting') {
-    if (detail==='head'||detail==='dizzy') rot += Math.sin(t*22)*5*Math.exp(-t*2.2)*m;
-    else if (detail==='belly') { const s=Math.sin(Math.min(1,t*2.4)*Math.PI); sx+=0.07*s*m; sy-=0.06*s*m; y-=bounce(10,2.5); }
-    else if (detail==='feet'||detail==='cheer') y -= bounce(34,2.6);
-    else if (detail==='tail') { rot += Math.sin(t*16)*4*m; x += Math.sin(t*8)*8*m; }
+    if (detail==='head'||detail==='dizzy') { rot += Math.sin(t*22)*9*Math.exp(-t*2.2)*m; y -= bounce(14,3); }
+    else if (detail==='belly') { const s=Math.sin(Math.min(1,t*2.4)*Math.PI); sx+=0.12*s*m; sy-=0.10*s*m; y-=bounce(18,2.5); }
+    else if (detail==='feet'||detail==='cheer') { y -= bounce(54,2.6); squash(0.05,2.6); }
+    else if (detail==='tail') { rot += Math.sin(t*16)*7*m; x += Math.sin(t*8)*15*m; y -= bounce(10,4); }
   } else if (state==='acting') {
-    if (detail==='dance') { y-=bounce(30,2.4); rot+=Math.sin(t*Math.PI*2.4)*7*m; x+=Math.sin(t*Math.PI*1.2)*16*m; }
-    else if (detail==='trampoline') y-=bounce(70,1.6);
-    else if (detail==='feed'||detail==='milk') { rot+=Math.sin(t*7)*3*m; y+=Math.abs(Math.sin(t*7))*6*m; }
-    else if (detail==='ball'||detail==='pie') { y-=bounce(22,2); rot+=Math.sin(t*12)*3*m; }
-    else if (detail==='toot') { x+=Math.sin(t*30)*3*m; y-=bounce(12,3); }
-  } else if (state==='playing') { y-=bounce(6,2); rot+=Math.sin(time*3)*1.5*m; }
-  else { rot += Math.sin(time*0.9)*1.1*m; y += Math.sin(time*2.1)*2*m; }
+    if (detail==='dance') { y-=bounce(50,2.4); rot+=Math.sin(t*Math.PI*2.4)*11*m; x+=Math.sin(t*Math.PI*1.2)*26*m; squash(0.05,2.4); }
+    else if (detail==='trampoline') { y-=bounce(95,1.6); squash(0.06,1.6); }
+    else if (detail==='feed'||detail==='milk') { rot+=Math.sin(t*7)*6*m; y+=Math.abs(Math.sin(t*7))*12*m; squash(0.04,2.2); }
+    else if (detail==='ball'||detail==='pie') { y-=bounce(38,2); rot+=Math.sin(t*12)*6*m; }
+    else if (detail==='toot') { x+=Math.sin(t*30)*6*m; y-=bounce(22,3); }
+  } else if (state==='playing') { y-=bounce(13,2); rot+=Math.sin(time*3)*3*m; }
+  else { rot += Math.sin(time*0.9)*2.6*m; y += Math.sin(time*2.1)*6*m; x += Math.sin(time*0.7)*5*m; }
   const sing = singOpacity(mouth);
   return { x, y, rot, sx, sy, sing };
 }
