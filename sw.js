@@ -8,7 +8,7 @@
 // three.js stays runtime-cached by the fetch handler the first time a 3D
 // pet is actually picked, so a hero-only visit never downloads it.
 
-const CACHE = 'talking-pets-v21';
+const CACHE = 'talking-pets-v22';
 const SHELL = [
   './',
   'index.html',
