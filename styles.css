@@ -1550,6 +1550,20 @@ body:has(.stage:not([hidden])) { background: linear-gradient(#cfeee6, #eec089); 
   .mic-notice { max-height: 26dvh; overflow-y: auto; padding: 8px 12px; gap: 6px; margin-bottom: 6px; font-size: 0.82rem; }
   .arena { min-height: 0; }
 }
+/* Mic primer: buttons side by side and always visible (no scroll-to-find
+   them) on short screens, e.g. 360x640 portrait and 860x412 landscape. */
+.mic-notice.mic-primer { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.mic-notice.mic-primer span { flex: 1 1 100%; }
+.mic-notice.mic-primer .chip { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+@media (max-height: 700px) {
+  .mic-notice.mic-primer { max-height: none; overflow: visible; padding: 8px 10px; gap: 6px; font-size: 0.8rem; line-height: 1.3; }
+  .mic-notice.mic-primer .chip { padding: 8px 6px; font-size: 0.85rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .mic-notice.mic-primer { max-width: 640px; flex-wrap: nowrap; }
+  .mic-notice.mic-primer span { flex: 2 1 0; }
+  .mic-notice.mic-primer .chip { flex: 1 1 0; }
+}
 @media (orientation: landscape) and (max-height: 540px) {
   .games { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }

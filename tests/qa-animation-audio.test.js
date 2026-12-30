@@ -9,6 +9,7 @@ import {
 } from '../js/actions.js';
 import { peakLevel, conditionSamples, smoothLevel, rms } from '../js/vad.js';
 import { classifyMicError } from '../js/voice.js';
+import { sayWithDucking } from '../js/speech.js';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
@@ -158,4 +159,14 @@ test('qa: mic errors classify into stable codes', () => {
     assert.ok(info.message.length > 10);
   }
   assert.equal(classifyMicError(new Error('needs HTTPS')).retryable, false);
+});
+
+test('qa: ducking only when speech starts (no speechSynthesis in Node/Android WebView)', () => {
+  const calls = [];
+  const sounds = { setDucked: (on) => calls.push(on) };
+  // say() returns false here (no synth), so nothing must be ducked.
+  assert.equal(sayWithDucking('hello', { speech: {} }, sounds), false);
+  assert.deepEqual(calls, []);
+  assert.equal(sayWithDucking('', null, sounds), false);
+  assert.deepEqual(calls, []);
 });

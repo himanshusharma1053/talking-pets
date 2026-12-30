@@ -102,6 +102,18 @@ export function say(text, pet, { onEnd, onError } = {}) {
   return true;
 }
 
+// Duck music/effects only if speech actually started. Android WebView has
+// no speechSynthesis and grown-ups can turn spoken lines off; in both cases
+// say() returns false and neither callback fires, so ducking first would
+// leave the sound down indefinitely. Returns whether speech started.
+export function sayWithDucking(text, pet, sounds) {
+  const unduck = () => { try { sounds?.setDucked(false); } catch { /* sound is optional */ } };
+  let speaking = false;
+  try { speaking = say(text, pet, { onEnd: unduck, onError: unduck }); } catch { speaking = false; }
+  if (speaking) { try { sounds?.setDucked(true); } catch { /* sound is optional */ } }
+  return speaking;
+}
+
 export function hush() {
   current = null;
   synth?.cancel();

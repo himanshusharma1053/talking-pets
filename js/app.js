@@ -11,7 +11,7 @@ import {
 import { createSounds } from './sounds.js';
 import { createVoice, playSamples } from './voice.js';
 import { createPetView, renderThumbnails } from './pet3d.js';
-import { canSpeak, say, hush, isSpeaking, setSpeech } from './speech.js';
+import { canSpeak, sayWithDucking, hush, isSpeaking, setSpeech } from './speech.js';
 import { readSettings, writeSettings, gateQuestion, parseSavedPaint } from './settings.js';
 
 const MIC_REOPEN_MS = 350; // keep the mic shut briefly after the pet makes a sound
@@ -97,8 +97,7 @@ function freshLine(lines) {
 function sayLine(text) {
   if (!pet || !text) return;
   lastLine = text;
-  attempt(() => sounds?.setDucked(true));
-  attempt(() => say(text, pet, { onEnd: () => attempt(() => sounds?.setDucked(false)), onError: () => attempt(() => sounds?.setDucked(false)) }));
+  attempt(() => sayWithDucking(text, pet, sounds));
   flapMouth(text);
 }
 const sayFresh = (lines) => sayLine(freshLine(lines));
@@ -672,16 +671,16 @@ function enter(to, payload, line) {
   let lines = null;
   switch (to) {
     case 'talking':
-      attempt(() => sounds?.setDucked(true));
       playback = attempt(() =>
         playSamples(ctx, payload, pet.pitch, { onLevel: (level) => attempt(() => view.setMouth(level)), onDone: () => { attempt(() => sounds?.setDucked(false)); finish(); }, output }),
       ) ?? null;
-      if (!playback) timer = setTimeout(finish, 300); // playback failed: do not get stuck
+      if (!playback) timer = setTimeout(finish, 300); // playback failed: never ducked, do not get stuck
       else {
+        attempt(() => sounds?.setDucked(true));
         // Real analyser amplitude drives the mouth (onLevel above); this
         // watchdog only fires if the player's onDone somehow never arrives.
         const seconds = (payload?.length ?? 0) / (ctx?.sampleRate || 48000) / (pet.pitch || 1);
-        stateWatchdog = setTimeout(finish, Math.min(20000, Math.max(1500, seconds * 1000 + 1500)));
+        stateWatchdog = setTimeout(() => { attempt(() => sounds?.setDucked(false)); finish(); }, Math.min(20000, Math.max(1500, seconds * 1000 + 1500)));
       }
       break;
     case 'reacting':
