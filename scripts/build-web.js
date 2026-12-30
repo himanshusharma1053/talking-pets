@@ -11,7 +11,7 @@ const out = join(root, 'www');
 // pet; see scripts/build-hero-art.mjs), so assets/pets WebP sources are
 // not copied — they are not in the pushed repo. Rest of assets/ is
 // store icon/splash source.
-const FILES = ['index.html', 'ASSETS.md', 'privacy.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'js', 'vendor', 'sounds', 'icons'];
+const FILES = ['index.html', 'ASSETS.md', 'privacy.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'js', 'vendor', 'sounds', 'icons', 'assets/3d'];
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
