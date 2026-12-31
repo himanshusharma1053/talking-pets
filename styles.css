@@ -2040,3 +2040,12 @@ body.a11y-big-buttons .games .label { font-size: 0.8rem; }
   }
   .features-board,.features-playtime{padding:0}
 }
+
+/* ---------- Pets made from video clips (js/clip-pet.js) ----------
+   The clip is wider than the pet, so raised paws have room; the pet keeps
+   the same height as the others. No CSS shadow filter: re-blurring a moving
+   canvas every frame is slow on phones. */
+.hero-pet.clip-pet{aspect-ratio:792/976;filter:none}
+.clip-still{object-fit:contain;object-position:50% 100%;transition:opacity .12s}
+.clip-still.is-gone{opacity:0}
+.clip-wear{position:absolute;left:0;top:0;line-height:1;white-space:nowrap;pointer-events:none;will-change:transform}

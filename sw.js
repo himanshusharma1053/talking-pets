@@ -8,7 +8,7 @@
 // three.js stays runtime-cached by the fetch handler the first time a 3D
 // pet is actually picked, so a hero-only visit never downloads it.
 
-const CACHE = 'talking-pets-v22';
+const CACHE = 'talking-pets-v23';
 const SHELL = [
   './',
   'index.html',
@@ -30,6 +30,7 @@ const SHELL = [
   'icons/icon-512.png',
   'js/pet3d.js',
   'js/hero-pet.js',
+  'js/clip-pet.js',
   'js/hero-art/thumbs.js',
   'js/effects.js',
   'js/progress.js',
@@ -77,6 +78,14 @@ const HERO_ART = [
   'js/hero-art/fox.js',
   'js/hero-art/tangelo.js',
   'js/hero-art/garden.js',
+  // Pets made from video clips: the clips and where the head is in them.
+  'js/clips/tangelo.js',
+  'js/clips/tangelo-idle.webm',
+  'js/clips/tangelo-sleep.webm',
+  'js/clips/tangelo-dance.webm',
+  'js/clips/tangelo-eat.webm',
+  'js/clips/tangelo-surprise.webm',
+  'js/clips/tangelo-giggle.webm',
 ];
 
 self.addEventListener('install', (event) => {

@@ -16,6 +16,7 @@ const TYPES = {
   '.webp': 'image/webp',
   '.wav': 'audio/wav',
   '.webmanifest': 'application/manifest+json',
+  '.webm': 'video/webm',
 };
 
 createServer(async (req, res) => {

@@ -67,7 +67,7 @@ export const petThumb = (pet) => THUMBS[pet.id];
 // Cutout canvas width/height per pet. The stylesheet's .hero-pet box is 0.64
 // (the puppy/kitten shape); these pets override it inline so their box
 // matches their artwork and they all stand the same height.
-export const HERO_ASPECT = { dog: 576 / 900, cat: 571 / 900, bunny: 382 / 900, panda: 563 / 900, fox: 598 / 900, tangelo: 654 / 900 };
+export const HERO_ASPECT = { dog: 576 / 900, cat: 571 / 900, bunny: 382 / 900, panda: 563 / 900, fox: 598 / 900, tangelo: 634 / 900 };
 export const HERO_BG = 'assets/pets/garden.webp'; // source file; runtime: loadHeroBg()
 export const isHeroPet = (pet) => Boolean(pet && HERO_ASSETS[pet.id]);
 // Face landmarks per hero, measured from the artwork (dark eye/mouth blobs),
@@ -79,9 +79,9 @@ export const HERO_FACE = {
   bunny:   { eyeX: 49.7, eyeY: 40.1, eyeW: 60, eyeRot: 0,   mouth: [50, 47, 21, 7],     neckY: 66, fill: ['#dac6b6', '#c5af9e'] },
   panda:   { eyeX: 50.5, eyeY: 26.8, eyeW: 56, eyeRot: 0,   mouth: [50, 37, 16, 7],     neckY: 56, fill: ['#beaea3', '#bba598'] },
   fox:     { eyeX: 41.5, eyeY: 28,   eyeW: 38, eyeRot: 0,   mouth: [38, 38.5, 15, 7.5], neckY: 58, fill: ['#b68e61', '#c68853'] },
-  tangelo: { eyeX: 46.2, eyeY: 27.4, eyeW: 45, eyeRot: -5,  mouth: [47, 39.5, 15, 7.5], neckY: 59, fill: ['#e09e6e', '#d48747'] },
+  tangelo: { eyeX: 50.1, eyeY: 29,   eyeW: 45, eyeRot: 0,   mouth: [50, 40, 15, 7],     neckY: 47, fill: ['#d9c3a8', '#c8b59e'] },
 };
-const OUTFIT_ICON = { partyhat:'🎉', crown:'👑', tophat:'🎩', cap:'🧢', wizard:'🧙', flower:'🌸', shades:'🕶️', round:'👓', rosy:'💗', bow:'🎀', scarf:'🧣', beads:'📿', cape:'🦸', medal:'🏅' };
+export const OUTFIT_ICON = { partyhat:'🎉', crown:'👑', tophat:'🎩', cap:'🧢', wizard:'🧙', flower:'🌸', shades:'🕶️', round:'👓', rosy:'💗', bow:'🎀', scarf:'🧣', beads:'📿', cape:'🦸', medal:'🏅' };
 
 // One shared world->stage mapping for drawing AND picking AND aiming, so a
 // tap always lands where the thing is drawn. World units are games.js units
