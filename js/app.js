@@ -13,6 +13,7 @@ import { createVoice, playSamples, clearLastPhrase as clearVoiceLastPhrase } fro
 // pet3d.js (and the 2.1MB of three.js behind it) is deliberately NOT a
 // static import: hero-only visits never download it. It loads on demand
 // when a 3D pet is picked (see loadPet3d below).
+import { clipsPlayable, createClipPetView, hasClips, loadClips } from './clip-pet.js';
 import { createHeroPetView, isHeroPet, loadHeroArt, loadHeroBg, petThumb } from './hero-pet.js';
 import { createFeaturesUI, resolveSnapshot } from './features-ui.js';
 import { mount as mountRoutineUI } from './routine-ui.js';
@@ -353,6 +354,7 @@ function warmPet(id) {
   if (isHeroPet(p)) {
     // Warm the lazy art modules; failures surface when the view loads.
     loadHeroArt(p.id).catch(() => {});
+    if (hasClips(p)) loadClips(p.id).catch(() => {}); // the view reports a failed load
     loadHeroBg().catch(() => {});
   } else {
     loadPet3d().catch(() => { pet3dModule = null; });
@@ -574,7 +576,7 @@ function choosePet(id) {
   const token = ++viewToken;
   if (isHeroPet(pet)) {
     try {
-      view = createHeroPetView(holder, pet);
+      view = hasClips(pet) && clipsPlayable() ? createClipPetView(holder, pet) : createHeroPetView(holder, pet);
     } catch {
       view = emojiView();
     }

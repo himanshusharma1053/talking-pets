@@ -12,7 +12,9 @@ rights are **not yet verified**. Do not publish (Play Store, public web
 release, or any commercial use) until this gate is cleared:
 
 - Files: `assets/pets/*.webp` (19 files: idle/sing/blink for puppy, kitten,
-  bunny, panda, fox, tangelo, plus `garden.webp`) are the local sources;
+  bunny, panda, fox, tangelo, plus `garden.webp`) are the local sources
+  (since 31 December 2026 the shipped Tangelo comes from Gemini instead, see
+  the artwork table below);
   they ship embedded as base64 data URLs in `js/hero-art/*.js` (generated
   by `scripts/build-hero-art.mjs`, byte-identical, lazy-loaded per picked
   pet; picker thumbnails in `js/hero-art/thumbs.js`, the six hero ones
@@ -140,6 +142,7 @@ from the note data. Each song also carries a `rights` record in code.
 | 3D pets, rooms, props, wardrobe (`js/pet3d.js`) | Built in code from three.js primitives and canvas-drawn textures; no model/texture files | Owner's own code/artwork |
 | 2D scenes, cards, stickers, photo-booth frames (`styles.css`, `js/studio.js`, `js/progress.js`, `js/hero-pet.js` props) | CSS shapes, gradients and system emoji | Owner's own; see emoji note above |
 | `assets/pets/*.webp` (19) + hero picker thumbs `assets/pets/thumbs/{cat,dog,bunny,panda,fox,tangelo}.webp` | AI-generated, locally cut out/repaired/downscaled | ⛔ **Gate above — commercial rights unverified; do not publish until cleared** |
+| Tangelo: `js/clips/tangelo*`, `js/hero-art/tangelo.js` and the Tangelo thumbnail in `js/hero-art/thumbs.js` (31 Dec 2026) | One picture and video clips the owner generated in Google Gemini, 30–31 Dec 2026; cut out, repaired and re-encoded locally (see `docs/CLIP_PETS.md`). They replace the Muse-made Tangelo pictures | ⚠️ No licence claimed here: the owner must confirm the prompts were original and that Google's terms for their plan allow commercial use before a store release |
 | 3D picker thumbs `assets/pets/thumbs/{monkey,penguin,unicorn}.webp` | Renders of the code-built 3D pets (`js/pet3d.js` renderThumbnails, headless Chromium, 30 Dec 2026) | Owner's own code/artwork |
 
 ## Names: app, pets and games
