@@ -553,13 +553,22 @@ test('voice: whisper still moves the mouth thanks to levelGain', () => {
   const levelFor = (effect) => {
     const ctx = fakeContext();
     const levels = [];
-    const handle = playSamples(ctx, phrase(), 1.2, {
-      effect,
-      onLevel: (level) => levels.push(level),
-    });
-    ctx.byKind('analyser')[0].levelValue = 0.1;
-    runFrame();
-    handle.stop();
+    // The level is smoothed over real time: give both voices the same 16 ms frame,
+    // or the comparison depends on how fast this machine happens to run.
+    let now = 1000;
+    const clock = mock.method(performance, 'now', () => now);
+    try {
+      const handle = playSamples(ctx, phrase(), 1.2, {
+        effect,
+        onLevel: (level) => levels.push(level),
+      });
+      ctx.byKind('analyser')[0].levelValue = 0.1;
+      now += 16;
+      runFrame();
+      handle.stop();
+    } finally {
+      clock.mock.restore();
+    }
     return levels[0] ?? 0;
   };
   const plain = levelFor(null);
