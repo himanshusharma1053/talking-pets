@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import {
-  clipFor, clipPose, clipZone, clipsPlayable, foodAt, hasClips, headAngle, headPoint, loadClips, mouthStep, paintTints,
+  clipFor, clipPose, clipZone, clipsPlayable, foodAt, hasClips, headAngle, liftAt, headPoint, loadClips, mouthStep, paintTints,
 } from '../js/clip-pet.js';
 import { ACTIONS, CUES, REACTIONS } from '../js/actions.js';
 
@@ -69,6 +69,20 @@ test('feet stay planted while the clip does the moving; dancing still hops', () 
   }
   const lowest = Math.min(...[0.1, 0.2, 0.3].map((t) => clipPose({ state: 'acting', detail: 'dance', t, time: t }).y));
   assert.ok(lowest < -15);
+});
+
+test('the surprised clip jumps by itself and lands before a poke is over', async () => {
+  for (const [state, detail] of [['reacting', 'head'], ['reacting', 'tail'], ['reacting', 'dizzy'], ['acting', 'toot'], ['acting', 'pie']]) {
+    assert.equal(clipPose({ state, detail, t: 0.15, time: 0.15 }).y, 0, detail);
+  }
+  const { clips, fps } = await loadClips('tangelo');
+  const { lift, pose, rate } = clips.surprise;
+  assert.equal(lift.length, pose.length);
+  const feet = lift.map((l) => l[1]);
+  assert.ok(Math.min(...feet) < -90, 'the feet leave the ground');
+  const landed = feet.findLastIndex((y) => y < -5) + 1;
+  assert.ok(landed / fps / rate < REACTIONS.tail.ms / 1000);
+  assert.deepEqual(liftAt(clips.idle, 3), [0, 0]);
 });
 
 test('taps land on the part under the finger', () => {
