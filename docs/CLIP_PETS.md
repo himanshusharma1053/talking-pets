@@ -31,8 +31,10 @@ interface as `js/hero-pet.js`, so games, songs and bedtime work unchanged.
 | `surprise` | head and tail poke, dizzy, pie, toot |
 | `giggle` | tummy poke |
 
-`surprise` and `giggle` are cut from the eating clip. Replace them if clips made
-for those moments arrive.
+`giggle` is cut from the eating clip. Replace it if a clip made for that moment
+arrives. The surprised clip leaves the ground, so its restored legs tuck up and
+spread to match, and `lift` in `js/clips/<pet>.js` moves the scarf, the foot
+paint and the shadow along with the hop.
 
 ## Making clips for another pet
 

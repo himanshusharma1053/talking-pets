@@ -55,13 +55,14 @@ export function clipFor(state, detail = null) {
 
 // The clips already breathe and sway, so the whole-body motion that brings a
 // still picture to life is mostly turned down, and only hops keep their height.
+// The surprised clip jumps by itself, so it gets no extra height.
 export function clipPose(input = {}) {
   const p = heroPose(input);
   const { state = 'idle', detail = null } = input;
   const hop = (state === 'acting' && ['dance', 'ball', 'trampoline', 'toot'].includes(detail))
     || (state === 'reacting' && detail !== 'belly');
   const k = hop ? 0.55 : 0;
-  const y = hop ? 0.7 : 0;
+  const y = hop && clipFor(state, detail) !== 'surprise' ? 0.7 : 0;
   // `+ 0` turns -0 into 0.
   return { x: p.x * k + 0, y: p.y * y + 0, rot: p.rot * k + 0, sx: 1 + (p.sx - 1) * k, sy: 1 + (p.sy - 1) * k };
 }
@@ -78,6 +79,8 @@ const OWN_MOUTH = new Set(['eat', 'surprise', 'giggle']);
 // Where a point given in mouth-picture pixels is on the clip, for one frame.
 export const headPoint = (m, x, y) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]];
 export const headAngle = (m) => Math.atan2(m[3], m[0]) * 180 / Math.PI;
+// How far [neck, feet] have moved in this frame, for clips that leave the ground.
+export const liftAt = (clip, frame) => clip.lift?.[frame] ?? [0, 0];
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
 // What a tap on the pet touches, in fractions of the clip.
@@ -261,7 +264,7 @@ function createClipStage(container, pet, onFail) {
     letGo(coming);
     const spec = data.clips[name];
     const video = document.createElement('video');
-    const clip = { name, video, pose: spec.pose, frame: 0, gone: false };
+    const clip = { name, video, pose: spec.pose, lift: spec.lift, frame: 0, gone: false };
     coming = clip;
     video.muted = true;
     video.playsInline = true;
@@ -307,7 +310,7 @@ function createClipStage(container, pet, onFail) {
     const { x, chinTop, chinDrop, half, eyes, eyeR } = data.head;
     gl.uniform4f(b.at('uEyes'), ...eyes[0], ...eyes[1]);
     gl.uniform4f(b.at('uChin'), x, chinTop, chinDrop, half);
-    gl.uniform2f(b.at('uParts'), data.body.feetY, eyeR);
+    gl.uniform2f(b.at('uParts'), data.body.feetY + liftAt(current, current.frame)[1], eyeR);
     gl.uniform4f(b.at('uHead'), ...tints.head);
     gl.uniform4f(b.at('uBelly'), ...tints.belly);
     gl.uniform4f(b.at('uFeet'), ...tints.feet);
@@ -343,7 +346,7 @@ function createClipStage(container, pet, onFail) {
     };
     if (outfit.head) put(wear.head, headPoint(pose, ...data.head.hat), 190, angle);
     if (outfit.eyes) put(wear.eyes, headPoint(pose, ...data.head.glasses), outfit.eyes === 'rosy' ? 120 : 300, angle);
-    if (outfit.neck) put(wear.neck, data.body.neck, 130, 0);
+    if (outfit.neck) put(wear.neck, [data.body.neck[0], data.body.neck[1] + liftAt(current, current.frame)[0]], 130, 0);
     const food = state === 'acting' ? foodAt(detail, t) : null;
     const icon = food ? (detail === 'milk' ? '🍼' : pet.food) : '';
     if (wear.food.textContent !== icon) wear.food.textContent = icon;
@@ -369,8 +372,10 @@ function createClipStage(container, pet, onFail) {
     petEl.style.transform = `translate(calc(-50% + ${p.x + gp.gx}px), ${p.y + gp.gy}px) rotate(${p.rot + gp.rot}deg) scale(${p.sx * gp.sx},${p.sy * gp.sy})`;
     petEl.style.opacity = String(gp.opacity);
     petEl.style.zIndex = gp.z;
-    shadow.style.transform = `translateX(calc(-50% + ${p.x + gp.gx}px)) scale(${1 - Math.min(0.35, Math.abs(p.y + gp.gy) / 220)})`;
-    shadow.style.opacity = String((0.42 - Math.min(0.2, Math.abs(p.y + gp.gy) / 500)) * gp.shadow);
+    // The shadow shrinks with the height of the feet, also when the clip does the jumping.
+    const height = Math.abs(p.y + gp.gy) + (current ? Math.max(0, -liftAt(current, current.frame)[1]) * petEl.clientWidth / data.w : 0);
+    shadow.style.transform = `translateX(calc(-50% + ${p.x + gp.gx}px)) scale(${1 - Math.min(0.35, height / 220)})`;
+    shadow.style.opacity = String((0.42 - Math.min(0.2, height / 500)) * gp.shadow);
     root.style.setProperty('--hero-look-x', String(look.x));
     const props = heroProps(game, time, stageW, stageH, SIZING_ASPECT);
     if (props !== propsKey) { propsKey = props; propsEl.innerHTML = props; }
